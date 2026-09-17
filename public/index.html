@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Thrive Retirement Insights — Newsletter CMS</title>
+  <link rel="preload" as="image" href="/loading-cat.gif" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <nav class="site-nav">
+      <div class="site-nav-brand">
+        <h1>Thrive Retirement Insights</h1>
+        <p class="subtitle">Newsletter CMS — live broadcast editor</p>
+      </div>
+      <div class="site-nav-actions">
+        <button id="publish-btn" class="action-btn">Publish to Kit as draft</button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section id="status" class="status" hidden></section>
+
+    <div id="full-loader" class="full-loader" hidden>
+      <img src="/loading-cat.gif" class="loader-gif loader-gif-large" alt="Loading" />
+      <p id="full-loader-message" class="full-loader-message"></p>
+    </div>
+
+    <div id="editor" hidden>
+      <div class="field-row template-switcher-row">
+        <label for="template-select">Template</label>
+        <select id="template-select"></select>
+      </div>
+
+      <div class="field-row">
+        <label for="subject-input">Subject line</label>
+        <div class="field-with-suggest">
+          <input id="subject-input" type="text" />
+          <button id="subject-suggest-btn" type="button" class="suggest-btn" data-field="subject">Suggest</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label for="preview-input">Preview text</label>
+        <div class="field-with-suggest">
+          <input id="preview-input" type="text" />
+          <button id="preview-suggest-btn" type="button" class="suggest-btn" data-field="preview">Suggest</button>
+        </div>
+      </div>
+
+      <div class="filler-selection-row">
+        <button id="filler-selection-btn" type="button" class="action-btn secondary">Suggest filler articles</button>
+      </div>
+
+      <div class="editor-body">
+        <div class="preview-frame-wrap">
+          <iframe id="broadcast-frame" title="Broadcast preview"></iframe>
+        </div>
+
+        <aside id="suggest-panel" class="suggest-panel" hidden>
+          <div class="suggest-panel-header">
+            <span id="suggest-panel-title">Suggestions</span>
+            <button id="suggest-panel-close" type="button" class="suggest-panel-close" aria-label="Close">&times;</button>
+          </div>
+          <div id="suggest-panel-loading" class="suggest-panel-loading" hidden>
+            <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+          </div>
+          <div id="suggest-panel-list" class="suggest-panel-list"></div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <div id="publish-modal" class="modal-overlay" hidden>
+    <div class="modal-card">
+      <div class="modal-icon">&#10003;</div>
+      <h2>Published to Kit</h2>
+      <p id="publish-modal-message">Your draft has been saved.</p>
+      <a id="publish-modal-link" class="modal-link" href="#" target="_blank" rel="noopener">Open draft in Kit &rarr;</a>
+      <p id="publish-modal-warning" class="modal-warning" hidden></p>
+      <button id="publish-modal-close" type="button" class="action-btn">Close</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

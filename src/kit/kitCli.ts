@@ -105,7 +105,16 @@ export async function callKitToolOnce<T = any>(
   const stdout = await runClaudeStreamJson(instruction, { allowedTools: ["ToolSearch", toolName], timeoutMs });
   const results = extractAllToolResults(stdout, toolName);
   if (results.length === 0) throw new Error(`No tool_result found for ${toolName} in claude CLI output`);
-  return JSON.parse(results[0].resultText) as T;
+  const resultText = results[0].resultText;
+  try {
+    return JSON.parse(resultText) as T;
+  } catch {
+    // Kit occasionally returns a plain-text error (e.g. from a still-Beta
+    // tool) instead of the expected JSON body. A bare JSON.parse failure
+    // here used to surface as an opaque "Unexpected token" SyntaxError with
+    // no indication of which tool or call caused it — name both explicitly.
+    throw new Error(`Kit tool ${toolName} did not return JSON: ${resultText.slice(0, 300)}`);
+  }
 }
 
 /**

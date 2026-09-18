@@ -24,6 +24,11 @@
         <span class="sidebar-item-icon">&#9776;</span>
         <span class="sidebar-item-label">Dashboard</span>
       </button>
+      <button type="button" class="sidebar-item" data-view="analyze">
+        <span class="sidebar-item-bar"></span>
+        <span class="sidebar-item-icon">&#128269;</span>
+        <span class="sidebar-item-label">Analyze</span>
+      </button>
     </nav>
 
     <div id="view-compose" class="app-view">
@@ -253,9 +258,77 @@
         </div>
       </div>
     </div>
+
+    <div id="view-analyze" class="app-view" hidden>
+      <div class="dash-page">
+        <header class="dash-header">
+          <div>
+            <h1 class="dash-title">Thrive Retirement Insights</h1>
+            <p class="dash-subtitle">Analyze — why one email performed the way it did</p>
+          </div>
+        </header>
+
+        <div class="dash-card">
+          <div class="dash-card-header-row">
+            <h2 class="dash-card-title">Emails</h2>
+          </div>
+          <p class="dash-card-subtitle">Every completed send, plus the current Compose draft — read-only diagnosis, nothing here edits copy</p>
+          <div id="analyze-list" class="dash-table analyze-table"></div>
+          <div id="analyze-list-loading" class="dash-growth-bars-loading">
+            <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+          </div>
+        </div>
+
+        <div id="analyze-result" class="dash-card" hidden>
+          <div class="dash-card-header-row">
+            <h2 class="dash-card-title">Result — <span id="analyze-result-subject"></span></h2>
+          </div>
+
+          <div class="dash-kpi-row" id="analyze-kpi-row">
+            <div class="dash-card dash-kpi">
+              <div class="dash-kpi-label">Open rate</div>
+              <div id="analyze-kpi-open" class="dash-kpi-value">—</div>
+              <div id="analyze-kpi-open-caption" class="dash-kpi-caption"></div>
+            </div>
+            <div class="dash-card dash-kpi">
+              <div class="dash-kpi-label">Click rate</div>
+              <div id="analyze-kpi-click" class="dash-kpi-value">—</div>
+              <div id="analyze-kpi-click-caption" class="dash-kpi-caption"></div>
+            </div>
+            <div class="dash-card dash-kpi">
+              <div class="dash-kpi-label">Rank</div>
+              <div id="analyze-kpi-rank" class="dash-kpi-value">—</div>
+              <div id="analyze-kpi-rank-caption" class="dash-kpi-caption"></div>
+            </div>
+            <div class="dash-card dash-kpi">
+              <div class="dash-kpi-label">Subject-line pattern</div>
+              <div class="dash-kpi-badge-wrap"><span id="analyze-verdict-badge" class="dash-badge dash-badge-neutral">—</span></div>
+              <div id="analyze-verdict-caption" class="dash-kpi-caption"></div>
+            </div>
+          </div>
+
+          <div class="dash-card" id="analyze-links-card">
+            <div class="dash-card-header-row">
+              <h2 class="dash-card-title">Link-click breakdown</h2>
+            </div>
+            <p class="dash-card-subtitle">Even spread across links signals broad engagement; concentration on one link signals narrow interest</p>
+            <div id="analyze-links-chart"></div>
+            <div id="analyze-links-empty" class="dash-empty-cell" hidden>No link-click data for this email.</div>
+          </div>
+
+          <div class="dash-card">
+            <h2 class="dash-card-title">Diagnosis</h2>
+            <p id="analyze-diagnosis" class="dash-card-subtitle" style="font-size:14px;color:var(--dash-text-primary);margin-bottom:16px;"></p>
+            <h2 class="dash-card-title">Recommendations for future sends</h2>
+            <ul id="analyze-recommendations" class="analyze-recommendations"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="/app.js"></script>
   <script src="/dashboard.js"></script>
+  <script src="/analyze.js"></script>
 </body>
 </html>

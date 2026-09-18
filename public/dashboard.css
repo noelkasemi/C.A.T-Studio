@@ -46,6 +46,13 @@
   flex-direction: column;
   align-items: stretch;
   padding: 20px 0;
+  /* Stays put in the viewport while the page (which can run taller than the
+     screen on Compose/Dashboard/Analyze) scrolls underneath it. */
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100vh;
+  overflow-y: auto;
   gap: 4px;
 }
 
@@ -94,7 +101,8 @@
 }
 
 /* --- dashboard page --- */
-#view-dashboard {
+#view-dashboard,
+#view-analyze {
   background: var(--dash-bg);
   color: var(--dash-text-primary);
   font-family: var(--font-sans);
@@ -683,6 +691,88 @@
 
 .dash-content-wrap {
   position: relative;
+}
+
+/* --- Analyze page: email list + per-row loading animation --- */
+.analyze-table-head,
+.analyze-table-row {
+  grid-template-columns: 1fr 72px 60px 60px 110px;
+}
+
+.analyze-row-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.analyze-btn {
+  white-space: nowrap;
+}
+
+.analyze-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@keyframes analyze-glow-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 10px 1px rgba(224, 164, 88, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 10px 1px rgba(79, 163, 227, 0.55);
+  }
+}
+
+.analyze-table-row.is-analyzing {
+  border-radius: 10px;
+  animation: analyze-glow-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes analyze-star-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.analyze-star {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--dash-accent);
+  animation: analyze-star-spin 1.1s linear infinite;
+}
+
+.analyze-status-text {
+  font-size: 11px;
+  color: var(--dash-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.analyze-recommendations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.analyze-recommendation-item {
+  font-size: 13px;
+  color: var(--dash-text-secondary);
+  line-height: 1.5;
+  padding: 10px 14px;
+  background: var(--dash-neutral-bg);
+  border: 1px solid var(--dash-card-border);
+  border-radius: 10px;
 }
 
 .dash-loading {

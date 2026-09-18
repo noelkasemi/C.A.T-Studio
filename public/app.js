@@ -406,6 +406,17 @@ async function onSuggestClick(e) {
   }
 }
 
+// Exposed so the Analyze page can read the current unsent Compose state
+// without duplicating the iframe field-reading logic.
+window.getComposeDraftState = function () {
+  if (!frame.contentDocument) return null;
+  return {
+    subject: subjectInput.value,
+    preview: previewInput.value,
+    headline: fieldValue("headline"),
+  };
+};
+
 document.getElementById("subject-suggest-btn").addEventListener("click", onSuggestClick);
 document.getElementById("preview-suggest-btn").addEventListener("click", onSuggestClick);
 

@@ -9,6 +9,7 @@ export type CliMcpServerConfig = {
 
 export type RunAgentCliOptions = {
   model?: string;
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
   systemPrompt?: string;
   allowedTools?: string[];
   disallowedTools?: string[];
@@ -36,6 +37,7 @@ export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): P
   const args = ["-p", prompt, "--output-format", "json", "--dangerously-skip-permissions"];
 
   if (options.model) args.push("--model", options.model);
+  if (options.effort) args.push("--effort", options.effort);
   if (options.systemPrompt) args.push("--system-prompt", options.systemPrompt);
   if (options.allowedTools?.length) args.push("--allowedTools", ...options.allowedTools);
   if (options.disallowedTools?.length) args.push("--disallowedTools", ...options.disallowedTools);

@@ -2,6 +2,7 @@
 const sidebarItems = document.querySelectorAll(".sidebar-item");
 const viewCompose = document.getElementById("view-compose");
 const viewDashboard = document.getElementById("view-dashboard");
+const viewAnalyze = document.getElementById("view-analyze");
 
 let dashboardLoadedOnce = false;
 
@@ -11,9 +12,13 @@ sidebarItems.forEach((btn) => {
     sidebarItems.forEach((b) => b.classList.toggle("is-active", b === btn));
     viewCompose.hidden = view !== "compose";
     viewDashboard.hidden = view !== "dashboard";
+    viewAnalyze.hidden = view !== "analyze";
     if (view === "dashboard" && !dashboardLoadedOnce) {
       dashboardLoadedOnce = true;
       initDashboard();
+    }
+    if (view === "analyze" && window.initAnalyzePage) {
+      window.initAnalyzePage();
     }
   });
 });

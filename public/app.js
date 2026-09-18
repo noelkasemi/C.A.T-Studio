@@ -524,3 +524,132 @@ loadTemplate(undefined).catch((err) => {
   hideFullLoader();
   setStatus("error", err.message || "Failed to load broadcast");
 });
+
+// --- Claude Code usage widget ---
+const USAGE_CRITICAL_THRESHOLD = 90;
+
+const usageWidgetEl = document.getElementById("usage-widget");
+const usageRefreshBtn = document.getElementById("usage-refresh-btn");
+const usageUpdatedAtEl = document.getElementById("usage-updated-at");
+const usageBlockedBannerEl = document.getElementById("usage-blocked-banner");
+const usageBlockedCountdownEl = document.getElementById("usage-blocked-countdown");
+const gatedSuggestButtons = () =>
+  [
+    document.getElementById("subject-suggest-btn"),
+    document.getElementById("preview-suggest-btn"),
+    document.getElementById("filler-selection-btn"),
+  ].filter(Boolean);
+const usageMeters = {
+  "5h": {
+    fill: document.getElementById("usage-5h-fill"),
+    pct: document.getElementById("usage-5h-pct"),
+    reset: document.getElementById("usage-5h-reset"),
+  },
+  weekly: {
+    fill: document.getElementById("usage-weekly-fill"),
+    pct: document.getElementById("usage-weekly-pct"),
+    reset: document.getElementById("usage-weekly-reset"),
+  },
+};
+
+function formatResetCountdown(resetsAt) {
+  const ms = new Date(resetsAt).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "resets soon";
+  const totalMinutes = Math.round(ms / 60000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `resets in ${days}d ${hours}h`;
+  if (hours > 0) return `resets in ${hours}h ${minutes}m`;
+  return `resets in ${minutes}m`;
+}
+
+function renderUsageMeter(meter, window) {
+  const pct = Math.max(0, Math.min(100, window.percentUsed));
+  meter.fill.style.width = `${pct}%`;
+  meter.fill.classList.toggle("level-warn", pct >= 70 && pct < 90);
+  meter.fill.classList.toggle("level-high", pct >= 90);
+  meter.pct.textContent = `${pct}%`;
+  meter.reset.textContent = formatResetCountdown(window.resetsAt);
+}
+
+function formatUpdatedAgo(updatedAt) {
+  const ms = Date.now() - new Date(updatedAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 1) return "updated just now";
+  if (minutes < 60) return `updated ${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `updated ${hours}h ago`;
+  return `updated ${Math.floor(hours / 24)}d ago`;
+}
+
+let lastKnownUpdatedAt = null;
+let usageBlockedResumeAt = null;
+
+function formatResumeCountdown(resumeAt) {
+  const ms = new Date(resumeAt).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "a few minutes";
+  const totalMinutes = Math.ceil(ms / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+function applyUsageBlockState(windows) {
+  const critical = (windows || []).filter((w) => w.percentUsed >= USAGE_CRITICAL_THRESHOLD);
+  if (critical.length === 0) {
+    usageBlockedResumeAt = null;
+    usageBlockedBannerEl.hidden = true;
+    gatedSuggestButtons().forEach((btn) => (btn.disabled = false));
+    return;
+  }
+
+  usageBlockedResumeAt = new Date(Math.max(...critical.map((w) => new Date(w.resetsAt).getTime()))).toISOString();
+  usageBlockedCountdownEl.textContent = formatResumeCountdown(usageBlockedResumeAt);
+  usageBlockedBannerEl.hidden = false;
+  gatedSuggestButtons().forEach((btn) => (btn.disabled = true));
+}
+
+async function refreshUsageWidget() {
+  try {
+    const res = await fetch("/api/claude-usage", { cache: "no-store" });
+    if (!res.ok) {
+      usageWidgetEl.hidden = true;
+      return null;
+    }
+    const data = await res.json();
+    const fiveHour = data.windows.find((w) => w.label.toLowerCase().includes("5-hour"));
+    const weekly = data.windows.find((w) => w.label.toLowerCase().includes("weekly"));
+    if (fiveHour) renderUsageMeter(usageMeters["5h"], fiveHour);
+    if (weekly) renderUsageMeter(usageMeters.weekly, weekly);
+    usageUpdatedAtEl.textContent = formatUpdatedAgo(data.updatedAt);
+    lastKnownUpdatedAt = data.updatedAt;
+    usageWidgetEl.hidden = false;
+    applyUsageBlockState(data.windows);
+    return data;
+  } catch {
+    usageWidgetEl.hidden = true;
+    return null;
+  }
+}
+
+usageRefreshBtn.addEventListener("click", async () => {
+  usageRefreshBtn.disabled = true;
+  usageRefreshBtn.classList.add("spinning");
+  const previousUpdatedAt = lastKnownUpdatedAt;
+  const data = await refreshUsageWidget();
+  usageRefreshBtn.classList.remove("spinning");
+  usageRefreshBtn.disabled = false;
+  if (data && data.updatedAt === previousUpdatedAt) {
+    showToast("Still the last snapshot Claude saved — ask Claude to refresh usage for newer numbers.");
+  }
+});
+
+refreshUsageWidget();
+setInterval(refreshUsageWidget, 15000);
+setInterval(() => {
+  if (lastKnownUpdatedAt) usageUpdatedAtEl.textContent = formatUpdatedAgo(lastKnownUpdatedAt);
+  if (usageBlockedResumeAt) usageBlockedCountdownEl.textContent = formatResumeCountdown(usageBlockedResumeAt);
+}, 30000);

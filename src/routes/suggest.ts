@@ -13,6 +13,7 @@ import {
 } from "../kit/kitData.js";
 import { extractFieldValuesAnyProfile } from "../kit/template.js";
 import { DEFAULT_TEMPLATE, isTemplateChoice, TEMPLATES } from "../kit/templates.js";
+import { getUsageGateStatus } from "../kit/usageGate.js";
 
 export const suggestRouter = Router();
 
@@ -129,6 +130,12 @@ suggestRouter.post("/api/suggest", async (req, res) => {
 
   if (!isSuggestField(field)) {
     res.status(400).json({ ok: false, error: `Unknown field: ${field}` });
+    return;
+  }
+
+  const gate = await getUsageGateStatus();
+  if (gate.blocked) {
+    res.status(503).json({ ok: false, error: gate.reason, resumeAt: gate.resumeAt });
     return;
   }
 

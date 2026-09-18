@@ -1,0 +1,16 @@
+{
+  "updatedAt": "2026-09-17T01:41:00.933Z",
+  "plan": "Pro",
+  "windows": [
+    {
+      "label": "5-hour limit",
+      "percentUsed": 63,
+      "resetsAt": "2026-09-17T05:40:00.933Z"
+    },
+    {
+      "label": "Weekly · all models",
+      "percentUsed": 25,
+      "resetsAt": "2026-09-21T15:00:00.933Z"
+    }
+  ]
+}

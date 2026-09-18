@@ -2,6 +2,7 @@ import { Router } from "express";
 import { fetchBroadcastExact, createDraftBroadcastExact } from "../kit/kitCli.js";
 import { injectFieldValues, type BroadcastFieldValues } from "../kit/template.js";
 import { DEFAULT_TEMPLATE, isTemplateChoice, TEMPLATES, type TemplateChoice } from "../kit/templates.js";
+import { logWireframeSend } from "../kit/wireframeLog.js";
 
 export const publishRouter = Router();
 
@@ -57,6 +58,10 @@ publishRouter.post("/api/publish", async (req, res) => {
       if (url && !created.content.includes(url)) problems.push(`filler-${i}-url`);
     });
     if (created.subject !== subject) problems.push("subject");
+
+    await logWireframeSend(created.id, templateChoice).catch((err) => {
+      console.error("[publish] failed to log wireframe version", err);
+    });
 
     res.json({
       ok: true,

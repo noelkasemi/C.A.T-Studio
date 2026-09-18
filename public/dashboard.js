@@ -1,0 +1,427 @@
+// --- sidebar view switching (client-side only, no reload) ---
+const sidebarItems = document.querySelectorAll(".sidebar-item");
+const viewCompose = document.getElementById("view-compose");
+const viewDashboard = document.getElementById("view-dashboard");
+
+let dashboardLoadedOnce = false;
+
+sidebarItems.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const view = btn.dataset.view;
+    sidebarItems.forEach((b) => b.classList.toggle("is-active", b === btn));
+    viewCompose.hidden = view !== "compose";
+    viewDashboard.hidden = view !== "dashboard";
+    if (view === "dashboard" && !dashboardLoadedOnce) {
+      dashboardLoadedOnce = true;
+      initDashboard();
+    }
+  });
+});
+
+// --- dashboard state + elements ---
+const dashEls = {
+  dataThrough: document.getElementById("dash-data-through"),
+  sendPickerWrap: document.getElementById("dash-send-picker-wrap"),
+  sendPicker: document.getElementById("dash-send-picker"),
+  kpiClick: document.getElementById("dash-kpi-click"),
+  kpiClickCaption: document.getElementById("dash-kpi-click-caption"),
+  kpiOpen: document.getElementById("dash-kpi-open"),
+  kpiOpenCaption: document.getElementById("dash-kpi-open-caption"),
+  kpiGrowthLabel: document.getElementById("dash-kpi-growth-label"),
+  kpiGrowth: document.getElementById("dash-kpi-growth"),
+  kpiGrowthCaption: document.getElementById("dash-kpi-growth-caption"),
+  kpiBadgeLabel: document.getElementById("dash-kpi-badge-label"),
+  kpiBadge: document.getElementById("dash-kpi-badge"),
+  kpiBadgeCaption: document.getElementById("dash-kpi-badge-caption"),
+  chartSubtitle: document.getElementById("dash-chart-subtitle"),
+  trendChart: document.getElementById("dash-trend-chart"),
+  growthBars: document.getElementById("dash-growth-bars"),
+  growthExpand: document.getElementById("dash-growth-expand"),
+  growthDetail: document.getElementById("dash-growth-detail"),
+  growthList: document.getElementById("dash-growth-list"),
+  wireframeCards: document.getElementById("dash-wireframe-cards"),
+  wireframeEmpty: document.getElementById("dash-wireframe-empty"),
+  recentSends: document.getElementById("dash-recent-sends"),
+  fillerUsage: document.getElementById("dash-filler-usage"),
+  loading: document.getElementById("dash-loading"),
+  content: document.getElementById("dash-content"),
+  growthTitle: document.getElementById("dash-growth-title"),
+};
+
+function showDashLoading() {
+  dashEls.loading.classList.add("is-visible");
+  dashEls.content.classList.add("is-loading");
+}
+
+function hideDashLoading() {
+  dashEls.loading.classList.remove("is-visible");
+  dashEls.content.classList.remove("is-loading");
+}
+
+/** The days-range the growth panel should reflect for the currently selected window toggle. */
+function growthWindowDays() {
+  return dashState.window === "90" ? 90 : 30;
+}
+
+const TOOLTIP_COPY = {
+  "recent-sends":
+    '"Dip week" flags a send that landed inside a recurring low-engagement window (early January, mid-May to mid-June, or August), when open and click rates drop across every subject line tested. It means the low number is likely seasonal, not a sign the subject line failed.',
+  "filler-usage":
+    "From the tracking sheet, cross-referenced with Kit's link-click history. Articles never used, or not used recently, are good candidates for the next filler slot.",
+};
+
+let dashState = { window: "latest", sendId: null, sends: [] };
+
+function fmtPct(n) {
+  return `${(Math.round(n * 10) / 10).toFixed(1)}%`;
+}
+
+function fmtDateShort(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function fmtDateMed(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  const payload = await res.json();
+  if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+  return payload;
+}
+
+async function initDashboard() {
+  showDashLoading();
+  try {
+    const sendsPayload = await fetchJson("/api/dashboard/sends");
+    dashState.sends = sendsPayload.sends;
+    if (dashState.sends.length === 0) return;
+
+    dashEls.dataThrough.textContent = fmtDateMed(dashState.sends[0].sendAt);
+    populateSendPicker();
+    dashState.sendId = dashState.sends[0].id;
+    dashEls.sendPicker.value = String(dashState.sendId);
+
+    await refreshOverview();
+  } catch (err) {
+    dashEls.trendChart.innerHTML = `<p style="color:var(--dash-negative);font-size:13px;">${err.message || "Failed to load dashboard"}</p>`;
+  } finally {
+    hideDashLoading();
+  }
+}
+
+function populateSendPicker() {
+  dashEls.sendPicker.innerHTML = "";
+  dashState.sends
+    .slice()
+    .reverse()
+    .forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = String(s.id);
+      const shortSubject = s.subject.length > 46 ? `${s.subject.slice(0, 46)}…` : s.subject;
+      opt.textContent = `${fmtDateShort(s.sendAt)} — ${shortSubject}`;
+      dashEls.sendPicker.appendChild(opt);
+    });
+}
+
+document.querySelectorAll(".dash-toggle-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".dash-toggle-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+    dashState.window = btn.dataset.window;
+    dashEls.sendPickerWrap.style.display = dashState.window === "latest" ? "flex" : "none";
+    refreshOverview();
+  });
+});
+
+dashEls.sendPicker.addEventListener("change", () => {
+  dashState.sendId = Number(dashEls.sendPicker.value);
+  refreshOverview();
+});
+
+async function refreshOverview() {
+  const params = new URLSearchParams({ window: dashState.window });
+  if (dashState.window === "latest" && dashState.sendId) params.set("sendId", String(dashState.sendId));
+
+  const days = growthWindowDays();
+  dashEls.growthTitle.textContent = `Growth, last ${days} days`;
+
+  // The growth panel (bars + optional expanded list) is refreshed
+  // independently, with its own small loading state, so a slow subscriber
+  // lookup never blocks the KPI cards / chart / tables from showing.
+  renderGrowthBars();
+  if (growthListLoaded) loadGrowthList();
+
+  showDashLoading();
+  try {
+    const data = await fetchJson(`/api/dashboard/overview?${params}`);
+    renderKpis(data);
+    renderTrendChart(data);
+    renderRecentSends(data.recentSends);
+    renderFillerUsage(data.fillerUsage);
+    renderWireframeAB(data.wireframeAB);
+  } catch (err) {
+    dashEls.trendChart.innerHTML = `<p style="color:var(--dash-negative);font-size:13px;">${err.message || "Failed to load"}</p>`;
+  } finally {
+    hideDashLoading();
+  }
+}
+
+function renderKpis(data) {
+  const { kpis, allTimeAvgClick, allTimeAvgOpen, window } = data;
+
+  dashEls.kpiClick.textContent = fmtPct(kpis.clickRate);
+  dashEls.kpiOpen.textContent = fmtPct(kpis.openRate);
+
+  if (window === "latest") {
+    const selected = dashState.sends.find((s) => s.id === kpis.selectedSendId);
+    const dateLabel = selected ? fmtDateShort(selected.sendAt) : "";
+    const clickDiff = kpis.clickRate - allTimeAvgClick;
+    const openDiff = kpis.openRate - allTimeAvgOpen;
+    dashEls.kpiClickCaption.textContent = `${dateLabel} · ${clickDiff >= 0 ? "+" : ""}${clickDiff.toFixed(1)}pts vs avg`;
+    dashEls.kpiOpenCaption.textContent = `${dateLabel} · ${openDiff >= 0 ? "+" : ""}${openDiff.toFixed(1)}pts vs avg`;
+    dashEls.kpiGrowthLabel.textContent = "Net growth, latest send";
+    dashEls.kpiBadgeLabel.textContent = "vs. 21-send average";
+    dashEls.kpiBadgeCaption.textContent = `${clickDiff >= 0 ? "+" : ""}${clickDiff.toFixed(1)}pts vs avg click · ${openDiff >= 0 ? "+" : ""}${openDiff.toFixed(1)}pts vs avg open`;
+  } else {
+    const label = window === "30" ? "last 30 days" : "last 3 months";
+    dashEls.kpiClickCaption.textContent = `Average, ${label}`;
+    dashEls.kpiOpenCaption.textContent = `Average, ${label}`;
+    dashEls.kpiGrowthLabel.textContent = "Net growth";
+    dashEls.kpiBadgeLabel.textContent = "vs. prior period";
+    dashEls.kpiBadgeCaption.textContent = kpis.netGrowthCaption;
+  }
+
+  dashEls.kpiGrowth.textContent = String(kpis.netGrowth);
+  dashEls.kpiGrowthCaption.textContent = kpis.netGrowthCaption;
+
+  dashEls.kpiBadge.textContent = kpis.badge.label;
+  dashEls.kpiBadge.className = `dash-badge dash-badge-${kpis.badge.kind}`;
+}
+
+// --- trend chart (inline SVG, no external chart lib) ---
+function renderTrendChart(data) {
+  const { trend, seasonalBands, kpis, window } = data;
+  if (!trend || trend.length === 0) {
+    dashEls.trendChart.innerHTML = "";
+    return;
+  }
+
+  const W = 1200;
+  const H = 260;
+  const padL = 34;
+  const padR = 10;
+  const padT = 10;
+  const padB = 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const first = new Date(trend[0].sendAt).getTime();
+  const last = new Date(trend[trend.length - 1].sendAt).getTime();
+  const span = Math.max(1, last - first);
+  const x = (iso) => padL + ((new Date(iso).getTime() - first) / span) * plotW;
+  const y = (val) => padT + plotH - (Math.max(0, Math.min(100, val)) / 100) * plotH;
+
+  const path = (key) => trend.map((t, i) => `${i === 0 ? "M" : "L"}${x(t.sendAt).toFixed(1)},${y(t[key]).toFixed(1)}`).join(" ");
+
+  const year = new Date(trend[trend.length - 1].sendAt).getFullYear();
+  const bandRects = (seasonalBands || [])
+    .map((band) => {
+      const startIso = `${year}-${band.start}`;
+      const endIso = `${year}-${band.end}`;
+      const x1 = x(startIso);
+      const x2 = x(endIso);
+      if (x2 < padL || x1 > W - padR) return "";
+      return `<rect x="${Math.max(padL, x1).toFixed(1)}" y="${padT}" width="${(Math.min(W - padR, x2) - Math.max(padL, x1)).toFixed(1)}" height="${plotH}" fill="#c4573f" opacity="0.12" />
+        <text x="${((Math.max(padL, x1) + Math.min(W - padR, x2)) / 2).toFixed(1)}" y="${padT + 14}" fill="#c4573f" font-size="10" text-anchor="middle" opacity="0.8">${band.label}</text>`;
+    })
+    .join("");
+
+  const selected = window === "latest" ? trend.find((t) => t.id === kpis.selectedSendId) : null;
+  const guide = selected
+    ? `<line x1="${x(selected.sendAt).toFixed(1)}" y1="${padT}" x2="${x(selected.sendAt).toFixed(1)}" y2="${padT + plotH}" stroke="#4fa3e3" stroke-width="1" stroke-dasharray="4,4" opacity="0.6" />
+       <circle cx="${x(selected.sendAt).toFixed(1)}" cy="${y(selected.openRate).toFixed(1)}" r="5" fill="#12151a" stroke="#ffffff" stroke-width="2" />
+       <circle cx="${x(selected.sendAt).toFixed(1)}" cy="${y(selected.clickRate).toFixed(1)}" r="5" fill="#12151a" stroke="#4fa3e3" stroke-width="2" />`
+    : "";
+
+  const startLabel = fmtDateShort(trend[0].sendAt);
+  const endLabel = fmtDateMed(trend[trend.length - 1].sendAt);
+
+  dashEls.chartSubtitle.textContent = `${startLabel} – ${endLabel} · shaded bands are recurring low-engagement weeks, not content failures`;
+
+  dashEls.trendChart.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+      ${bandRects}
+      <path d="${path("openRate")}" fill="none" stroke="#ffffff" stroke-width="2" opacity="0.85" />
+      <path d="${path("clickRate")}" fill="none" stroke="#4fa3e3" stroke-width="2" />
+      ${guide}
+      <text x="${padL}" y="${H - 6}" fill="#5c6472" font-size="10">${startLabel}</text>
+      <text x="${W - padR}" y="${H - 6}" fill="#5c6472" font-size="10" text-anchor="end">${endLabel}</text>
+    </svg>`;
+}
+
+function renderRecentSends(rows) {
+  if (!rows || rows.length === 0) {
+    dashEls.recentSends.innerHTML = `<p class="dash-empty-cell">No sends yet.</p>`;
+    return;
+  }
+  const head = `<div class="dash-table-head"><span>Subject</span><span>Date</span><span>Open</span><span>Click</span></div>`;
+  const body = rows
+    .map(
+      (r) => `<div class="dash-table-row">
+        <div class="dash-table-subject">${escapeHtml(r.subject)}${r.dipWeek ? '<span class="dash-dip-tag">dip week</span>' : ""}</div>
+        <span class="dash-table-date">${fmtDateShort(r.sendAt)}</span>
+        <span class="dash-table-num">${fmtPct(r.openRate)}</span>
+        <span class="dash-table-num is-click">${fmtPct(r.clickRate)}</span>
+      </div>`,
+    )
+    .join("");
+  dashEls.recentSends.innerHTML = head + body;
+}
+
+function renderFillerUsage(rows) {
+  if (!rows || rows.length === 0) {
+    dashEls.fillerUsage.innerHTML = `<p class="dash-empty-cell">No tracking sheet data available (SHEET_CSV_URL not set, or sheet empty).</p>`;
+    return;
+  }
+  const head = `<div class="dash-filler-table-head"><span>Article</span><span style="text-align:right">Last used</span></div>`;
+  const body = rows
+    .map(
+      (r) => `<div class="dash-filler-row">
+        <div class="dash-filler-article">${escapeHtml(r.article)}</div>
+        <div class="dash-filler-lastused ${r.lastUsed === "Never" ? "is-never" : ""}">${r.lastUsed}</div>
+      </div>`,
+    )
+    .join("");
+  dashEls.fillerUsage.innerHTML = head + body;
+}
+
+function renderWireframeAB(ab) {
+  dashEls.wireframeCards.innerHTML = `
+    <div class="dash-wireframe-sub">
+      <div class="dash-wireframe-label">Old layout</div>
+      <div class="dash-wireframe-value">${ab.old.sends} sends</div>
+    </div>
+    <div class="dash-wireframe-sub">
+      <div class="dash-wireframe-label">New layout</div>
+      <div class="dash-wireframe-value" style="${ab.new.sends === 0 ? "color:var(--dash-text-faint);" : ""}">${ab.new.sends} sends</div>
+    </div>`;
+
+  if (ab.ready) {
+    dashEls.wireframeEmpty.hidden = true;
+    dashEls.wireframeCards.innerHTML += `
+      <div class="dash-wireframe-sub" style="grid-column:1 / -1;">
+        <div class="dash-wireframe-stats">Old: ${fmtPct(ab.old.avgOpen)} open / ${fmtPct(ab.old.avgClick)} click avg &nbsp;·&nbsp; New: ${fmtPct(ab.new.avgOpen)} open / ${fmtPct(ab.new.avgClick)} click avg</div>
+      </div>`;
+  } else {
+    dashEls.wireframeEmpty.hidden = false;
+  }
+}
+
+// --- growth panel expand/filter ---
+let growthListLoaded = false;
+let growthFilter = "all";
+
+dashEls.growthExpand.addEventListener("click", async () => {
+  const expanded = !dashEls.growthDetail.hidden;
+  dashEls.growthDetail.hidden = expanded;
+  dashEls.growthExpand.textContent = expanded ? "Show subscribers" : "Hide subscribers";
+  if (!expanded && !growthListLoaded) {
+    growthListLoaded = true;
+    await loadGrowthList();
+  }
+});
+
+document.querySelectorAll(".dash-filter-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".dash-filter-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+    growthFilter = btn.dataset.filter;
+    loadGrowthList();
+  });
+});
+
+async function loadGrowthList() {
+  dashEls.growthList.innerHTML = `<div class="dash-growth-list-empty"><img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" /></div>`;
+  try {
+    const data = await fetchJson(`/api/dashboard/subscribers?filter=${growthFilter}&days=${growthWindowDays()}`);
+    if (data.rows.length === 0) {
+      dashEls.growthList.innerHTML = `<div class="dash-growth-list-empty">No subscriber activity in this window.</div>`;
+      return;
+    }
+    dashEls.growthList.innerHTML = data.rows
+      .map(
+        (r) => `<div class="dash-growth-list-row">
+          <span class="dash-growth-list-email">${escapeHtml(r.email)} <span style="color:${r.kind === "new" ? "var(--dash-positive)" : "var(--dash-negative)"};font-size:11px;">${r.kind === "new" ? "new" : "unsub"}</span></span>
+          <span class="dash-growth-list-date">${fmtDateShort(r.date)}</span>
+        </div>`,
+      )
+      .join("");
+  } catch (err) {
+    dashEls.growthList.innerHTML = `<div class="dash-growth-list-empty">${err.message || "Failed to load subscribers"}</div>`;
+  }
+}
+
+async function renderGrowthBars() {
+  dashEls.growthBars.innerHTML = `<div class="dash-growth-bars-loading"><img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" /></div>`;
+  try {
+    const data = await fetchJson(`/api/dashboard/subscribers?filter=all&days=${growthWindowDays()}`);
+    const newCount = data.counts.new;
+    const unsubCount = data.counts.unsubscribed;
+    const max = Math.max(newCount, unsubCount, 1);
+    dashEls.growthBars.innerHTML = `
+      <div class="dash-growth-bar-row">
+        <div class="dash-growth-bar-labels"><span>New subscribers</span><span>${newCount}</span></div>
+        <div class="dash-growth-bar-track"><div class="dash-growth-bar-fill positive" style="width:${(newCount / max) * 100}%"></div></div>
+      </div>
+      <div class="dash-growth-bar-row">
+        <div class="dash-growth-bar-labels"><span>Cancellations</span><span>${unsubCount}</span></div>
+        <div class="dash-growth-bar-track"><div class="dash-growth-bar-fill negative" style="width:${(unsubCount / max) * 100}%"></div></div>
+      </div>`;
+  } catch (err) {
+    dashEls.growthBars.innerHTML = `<p class="dash-empty-cell">${err.message || "Failed to load growth"}</p>`;
+  }
+}
+
+// --- info tooltips ---
+let openTooltip = null;
+document.querySelectorAll(".dash-info-btn").forEach((btn) => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (openTooltip) {
+      openTooltip.remove();
+      openTooltip = null;
+      if (btn.dataset.wasOpen) {
+        delete btn.dataset.wasOpen;
+        return;
+      }
+    }
+    const tip = document.createElement("div");
+    tip.className = "dash-tooltip";
+    tip.textContent = TOOLTIP_COPY[btn.dataset.tooltip] || "";
+    document.body.appendChild(tip);
+    const rect = btn.getBoundingClientRect();
+    tip.style.top = `${rect.bottom + window.scrollY + 8}px`;
+    tip.style.left = `${Math.min(rect.left, window.innerWidth - 280)}px`;
+    openTooltip = tip;
+    btn.dataset.wasOpen = "true";
+    setTimeout(() => {
+      delete btn.dataset.wasOpen;
+    }, 0);
+  });
+});
+document.addEventListener("click", () => {
+  if (openTooltip) {
+    openTooltip.remove();
+    openTooltip = null;
+  }
+});
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str ?? "";
+  return div.innerHTML;
+}

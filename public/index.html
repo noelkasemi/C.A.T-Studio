@@ -6,14 +6,56 @@
   <title>Thrive Retirement Insights — Newsletter CMS</title>
   <link rel="preload" as="image" href="/loading-cat.gif" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/dashboard.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
 </head>
 <body>
+  <div class="app-shell">
+    <nav id="app-sidebar" class="app-sidebar">
+      <button type="button" class="sidebar-item is-active" data-view="compose">
+        <span class="sidebar-item-bar"></span>
+        <span class="sidebar-item-icon">&#9998;</span>
+        <span class="sidebar-item-label">Compose</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="dashboard">
+        <span class="sidebar-item-bar"></span>
+        <span class="sidebar-item-icon">&#9776;</span>
+        <span class="sidebar-item-label">Dashboard</span>
+      </button>
+    </nav>
+
+    <div id="view-compose" class="app-view">
   <header class="site-header">
     <nav class="site-nav">
       <div class="site-nav-brand">
         <h1>Thrive Retirement Insights</h1>
         <p class="subtitle">Newsletter CMS — live broadcast editor</p>
       </div>
+      <div id="usage-widget" class="usage-widget" hidden title="Claude Code plan usage">
+        <div class="usage-meter" data-window="5h">
+          <div class="usage-meter-labels">
+            <span class="usage-meter-name">5-hour</span>
+            <span id="usage-5h-pct" class="usage-meter-pct">--%</span>
+          </div>
+          <div class="usage-meter-track"><div id="usage-5h-fill" class="usage-meter-fill"></div></div>
+          <span id="usage-5h-reset" class="usage-meter-reset"></span>
+        </div>
+        <div class="usage-meter" data-window="weekly">
+          <div class="usage-meter-labels">
+            <span class="usage-meter-name">Weekly</span>
+            <span id="usage-weekly-pct" class="usage-meter-pct">--%</span>
+          </div>
+          <div class="usage-meter-track"><div id="usage-weekly-fill" class="usage-meter-fill"></div></div>
+          <span id="usage-weekly-reset" class="usage-meter-reset"></span>
+        </div>
+        <div class="usage-widget-refresh">
+          <button id="usage-refresh-btn" type="button" class="usage-refresh-btn" title="Re-check the last snapshot Claude saved">&#8635;</button>
+          <span id="usage-updated-at" class="usage-updated-at"></span>
+        </div>
+      </div>
+
       <div class="site-nav-actions">
         <button id="publish-btn" class="action-btn">Publish to Kit as draft</button>
       </div>
@@ -21,6 +63,10 @@
   </header>
 
   <main>
+    <section id="usage-blocked-banner" class="usage-blocked-banner" hidden>
+      AI suggestions are paused — Claude usage has hit a critical level. Back in
+      <strong id="usage-blocked-countdown"></strong>.
+    </section>
     <section id="status" class="status" hidden></section>
 
     <div id="full-loader" class="full-loader" hidden>
@@ -85,7 +131,131 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
+    </div>
+
+    <div id="view-dashboard" class="app-view" hidden>
+      <div class="dash-page">
+        <header class="dash-header">
+          <div>
+            <h1 class="dash-title">Thrive Retirement Insights</h1>
+            <p class="dash-subtitle">Performance dashboard — newsletter CMS</p>
+          </div>
+          <div class="dash-header-meta">
+            <span class="dash-header-meta-label">Data through</span>
+            <span id="dash-data-through" class="dash-header-meta-value">—</span>
+          </div>
+        </header>
+
+        <div class="dash-controls">
+          <div class="dash-window-toggle" role="tablist">
+            <button type="button" class="dash-toggle-btn is-active" data-window="latest">Latest email</button>
+            <button type="button" class="dash-toggle-btn" data-window="30">30 days</button>
+            <button type="button" class="dash-toggle-btn" data-window="90">3 months</button>
+          </div>
+          <div id="dash-send-picker-wrap" class="dash-send-picker-wrap">
+            <span class="dash-send-picker-label">Viewing</span>
+            <select id="dash-send-picker" class="dash-send-picker"></select>
+          </div>
+        </div>
+
+        <div id="dash-content-wrap" class="dash-content-wrap">
+          <div id="dash-loading" class="dash-loading">
+            <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+          </div>
+
+          <div id="dash-content" class="dash-content">
+            <div class="dash-kpi-row">
+              <div class="dash-card dash-kpi">
+                <div class="dash-kpi-label">Click rate</div>
+                <div id="dash-kpi-click" class="dash-kpi-value">—</div>
+                <div id="dash-kpi-click-caption" class="dash-kpi-caption"></div>
+              </div>
+              <div class="dash-card dash-kpi">
+                <div class="dash-kpi-label">Open rate</div>
+                <div id="dash-kpi-open" class="dash-kpi-value">—</div>
+                <div id="dash-kpi-open-caption" class="dash-kpi-caption"></div>
+              </div>
+              <div class="dash-card dash-kpi">
+                <div class="dash-kpi-label" id="dash-kpi-growth-label">Net growth, latest send</div>
+                <div id="dash-kpi-growth" class="dash-kpi-value">—</div>
+                <div id="dash-kpi-growth-caption" class="dash-kpi-caption"></div>
+              </div>
+              <div class="dash-card dash-kpi">
+                <div class="dash-kpi-label" id="dash-kpi-badge-label">vs. all-time average</div>
+                <div class="dash-kpi-badge-wrap"><span id="dash-kpi-badge" class="dash-badge dash-badge-neutral">—</span></div>
+                <div id="dash-kpi-badge-caption" class="dash-kpi-caption"></div>
+              </div>
+            </div>
+
+            <div class="dash-card dash-chart-card">
+              <div class="dash-chart-header">
+                <div>
+                  <h2 class="dash-card-title">Open rate vs. click rate, every send</h2>
+                  <p id="dash-chart-subtitle" class="dash-card-subtitle"></p>
+                </div>
+                <div class="dash-chart-legend">
+                  <span class="dash-legend-item"><span class="dash-legend-dot dash-legend-dot-open"></span>Open rate</span>
+                  <span class="dash-legend-item"><span class="dash-legend-dot dash-legend-dot-click"></span>Click rate</span>
+                </div>
+              </div>
+              <div id="dash-trend-chart" class="dash-trend-chart"></div>
+              <p class="dash-chart-footnote">Dashed line marks the send selected above. Link-click data shows engagement breadth collapsing across every article during shaded weeks, not one bad subject line.</p>
+            </div>
+
+            <div class="dash-grid-2">
+              <div class="dash-card">
+                <div class="dash-card-header-row">
+                  <h2 id="dash-growth-title" class="dash-card-title">Growth, last 30 days</h2>
+                  <button id="dash-growth-expand" type="button" class="dash-pill-btn">Show subscribers</button>
+                </div>
+                <div id="dash-growth-bars"></div>
+                <div id="dash-growth-detail" class="dash-growth-detail" hidden>
+                  <div class="dash-growth-filters">
+                    <button type="button" class="dash-filter-btn is-active" data-filter="all">All</button>
+                    <button type="button" class="dash-filter-btn" data-filter="new">New only</button>
+                    <button type="button" class="dash-filter-btn" data-filter="unsubscribed">Unsubscribed only</button>
+                  </div>
+                  <div id="dash-growth-list" class="dash-growth-list"></div>
+                </div>
+              </div>
+
+              <div class="dash-card">
+                <h2 class="dash-card-title">Wireframe A/B — old vs. new layout</h2>
+                <p class="dash-card-subtitle">Compares average open and click rate once both layouts have real sends</p>
+                <div id="dash-wireframe-cards" class="dash-wireframe-cards"></div>
+                <div id="dash-wireframe-empty" class="dash-empty-state" hidden>
+                  <p class="dash-empty-title">Not enough data yet</p>
+                  <p class="dash-empty-body">This panel activates once the new layout has at least 3 real sends logged to compare against.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="dash-grid-2">
+              <div class="dash-card">
+                <div class="dash-card-header-row">
+                  <h2 class="dash-card-title">Recent sends, ranked by click rate</h2>
+                  <button type="button" class="dash-info-btn" data-tooltip="recent-sends" aria-label="What does dip week mean?">i</button>
+                </div>
+                <p class="dash-card-subtitle">Last 8 issues · dip-window sends flagged, not penalized</p>
+                <div id="dash-recent-sends" class="dash-table"></div>
+              </div>
+
+              <div class="dash-card">
+                <div class="dash-card-header-row">
+                  <h2 class="dash-card-title">Filler article usage</h2>
+                  <button type="button" class="dash-info-btn" data-tooltip="filler-usage" aria-label="Where does this come from?">i</button>
+                </div>
+                <p class="dash-card-subtitle">From the tracking sheet · candidates for reuse ranked by rest time</p>
+                <div id="dash-filler-usage" class="dash-table"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
+  <script src="/dashboard.js"></script>
 </body>
 </html>

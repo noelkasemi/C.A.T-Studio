@@ -45,6 +45,100 @@ body {
   font-size: 13px;
 }
 
+.usage-widget {
+  display: flex;
+  gap: 20px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  padding: 8px 16px;
+}
+
+.usage-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 120px;
+}
+
+.usage-meter-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+
+.usage-meter-pct {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-meter-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.usage-meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: #ffffff;
+  transition: width 0.4s ease, background-color 0.4s ease;
+}
+
+.usage-meter-fill.level-warn {
+  background: #ffd166;
+}
+
+.usage-meter-fill.level-high {
+  background: #ff6b6b;
+}
+
+.usage-meter-reset {
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+.usage-widget-refresh {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.usage-refresh-btn {
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.4s ease;
+}
+
+.usage-refresh-btn:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.usage-refresh-btn.spinning {
+  transform: rotate(360deg);
+}
+
+.usage-updated-at {
+  font-size: 9px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
 .site-nav-actions {
   flex-shrink: 0;
 }
@@ -75,6 +169,16 @@ main {
 .status.error {
   background: #fdecea;
   color: #b3261e;
+}
+
+.usage-blocked-banner {
+  padding: 12px 16px;
+  border-radius: 6px;
+  margin-bottom: 20px;
+  font-size: 14px;
+  background: #fff4e5;
+  color: #8a5300;
+  border: 1px solid #ffd8a8;
 }
 
 .full-loader {
@@ -263,6 +367,13 @@ main {
 
 .action-btn.secondary:hover:not(:disabled) {
   background: #eef5fb;
+}
+
+.action-btn.secondary:disabled {
+  background: #f0f0f0;
+  color: #999;
+  border-color: #ccc;
+  cursor: not-allowed;
 }
 
 .editor-body {

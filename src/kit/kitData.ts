@@ -33,7 +33,12 @@ export async function fetchSubscriberCount(): Promise<number> {
   });
 }
 
-export type BroadcastStat = { id: number; subject: string; send_at: string; stats: { click_rate: number } };
+export type BroadcastStat = {
+  id: number;
+  subject: string;
+  send_at: string;
+  stats: { click_rate: number; open_rate?: number; recipients?: number; total_recipients?: number };
+};
 
 /** Completed broadcasts within this account's realistic history (single page covers it — see CLAUDE.md, ~21 sends). */
 async function fetchAllBroadcastStats(): Promise<BroadcastStat[]> {
@@ -47,6 +52,82 @@ async function fetchAllBroadcastStats(): Promise<BroadcastStat[]> {
     return parsed.broadcasts;
   });
 }
+
+/**
+ * Real sends only — excludes the 1-3 recipient test broadcasts creators use
+ * to preview a draft before scheduling the actual send. Sorted oldest first.
+ */
+export async function fetchDashboardSends(): Promise<BroadcastStat[]> {
+  const all = await fetchAllBroadcastStats();
+  const real = all.filter((b) => {
+    const recipients = b.stats.recipients ?? b.stats.total_recipients;
+    return recipients === undefined || recipients > 3;
+  });
+  real.sort((a, b) => new Date(a.send_at).getTime() - new Date(b.send_at).getTime());
+  return real;
+}
+
+export { isInSeasonalCrashWindow };
+
+export type GrowthStats = { newSubscribers: number; cancellations: number; netGrowth: number };
+
+/** Real current-vs-prior window comparison from Kit, for the given number of days. */
+export async function fetchGrowthStatsForWindow(days: number): Promise<GrowthStats> {
+  return cached(`growthStats:${days}`, STATS_TTL_MS, async () => {
+    const toolName = `${KIT_TOOL_PREFIX}get_growth_stats`;
+    const end = new Date();
+    const start = new Date(end.getTime() - days * 86_400_000);
+    const parsed = await callKitToolOnce<any>(
+      toolName,
+      `Call the Kit get_growth_stats tool for the ${days}-day period from ${start.toISOString().slice(0, 10)} to ` +
+        `${end.toISOString().slice(0, 10)} (starting_date / ending_date, or the tool's closest equivalent date-range ` +
+        `arguments — use whatever this tool's schema calls them). Make only that one tool call, then stop.`,
+      30_000,
+    );
+    const stats = parsed.stats ?? parsed;
+    const newSubscribers = stats.new_subscribers ?? stats.subscribers ?? stats.new_subscriber_count ?? 0;
+    const cancellations = stats.cancellations ?? stats.unsubscribes ?? stats.cancelled ?? 0;
+    return { newSubscribers, cancellations, netGrowth: newSubscribers - cancellations };
+  });
+}
+
+export type SubscriberRow = { email: string; name?: string; date: string };
+
+/** New or cancelled subscribers within the last `days` days, for the growth panel's expanded list. */
+export async function fetchSubscribersForWindow(kind: "new" | "unsubscribed", days: number): Promise<SubscriberRow[]> {
+  return cached(`subscribers:${kind}:${days}`, STATS_TTL_MS, async () => {
+    const toolName = `${KIT_TOOL_PREFIX}filter_subscribers`;
+    const end = new Date();
+    const start = new Date(end.getTime() - days * 86_400_000);
+    const statusInstruction =
+      kind === "new"
+        ? `subscribers created between ${start.toISOString().slice(0, 10)} and ${end.toISOString().slice(0, 10)}`
+        : `subscribers with a cancelled/unsubscribed status, whose cancellation date falls between ` +
+          `${start.toISOString().slice(0, 10)} and ${end.toISOString().slice(0, 10)}`;
+    const parsed = await callKitToolOnce<any>(
+      toolName,
+      `Call the Kit filter_subscribers tool for ${statusInstruction}, with per_page=100. Make only that one tool call, then stop.`,
+      60_000,
+    );
+    const subs: any[] = parsed.subscribers ?? [];
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    // Hard clamp to the requested window — the underlying tool call is a
+    // natural-language instruction and isn't guaranteed to actually filter
+    // by date, so this is the real enforcement point.
+    return subs
+      .map((s) => ({
+        email: s.email_address ?? s.email ?? "",
+        name: s.first_name ?? s.name ?? undefined,
+        date: s.created_at ?? s.cancelled_at ?? s.date ?? "",
+      }))
+      .filter((s) => {
+        const ms = new Date(s.date).getTime();
+        return Number.isFinite(ms) && ms >= startMs && ms <= endMs;
+      });
+  });
+}
+
 
 /**
  * The 8 most recent completed sends outside the seasonal crash windows,

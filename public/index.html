@@ -14,19 +14,27 @@
 <body>
   <div class="app-shell">
     <nav id="app-sidebar" class="app-sidebar">
+      <div class="sidebar-wordmark">Thrive CMS</div>
       <button type="button" class="sidebar-item is-active" data-view="compose">
-        <span class="sidebar-item-bar"></span>
-        <span class="sidebar-item-icon">&#9998;</span>
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M13 7 L17 11" stroke-width="1.8"/>
+        </svg>
         <span class="sidebar-item-label">Compose</span>
       </button>
       <button type="button" class="sidebar-item" data-view="dashboard">
-        <span class="sidebar-item-bar"></span>
-        <span class="sidebar-item-icon">&#9776;</span>
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="3" y="12" width="4" height="9"/>
+          <rect x="10" y="7" width="4" height="14"/>
+          <rect x="17" y="3" width="4" height="18"/>
+        </svg>
         <span class="sidebar-item-label">Dashboard</span>
       </button>
       <button type="button" class="sidebar-item" data-view="analyze">
-        <span class="sidebar-item-bar"></span>
-        <span class="sidebar-item-icon">&#128269;</span>
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <circle cx="10" cy="10" r="6" fill="none" stroke-width="1.8"/>
+          <line x1="15" y1="15" x2="20" y2="20" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
         <span class="sidebar-item-label">Analyze</span>
       </button>
     </nav>
@@ -80,24 +88,28 @@
     </div>
 
     <div id="editor" hidden>
-      <div class="field-row template-switcher-row">
-        <label for="template-select">Template</label>
-        <select id="template-select"></select>
-      </div>
+      <div class="compose-card">
+        <h2 class="compose-card-title">Details</h2>
 
-      <div class="field-row">
-        <label for="subject-input">Subject line</label>
-        <div class="field-with-suggest">
-          <input id="subject-input" type="text" />
-          <button id="subject-suggest-btn" type="button" class="suggest-btn" data-field="subject">Suggest</button>
+        <div class="field-row template-switcher-row">
+          <label for="template-select">Template</label>
+          <select id="template-select"></select>
         </div>
-      </div>
 
-      <div class="field-row">
-        <label for="preview-input">Preview text</label>
-        <div class="field-with-suggest">
-          <input id="preview-input" type="text" />
-          <button id="preview-suggest-btn" type="button" class="suggest-btn" data-field="preview">Suggest</button>
+        <div class="field-row">
+          <label for="subject-input">Subject line</label>
+          <div class="field-with-suggest">
+            <input id="subject-input" type="text" />
+            <button id="subject-suggest-btn" type="button" class="suggest-btn" data-field="subject">Suggest</button>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label for="preview-input">Preview text</label>
+          <div class="field-with-suggest">
+            <input id="preview-input" type="text" />
+            <button id="preview-suggest-btn" type="button" class="suggest-btn" data-field="preview">Suggest</button>
+          </div>
         </div>
       </div>
 
@@ -105,9 +117,14 @@
         <button id="filler-selection-btn" type="button" class="action-btn secondary">Suggest filler articles</button>
       </div>
 
-      <div class="editor-body">
-        <div class="preview-frame-wrap">
-          <iframe id="broadcast-frame" title="Broadcast preview"></iframe>
+      <div class="live-preview-row">
+        <div class="live-preview-main">
+          <p class="preview-frame-label">Live preview</p>
+          <div class="preview-frame-wrap">
+            <div id="preview-scale-wrap" class="preview-scale-wrap">
+              <iframe id="broadcast-frame" title="Broadcast preview"></iframe>
+            </div>
+          </div>
         </div>
 
         <aside id="suggest-panel" class="suggest-panel" hidden>
@@ -119,6 +136,7 @@
             <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
           </div>
           <div id="suggest-panel-list" class="suggest-panel-list"></div>
+          <div id="suggest-panel-footer-slot"></div>
         </aside>
       </div>
     </div>

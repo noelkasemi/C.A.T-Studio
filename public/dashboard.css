@@ -40,12 +40,13 @@
 /* --- sidebar --- */
 .app-sidebar {
   flex-shrink: 0;
-  width: 76px;
-  background: var(--sidebar-bg);
+  width: 208px;
+  background: #15181E;
+  border-right: 1px solid #262D38;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: 20px 0;
+  padding: 24px 14px;
   /* Stays put in the viewport while the page (which can run taller than the
      screen on Compose/Dashboard/Analyze) scrolls underneath it. */
   position: sticky;
@@ -56,48 +57,57 @@
   gap: 4px;
 }
 
+.sidebar-wordmark {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 560;
+  color: #EDEEF0;
+  padding: 0 10px;
+  margin-bottom: 28px;
+}
+
 .sidebar-item {
   position: relative;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 6px;
-  padding: 12px 4px;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
   background: none;
   border: none;
-  color: var(--dash-text-secondary);
+  border-left: 2px solid transparent;
+  color: #7A8290;
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.sidebar-item-bar {
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: transparent;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .sidebar-item-icon {
-  font-size: 18px;
-  line-height: 1;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: #7A8290;
 }
 
 .sidebar-item:hover {
-  color: var(--dash-text-primary);
+  color: #EDEEF0;
+}
+
+.sidebar-item:hover .sidebar-item-icon {
+  color: #EDEEF0;
 }
 
 .sidebar-item.is-active {
-  color: var(--dash-accent);
+  background: #1A1F27;
+  border-left: 2px solid #E0A458;
+  color: #EDEEF0;
 }
 
-.sidebar-item.is-active .sidebar-item-bar {
-  background: var(--dash-accent);
+.sidebar-item.is-active .sidebar-item-icon {
+  color: #E0A458;
 }
 
 /* --- dashboard page --- */

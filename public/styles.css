@@ -1,10 +1,7 @@
-:root {
-  --brand-blue: #00548b;
-  --brand-blue-dark: #003b63;
-  --cta-black: #1e1e1e;
-  --card-bg: #fafafa;
-  --card-border: #e3e3e3;
-}
+/* Compose page chrome — reuses the dark theme tokens defined in
+   dashboard.css (:root, loaded globally). The email preview itself (inside
+   .preview-frame-wrap / #broadcast-frame) is intentionally left untouched —
+   it must always render Thrive's real brand exactly as subscribers see it. */
 
 * {
   box-sizing: border-box;
@@ -12,18 +9,18 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #ffffff;
-  color: #222;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--dash-bg);
+  color: var(--dash-text-primary);
 }
 
 .site-header {
   position: sticky;
   top: 0;
   z-index: 200;
-  background: var(--brand-blue);
-  color: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  background: var(--dash-card);
+  border-bottom: 1px solid var(--dash-card-border);
+  color: var(--dash-text-primary);
 }
 
 .site-nav {
@@ -36,23 +33,25 @@ body {
 
 .site-nav-brand h1 {
   margin: 0 0 4px;
+  font-family: var(--font-serif);
   font-size: 20px;
+  font-weight: 600;
 }
 
 .subtitle {
   margin: 0;
-  opacity: 0.85;
+  color: var(--dash-text-secondary);
   font-size: 13px;
 }
 
 .usage-widget {
   display: flex;
-  gap: 20px;
+  gap: 16px;
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 8px;
-  padding: 8px 16px;
+  background: var(--dash-neutral-bg);
+  border: 1px solid #262D38;
+  border-radius: 10px;
+  padding: 8px 14px;
 }
 
 .usage-meter {
@@ -69,17 +68,18 @@ body {
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  opacity: 0.9;
+  color: var(--dash-text-secondary);
 }
 
 .usage-meter-pct {
   font-variant-numeric: tabular-nums;
+  color: var(--dash-text-primary);
 }
 
 .usage-meter-track {
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--dash-card-border);
   overflow: hidden;
 }
 
@@ -87,21 +87,21 @@ body {
   height: 100%;
   width: 0%;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--dash-accent);
   transition: width 0.4s ease, background-color 0.4s ease;
 }
 
 .usage-meter-fill.level-warn {
-  background: #ffd166;
+  background: var(--dash-positive);
 }
 
 .usage-meter-fill.level-high {
-  background: #ff6b6b;
+  background: var(--dash-negative);
 }
 
 .usage-meter-reset {
   font-size: 10px;
-  opacity: 0.75;
+  color: var(--dash-text-faint);
 }
 
 .usage-widget-refresh {
@@ -113,9 +113,9 @@ body {
 }
 
 .usage-refresh-btn {
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: #fff;
+  background: var(--dash-card-border);
+  border: 1px solid var(--dash-card-border);
+  color: var(--dash-text-primary);
   border-radius: 6px;
   width: 26px;
   height: 26px;
@@ -126,7 +126,7 @@ body {
 }
 
 .usage-refresh-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
+  background: var(--dash-neutral-bg);
 }
 
 .usage-refresh-btn.spinning {
@@ -135,7 +135,7 @@ body {
 
 .usage-updated-at {
   font-size: 9px;
-  opacity: 0.7;
+  color: var(--dash-text-faint);
   white-space: nowrap;
 }
 
@@ -144,41 +144,47 @@ body {
 }
 
 .site-nav-actions .action-btn {
-  background: #ffffff;
-  color: var(--brand-blue);
+  background: #E0A458;
+  color: #2A2416;
+  font-weight: 600;
+  padding: 11px 18px;
+  border-radius: 8px;
 }
 
 .site-nav-actions .action-btn:hover:not(:disabled) {
-  background: #eef5fb;
-  opacity: 1;
+  opacity: 0.9;
 }
 
 main {
-  max-width: 780px;
-  margin: 32px auto;
-  padding: 0 24px 60px;
+  max-width: none;
+  margin: 0;
+  padding: 40px 48px 96px;
 }
 
 .status {
   padding: 12px 16px;
-  border-radius: 6px;
+  border-radius: 10px;
   margin-bottom: 20px;
   font-size: 14px;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-card-border);
+  color: var(--dash-text-primary);
 }
 
 .status.error {
-  background: #fdecea;
-  color: #b3261e;
+  background: var(--dash-negative-bg);
+  color: var(--dash-negative);
+  border-color: var(--dash-negative-border);
 }
 
 .usage-blocked-banner {
   padding: 12px 16px;
-  border-radius: 6px;
+  border-radius: 10px;
   margin-bottom: 20px;
   font-size: 14px;
-  background: #fff4e5;
-  color: #8a5300;
-  border: 1px solid #ffd8a8;
+  background: var(--dash-positive-bg);
+  color: var(--dash-positive);
+  border: 1px solid var(--dash-positive-border);
 }
 
 .full-loader {
@@ -197,7 +203,7 @@ main {
 .full-loader-message {
   margin: 0;
   font-size: 16px;
-  color: var(--brand-blue);
+  color: var(--dash-accent);
   font-weight: 600;
 }
 
@@ -215,8 +221,29 @@ main {
   height: auto;
 }
 
+/* --- Details card: template picker + subject + preview --- */
+.compose-card {
+  background: #1A1F27;
+  border: 1px solid #262D38;
+  border-radius: 16px;
+  padding: 24px 26px;
+  margin-bottom: 16px;
+}
+
+.compose-card-title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 17px;
+  margin: 0 0 16px;
+  color: var(--dash-text-primary);
+}
+
 .field-row {
   margin-bottom: 16px;
+}
+
+.field-row:last-child {
+  margin-bottom: 0;
 }
 
 .template-switcher-row {
@@ -230,12 +257,12 @@ main {
 }
 
 .template-switcher-row select {
-  font-family: inherit;
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;
-  color: var(--brand-blue);
-  background: #ffffff;
-  border: 1px solid var(--brand-blue);
+  color: var(--dash-text-primary);
+  background: var(--dash-neutral-bg);
+  border: 1px solid var(--dash-card-border);
   border-radius: 6px;
   padding: 6px 10px;
   cursor: pointer;
@@ -243,11 +270,11 @@ main {
 
 .field-row label {
   display: block;
-  font-size: 12px;
+  font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #777;
-  margin-bottom: 6px;
+  letter-spacing: 0.06em;
+  color: var(--dash-text-faint);
+  margin-bottom: 8px;
 }
 
 .field-with-suggest {
@@ -260,31 +287,37 @@ main {
   flex: 1;
   padding: 10px 12px;
   font-size: 15px;
-  border: 1px solid var(--card-border);
+  border: 1px solid var(--dash-card-border);
   border-radius: 6px;
-  font-family: inherit;
+  font-family: var(--font-sans);
+  background: var(--dash-neutral-bg);
+  color: var(--dash-text-primary);
+}
+
+.field-with-suggest input:focus {
+  outline: none;
+  border-color: var(--dash-accent);
 }
 
 /* Shared look for every "Suggest" trigger, inside the main page and inside
    the newsletter iframe alike (buildSuggestButton in app.js mirrors this as
    inline styles, since the iframe doc doesn't load this stylesheet). */
 .suggest-btn {
-  font-family: inherit;
+  font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 700;
-  color: #ffffff;
-  background: var(--brand-blue);
-  border: 1px solid var(--brand-blue);
-  border-radius: 4px;
-  padding: 8px 14px;
+  color: #4FA3E3;
+  background: transparent;
+  border: 1px solid #3A4250;
+  border-radius: 8px;
+  padding: 9px 16px;
   cursor: pointer;
   white-space: nowrap;
   letter-spacing: 0.02em;
 }
 
 .suggest-btn:hover:not(:disabled) {
-  background: var(--brand-blue-dark);
-  border-color: var(--brand-blue-dark);
+  border-color: #4FA3E3;
 }
 
 .suggest-btn:disabled {
@@ -293,9 +326,9 @@ main {
 }
 
 .action-btn {
-  font-family: inherit;
-  background: var(--cta-black);
-  color: #fff;
+  font-family: var(--font-sans);
+  background: var(--dash-positive);
+  color: #1e1e1e;
   border: none;
   border-radius: 6px;
   padding: 12px 24px;
@@ -309,7 +342,8 @@ main {
 }
 
 .action-btn:disabled {
-  background: #bbb;
+  background: var(--dash-card-border);
+  color: var(--dash-text-faint);
   cursor: not-allowed;
 }
 
@@ -339,12 +373,19 @@ main {
   animation: suggest-spin 0.6s linear infinite;
 }
 
-/* White-background button variants (nav Publish button, secondary action
-   button) need a blue spinner instead of the default white one. */
+.suggest-btn.is-loading::after {
+  border-color: rgba(79, 163, 227, 0.35);
+  border-top-color: #4FA3E3;
+}
+
+/* The gold Publish button and the .action-btn.secondary variant both sit on
+   light/gold backgrounds, so their spinner needs a dark ring instead of the
+   default white one. */
 .site-nav-actions .action-btn.is-loading::after,
-.action-btn.secondary.is-loading::after {
-  border-color: rgba(0, 84, 139, 0.3);
-  border-top-color: var(--brand-blue);
+.action-btn.secondary.is-loading::after,
+.action-btn:not(.secondary).is-loading::after {
+  border-color: rgba(30, 30, 30, 0.3);
+  border-top-color: #1e1e1e;
 }
 
 @keyframes suggest-spin {
@@ -360,68 +401,133 @@ main {
 }
 
 .action-btn.secondary {
-  background: #ffffff;
-  color: var(--brand-blue);
-  border: 1px solid var(--brand-blue);
+  background: var(--dash-neutral-bg);
+  color: var(--dash-text-primary);
+  border: 1px solid var(--dash-card-border);
 }
 
 .action-btn.secondary:hover:not(:disabled) {
-  background: #eef5fb;
+  border-color: var(--dash-accent);
 }
 
 .action-btn.secondary:disabled {
-  background: #f0f0f0;
-  color: #999;
-  border-color: #ccc;
+  background: var(--dash-card-border);
+  color: var(--dash-text-faint);
+  border-color: var(--dash-card-border);
   cursor: not-allowed;
 }
 
-.editor-body {
-  margin: 24px 0;
+/* Deliberate dark frame around the email preview, so the real (white,
+   Thrive-blue) email content reads as an intentional preview rather than an
+   unstyled white block floating on the dark page. */
+.preview-frame-label {
+  margin: 0 0 8px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #5C6472;
 }
 
 .preview-frame-wrap {
-  border: 1px solid var(--card-border);
-  border-radius: 8px;
+  border: 1px solid #262D38;
+  border-radius: 14px;
   overflow: hidden;
+  background: transparent;
+  display: flex;
+  justify-content: center;
+}
+
+/* The real email markup has its own fixed-pixel content width (typical of
+   HTML email — an inner table doesn't stretch just because its container
+   got wider), so simply widening .preview-frame-wrap only added more blue
+   banner background on the sides without the design itself looking any
+   bigger. Rendering the iframe at its natural email width and then visually
+   scaling the whole thing up (transform, not a stretch) is what actually
+   makes the logo/headline/cards read bigger, matching how it's meant to be
+   seen up close rather than shrunk into a corner of the page. */
+.preview-scale-wrap {
+  transform-origin: top center;
 }
 
 #broadcast-frame {
-  width: 100%;
+  width: 680px;
   border: none;
   display: block;
 }
 
-/* Suggestion picker — lives beside the newsletter preview, never inside its
-   iframe or sharing layout width with it (that used to squash the email's
-   own width below its mobile breakpoint). It's viewport-fixed and app.js
-   positions it against the frame's current bounding box each time it opens. */
+/* Live preview + the filler-selection picks panel sit side by side, in
+   normal document flow — the panel used to be position:fixed and float
+   above everything (including the nav), which both covered unrelated UI and
+   got clipped at the bottom of the viewport with no way to scroll to its own
+   footer buttons. As a flex sibling it only ever takes up the space it's
+   given, right where there's already room next to the preview. */
+.live-preview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.live-preview-main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Suggestion picker — used only by the "Suggest filler articles" bulk
+   feature now (see .suggest-popover below for the per-field pickers).
+   Sticky so it stays in view while the (often much taller) preview scrolls
+   past it, without ever floating above the nav or getting cut off. */
+/* Vertically centered sticky: `top: 50%` sticks the panel's natural
+   (pre-transform) position at the viewport's midpoint, then translateY(-50%)
+   shifts it up by half its own height — the panel then stays fully in view,
+   centered, no matter how far the (much taller) preview beside it is
+   scrolled, instead of pinning to the top and running off the bottom of a
+   short viewport. */
 .suggest-panel {
-  position: fixed;
-  width: 300px;
-  border: 1px solid var(--brand-blue);
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  position: sticky;
+  top: 50%;
+  transform: translateY(-50%);
+  flex: 0 0 320px;
+  max-height: calc(100vh - 48px);
+  border: 1px solid var(--dash-card-border);
+  border-radius: 12px;
+  background: var(--dash-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   overflow: hidden;
-  z-index: 150;
+  flex-direction: column;
+}
+
+/* `[hidden]` is normally display:none via the UA stylesheet, but that rule
+   loses to any author rule of higher specificity — including the plain
+   class selector below that turns the panel into a flex column once it's
+   showing. Restating display:none for the hidden state keeps the panel
+   fully absent until app.js actually opens it, instead of always rendering
+   (as an empty flex box) regardless of the attribute. */
+.suggest-panel[hidden] {
+  display: none;
+}
+
+.suggest-panel:not([hidden]) {
+  display: flex;
 }
 
 .suggest-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--brand-blue);
-  color: #fff;
+  background: var(--dash-neutral-bg);
+  color: var(--dash-text-primary);
   padding: 10px 14px;
   font-size: 13px;
   font-weight: 700;
+  border-bottom: 1px solid var(--dash-card-border);
 }
 
 .suggest-panel-close {
   background: none;
   border: none;
-  color: #fff;
+  color: var(--dash-text-primary);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -436,16 +542,18 @@ main {
 }
 
 .suggest-panel-list {
-  max-height: 60vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 
 .suggest-panel-item {
   padding: 12px 14px;
-  border-bottom: 1px solid var(--card-border);
+  border-bottom: 1px solid var(--dash-card-border);
   cursor: pointer;
   font-size: 13px;
   line-height: 1.5;
+  color: var(--dash-text-primary);
 }
 
 .suggest-panel-item:last-child {
@@ -453,34 +561,56 @@ main {
 }
 
 .suggest-panel-item:hover {
-  background: #eef5fb;
+  background: var(--dash-neutral-bg);
+  color: var(--dash-accent);
 }
 
-/* Filler-selection's picks are a 3-slot set (title + why it was picked),
-   reviewed together in the panel with one confirm action, rather than a
-   single click-to-apply list like the other suggest fields. */
+/* Filler-selection's picks are a 3-slot set (title + why it was picked).
+   Each one is independently selectable — a real-world pass over the 3 might
+   only want 1 or 2 of them, not all-or-nothing — so every pick is its own
+   checkbox row; Apply sends along only the ones left checked. */
 .suggest-panel-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--card-border);
+  border-bottom: 1px solid var(--dash-card-border);
   font-size: 13px;
   line-height: 1.5;
+  cursor: pointer;
+}
+
+.suggest-panel-pick-checkbox {
+  flex-shrink: 0;
+  margin-top: 3px;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--dash-accent);
+  cursor: pointer;
+}
+
+.suggest-panel-pick-body {
+  min-width: 0;
 }
 
 .suggest-panel-pick-title {
   font-weight: 700;
-  color: #1e1e1e;
+  color: var(--dash-text-primary);
   margin-bottom: 4px;
 }
 
 .suggest-panel-pick-reason {
-  color: #666;
+  color: var(--dash-text-secondary);
 }
 
+/* Kept outside the scrollable list so Cancel/Apply are always reachable,
+   never clipped by the panel's own max-height. */
 .suggest-panel-footer {
   display: flex;
   gap: 8px;
   padding: 12px 14px;
-  border-top: 1px solid var(--card-border);
+  border-top: 1px solid var(--dash-card-border);
+  flex-shrink: 0;
 }
 
 .suggest-panel-footer .action-btn,
@@ -490,13 +620,60 @@ main {
   font-size: 13px;
 }
 
+/* --- Per-field suggestion popovers (Task 2) — small, anchored directly
+   below the field they belong to. Positioned via inline top/left (fixed)
+   computed in app.js; this file only supplies the visual styling. --- */
+.suggest-popover {
+  position: fixed;
+  width: 280px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-card-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 700;
+  font-family: var(--font-sans);
+}
+
+.suggest-popover-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.suggest-popover-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--dash-card-border);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--dash-text-primary);
+}
+
+.suggest-popover-item:last-child {
+  border-bottom: none;
+}
+
+.suggest-popover-item:hover {
+  background: var(--dash-neutral-bg);
+  color: var(--dash-accent);
+}
+
+.suggest-popover-empty {
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--dash-text-faint);
+}
+
 /* Publish confirmation — a real dismissable card instead of a native
    alert()/confirm() the user has to click OK/Cancel on. */
 .modal-overlay {
   position: fixed;
   inset: 0;
   z-index: 500;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.6);
   align-items: center;
   justify-content: center;
 }
@@ -506,12 +683,13 @@ main {
 }
 
 .modal-card {
-  background: #ffffff;
-  border-radius: 12px;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-card-border);
+  border-radius: 16px;
   padding: 32px 28px;
   width: min(380px, calc(100vw - 32px));
   text-align: center;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 
 .modal-icon {
@@ -519,35 +697,36 @@ main {
   height: 56px;
   margin: 0 auto 16px;
   border-radius: 50%;
-  background: #1e8e3e;
-  color: #fff;
+  background: var(--dash-positive);
+  color: #1e1e1e;
   font-size: 28px;
   line-height: 56px;
 }
 
 .modal-card h2 {
   margin: 0 0 8px;
+  font-family: var(--font-serif);
   font-size: 18px;
-  color: #1e1e1e;
+  color: var(--dash-text-primary);
 }
 
 .modal-card p {
   margin: 0 0 12px;
   font-size: 14px;
-  color: #444;
+  color: var(--dash-text-secondary);
 }
 
 .modal-link {
   display: block;
   margin-bottom: 20px;
-  color: var(--brand-blue);
+  color: var(--dash-accent);
   font-size: 13px;
   font-weight: 600;
   word-break: break-all;
 }
 
 .modal-warning {
-  color: #a15c00;
+  color: var(--dash-positive);
   font-size: 13px;
 }
 
@@ -563,14 +742,14 @@ main {
   right: 20px;
   z-index: 600;
   max-width: 360px;
-  background: #fdecea;
-  color: #b3261e;
-  border: 1px solid #f4c7c3;
-  border-radius: 8px;
+  background: var(--dash-negative-bg);
+  color: var(--dash-negative);
+  border: 1px solid var(--dash-negative-border);
+  border-radius: 10px;
   padding: 14px 18px;
   font-size: 13px;
   line-height: 1.5;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 .toast[hidden] {

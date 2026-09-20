@@ -8,6 +8,7 @@ import { publishRouter } from "./routes/publish.js";
 import { usageRouter } from "./routes/usage.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { analyzeRouter } from "./routes/analyze.js";
+import { seoRouter } from "./routes/seo.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -32,6 +33,7 @@ app.use(publishRouter);
 app.use(usageRouter);
 app.use(dashboardRouter);
 app.use(analyzeRouter);
+app.use(seoRouter);
 
 // Safety net: guarantees every error response is valid JSON (a body-parser
 // syntax error, or anything else thrown outside a route's own try/catch,

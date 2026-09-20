@@ -14,20 +14,35 @@
 <body>
   <div class="app-shell">
     <nav id="app-sidebar" class="app-sidebar">
+      <div class="sidebar-wordmark">Thrive CMS</div>
       <button type="button" class="sidebar-item is-active" data-view="compose">
-        <span class="sidebar-item-bar"></span>
-        <span class="sidebar-item-icon">&#9998;</span>
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M13 7 L17 11" stroke-width="1.8"/>
+        </svg>
         <span class="sidebar-item-label">Compose</span>
       </button>
       <button type="button" class="sidebar-item" data-view="dashboard">
-        <span class="sidebar-item-bar"></span>
-        <span class="sidebar-item-icon">&#9776;</span>
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="3" y="12" width="4" height="9"/>
+          <rect x="10" y="7" width="4" height="14"/>
+          <rect x="17" y="3" width="4" height="18"/>
+        </svg>
         <span class="sidebar-item-label">Dashboard</span>
       </button>
       <button type="button" class="sidebar-item" data-view="analyze">
-        <span class="sidebar-item-bar"></span>
-        <span class="sidebar-item-icon">&#128269;</span>
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <circle cx="10" cy="10" r="6" fill="none" stroke-width="1.8"/>
+          <line x1="15" y1="15" x2="20" y2="20" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
         <span class="sidebar-item-label">Analyze</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="seo">
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M4 19 L9 11 L13 15 L20 5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M15 5 L20 5 L20 10" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="sidebar-item-label">SEO</span>
       </button>
     </nav>
 
@@ -80,24 +95,28 @@
     </div>
 
     <div id="editor" hidden>
-      <div class="field-row template-switcher-row">
-        <label for="template-select">Template</label>
-        <select id="template-select"></select>
-      </div>
+      <div class="compose-card">
+        <h2 class="compose-card-title">Details</h2>
 
-      <div class="field-row">
-        <label for="subject-input">Subject line</label>
-        <div class="field-with-suggest">
-          <input id="subject-input" type="text" />
-          <button id="subject-suggest-btn" type="button" class="suggest-btn" data-field="subject">Suggest</button>
+        <div class="field-row template-switcher-row">
+          <label for="template-select">Template</label>
+          <select id="template-select"></select>
         </div>
-      </div>
 
-      <div class="field-row">
-        <label for="preview-input">Preview text</label>
-        <div class="field-with-suggest">
-          <input id="preview-input" type="text" />
-          <button id="preview-suggest-btn" type="button" class="suggest-btn" data-field="preview">Suggest</button>
+        <div class="field-row">
+          <label for="subject-input">Subject line</label>
+          <div class="field-with-suggest">
+            <input id="subject-input" type="text" />
+            <button id="subject-suggest-btn" type="button" class="suggest-btn" data-field="subject">Suggest</button>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label for="preview-input">Preview text</label>
+          <div class="field-with-suggest">
+            <input id="preview-input" type="text" />
+            <button id="preview-suggest-btn" type="button" class="suggest-btn" data-field="preview">Suggest</button>
+          </div>
         </div>
       </div>
 
@@ -105,9 +124,14 @@
         <button id="filler-selection-btn" type="button" class="action-btn secondary">Suggest filler articles</button>
       </div>
 
-      <div class="editor-body">
-        <div class="preview-frame-wrap">
-          <iframe id="broadcast-frame" title="Broadcast preview"></iframe>
+      <div class="live-preview-row">
+        <div class="live-preview-main">
+          <p class="preview-frame-label">Live preview</p>
+          <div class="preview-frame-wrap">
+            <div id="preview-scale-wrap" class="preview-scale-wrap">
+              <iframe id="broadcast-frame" title="Broadcast preview"></iframe>
+            </div>
+          </div>
         </div>
 
         <aside id="suggest-panel" class="suggest-panel" hidden>
@@ -119,6 +143,7 @@
             <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
           </div>
           <div id="suggest-panel-list" class="suggest-panel-list"></div>
+          <div id="suggest-panel-footer-slot"></div>
         </aside>
       </div>
     </div>
@@ -325,10 +350,96 @@
         </div>
       </div>
     </div>
+
+    <div id="view-seo" class="app-view" hidden>
+      <div class="dash-page">
+        <header class="dash-header">
+          <div>
+            <h1 class="dash-title">Thrive Retirement Insights</h1>
+            <p class="dash-subtitle">SEO — content research and technical health</p>
+          </div>
+        </header>
+
+        <div class="seo-tabs" role="tablist">
+          <button type="button" class="seo-tab is-active" data-seo-tab="generator">Article Generator</button>
+          <button type="button" class="seo-tab" data-seo-tab="audit" disabled>Site Audit</button>
+        </div>
+
+        <div id="seo-tab-generator" class="seo-tab-panel">
+          <div class="dash-card seo-card">
+            <div class="seo-field-label">Article topic</div>
+            <div class="seo-topic-row">
+              <input id="seo-topic-input" type="text" class="seo-topic-input" placeholder="e.g. retirement planning with annuities" />
+              <button id="seo-suggest-titles-btn" type="button" class="seo-cta-btn seo-suggest-btn">Suggest titles</button>
+            </div>
+            <button id="seo-skip-to-research-btn" type="button" class="seo-link-btn">Or skip straight to research with your own title &rarr;</button>
+          </div>
+
+          <div id="seo-titles-card" class="dash-card seo-card" hidden>
+            <h2 class="dash-card-title">Suggested titles</h2>
+            <p class="dash-card-subtitle">Grounded in real top-performing content for this topic · pick one to continue</p>
+            <div id="seo-titles-loading" class="seo-loading" hidden>
+              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+            </div>
+            <div id="seo-titles-list" class="seo-titles-list"></div>
+            <button id="seo-titles-more-btn" type="button" class="seo-link-btn" hidden></button>
+          </div>
+
+          <div id="seo-keywords-card" class="dash-card seo-card" hidden>
+            <h2 class="dash-card-title">Keyword research</h2>
+            <p class="dash-card-subtitle">Zero-volume terms excluded · full pool, not pre-filtered by difficulty</p>
+            <div id="seo-keywords-loading" class="seo-loading" hidden>
+              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+            </div>
+            <div id="seo-primary-keyword" class="seo-primary-keyword" hidden></div>
+            <div id="seo-keywords-quota-banner" class="seo-quota-banner" hidden></div>
+            <div id="seo-keywords-body" hidden>
+              <div class="seo-sort-row">
+                <span class="seo-sort-label">Sort:</span>
+                <button type="button" class="seo-sort-btn is-active" data-sort="volume">Volume <span class="seo-sort-arrow">↑</span></button>
+                <button type="button" class="seo-sort-btn" data-sort="difficulty">Difficulty <span class="seo-sort-arrow">↕</span></button>
+                <span id="seo-keyword-count" class="seo-keyword-count"></span>
+              </div>
+              <div class="dash-table seo-kw-table">
+                <div class="dash-table-head seo-kw-table-row">
+                  <span>Keyword</span><span>Volume</span><span>Difficulty</span>
+                </div>
+                <div id="seo-kw-rows"></div>
+              </div>
+              <button id="seo-keywords-more-btn" type="button" class="seo-link-btn"></button>
+            </div>
+          </div>
+
+          <div id="seo-aeo-card" class="dash-card seo-card" hidden>
+            <h2 class="dash-card-title">AEO — questions AI assistants get asked about this</h2>
+            <p class="dash-card-subtitle">Write the article so it directly answers these</p>
+            <div id="seo-aeo-loading" class="seo-loading" hidden>
+              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+            </div>
+            <div id="seo-aeo-list" class="seo-aeo-list"></div>
+            <button id="seo-aeo-more-btn" type="button" class="seo-link-btn" hidden></button>
+          </div>
+
+          <div id="seo-competitors-card" class="dash-card seo-card" hidden>
+            <h2 class="dash-card-title">Competitor snapshot</h2>
+            <p class="dash-card-subtitle">Real top-10 results for this exact phrase</p>
+            <div id="seo-competitors-loading" class="seo-loading" hidden>
+              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+            </div>
+            <div id="seo-competitors-body" hidden></div>
+          </div>
+
+          <button id="seo-brief-btn" type="button" class="seo-cta-btn seo-brief-btn" hidden>Create Article Brief</button>
+
+          <div id="seo-brief-card" class="dash-card seo-card" hidden></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="/app.js"></script>
   <script src="/dashboard.js"></script>
   <script src="/analyze.js"></script>
+  <script src="/seo.js"></script>
 </body>
 </html>

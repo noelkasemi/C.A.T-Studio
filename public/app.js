@@ -13,6 +13,7 @@ const suggestPanelEl = document.getElementById("suggest-panel");
 const suggestPanelTitleEl = document.getElementById("suggest-panel-title");
 const suggestPanelLoadingEl = document.getElementById("suggest-panel-loading");
 const suggestPanelListEl = document.getElementById("suggest-panel-list");
+const suggestPanelFooterSlotEl = document.getElementById("suggest-panel-footer-slot");
 const suggestPanelCloseBtn = document.getElementById("suggest-panel-close");
 
 const publishModalEl = document.getElementById("publish-modal");
@@ -22,6 +23,14 @@ const publishModalWarningEl = document.getElementById("publish-modal-warning");
 const publishModalCloseBtn = document.getElementById("publish-modal-close");
 
 const toastEl = document.getElementById("toast");
+const previewScaleWrapEl = document.getElementById("preview-scale-wrap");
+const previewFrameWrapEl = document.querySelector(".preview-frame-wrap");
+
+// The iframe always renders the email at its natural width (see
+// #broadcast-frame's CSS width); this scales the whole rendered result up
+// for display so it reads as the dominant thing on the page instead of
+// shrinking the frame itself down to fit inside a narrower box.
+const PREVIEW_SCALE = 1.35;
 
 let templateMeta = null; // { template, emailTemplateId, urls: { headlineUrl, fillerUrls } }
 
@@ -94,11 +103,36 @@ function buildSuggestButton(field, extra) {
   // Mirrors the .suggest-btn rule in styles.css: the iframe document is a
   // separate srcdoc document and never loads the app's own stylesheet.
   btn.style.cssText =
-    "font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:12px;font-weight:700;" +
-    "color:#ffffff;background:#00548b;border:1px solid #00548b;border-radius:4px;" +
-    "padding:8px 14px;margin-left:8px;cursor:pointer;vertical-align:middle;white-space:nowrap;letter-spacing:0.02em;";
+    "font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,sans-serif;font-size:12px;font-weight:700;" +
+    "color:#4FA3E3;background:transparent;border:1px solid #3A4250;border-radius:8px;" +
+    "padding:9px 16px;cursor:pointer;white-space:nowrap;letter-spacing:0.02em;";
   btn.addEventListener("click", onSuggestClick);
   return btn;
+}
+
+// The headline/filler-title data-field elements are the <a> link itself,
+// nested inside its own <h3>/<h2> heading (see src/kit/template.ts's
+// locate()) — inserting right after the <a> still lands inside that
+// heading's line box, so the button can still run into the heading's own
+// wrapped text. Walk up past any wrapping <a> to the real block container
+// (the heading/paragraph) before inserting after it.
+function blockAncestorOrSelf(el) {
+  let cur = el;
+  while (cur && cur.tagName === "A" && cur.parentElement) {
+    cur = cur.parentElement;
+  }
+  return cur;
+}
+
+// Inserts a Suggest button on its own row directly below the field's block
+// container, never as an inline sibling of its text, so it can never run
+// into the field's wrapped text regardless of how long that text is.
+function insertSuggestButtonBelow(fieldEl, btn) {
+  const blockEl = blockAncestorOrSelf(fieldEl);
+  const row = document.createElement("div");
+  row.style.cssText = "display:block;margin-top:6px;clear:both;";
+  row.appendChild(btn);
+  blockEl.after(row);
 }
 
 function preventMultilineEdit(el) {
@@ -110,7 +144,15 @@ function preventMultilineEdit(el) {
 function resizeFrame() {
   const doc = frame.contentDocument;
   if (!doc) return;
-  frame.style.height = `${doc.documentElement.scrollHeight + 20}px`;
+  const naturalHeight = doc.documentElement.scrollHeight + 20;
+  frame.style.height = `${naturalHeight}px`;
+  // transform:scale doesn't reserve layout space for the scaled-up result,
+  // so the wrap (and the scale wrapper itself) need to be sized to the
+  // *scaled* dimensions or the frame border/next content would clip/overlap it.
+  previewScaleWrapEl.style.transform = `scale(${PREVIEW_SCALE})`;
+  previewScaleWrapEl.style.width = `${frame.offsetWidth}px`;
+  previewScaleWrapEl.style.height = `${naturalHeight}px`;
+  previewFrameWrapEl.style.height = `${naturalHeight * PREVIEW_SCALE}px`;
 }
 
 function fieldValue(name, index) {
@@ -159,6 +201,7 @@ async function loadTemplate(templateChoice) {
   showFullLoader("Loading broadcast from Kit…");
   editorEl.hidden = true;
   closeSuggestPanel();
+  closeFieldPopover();
 
   const url = templateChoice ? `/api/broadcast-template?template=${encodeURIComponent(templateChoice)}` : "/api/broadcast-template";
   const res = await fetch(url);
@@ -197,18 +240,18 @@ async function loadTemplate(templateChoice) {
   const headlineEl = doc.querySelector('[data-field="headline"]');
   headlineEl.contentEditable = "true";
   preventMultilineEdit(headlineEl);
-  headlineEl.after(buildSuggestButton("featured-headline"));
+  insertSuggestButtonBelow(headlineEl, buildSuggestButton("featured-headline"));
 
   const descriptionEl = doc.querySelector('[data-field="description"]');
   descriptionEl.contentEditable = "true";
   preventMultilineEdit(descriptionEl);
-  descriptionEl.after(buildSuggestButton("description"));
+  insertSuggestButtonBelow(descriptionEl, buildSuggestButton("description"));
 
   for (let i = 0; i < 3; i++) {
     const el = doc.querySelector(`[data-field="filler-${i}"]`);
     el.contentEditable = "true";
     preventMultilineEdit(el);
-    el.after(buildSuggestButton("filler-title", { index: String(i) }));
+    insertSuggestButtonBelow(el, buildSuggestButton("filler-title", { index: String(i) }));
   }
 
   const resizeObserver = new ResizeObserver(() => resizeFrame());
@@ -230,73 +273,50 @@ const FIELD_LABELS = {
   "filler-selection": "filler articles",
 };
 
-// The panel is position:fixed and never takes layout space from the iframe
-// (that's what was squashing the newsletter down to its mobile breakpoint).
-// Position it against the frame's current bounding box every time it opens.
-function positionSuggestPanel() {
-  const frameRect = frame.getBoundingClientRect();
-  const navEl = document.querySelector(".site-header");
-  const navBottom = navEl ? navEl.getBoundingClientRect().bottom : 0;
-  const panelWidth = suggestPanelEl.offsetWidth || 300;
-
-  const top = Math.max(navBottom + 16, Math.min(frameRect.top, window.innerHeight - 120));
-  let left = frameRect.right + 20;
-  if (left + panelWidth + 16 > window.innerWidth) {
-    left = Math.max(16, window.innerWidth - panelWidth - 16);
-  }
-
-  suggestPanelEl.style.top = `${top}px`;
-  suggestPanelEl.style.left = `${left}px`;
-}
-
+// The panel is a normal flex sibling of the live preview now (see
+// .live-preview-row / .suggest-panel in styles.css) — no manual positioning
+// needed, it just occupies the space it's given right next to the preview.
 function openSuggestPanelLoading(field) {
   suggestPanelTitleEl.textContent = `Suggesting ${FIELD_LABELS[field] || "options"}…`;
   suggestPanelListEl.innerHTML = "";
+  suggestPanelFooterSlotEl.innerHTML = "";
   suggestPanelLoadingEl.hidden = false;
   suggestPanelEl.hidden = false;
-  positionSuggestPanel();
 }
 
-function showSuggestPanelList(field, candidates, renderLabel, onPick) {
-  suggestPanelTitleEl.textContent = `Pick a ${field === "filler-title" ? "title" : field === "featured-headline" ? "headline" : field}`;
-  suggestPanelLoadingEl.hidden = true;
-  suggestPanelListEl.innerHTML = "";
-
-  candidates.forEach((c) => {
-    const item = document.createElement("div");
-    item.className = "suggest-panel-item";
-    item.textContent = renderLabel(c);
-    item.addEventListener("click", () => {
-      onPick(c);
-      closeSuggestPanel();
-    });
-    suggestPanelListEl.appendChild(item);
-  });
-
-  suggestPanelEl.hidden = false;
-  positionSuggestPanel();
-}
-
-// filler-selection returns a fixed set of 3 picks (one per card, chosen
-// together) rather than independent alternatives for a single field, so it
-// gets its own panel render: all 3 shown for review with title + why it was
-// picked, applied as a set (or discarded via Cancel/the panel's close ×).
+// filler-selection returns a fixed set of 3 picks (one per card) rather than
+// independent alternatives for a single field, so it gets its own panel
+// render: each pick is its own checkbox row (a real pass over the 3 might
+// only want 1 or 2 of them), applied for only whichever stay checked, or
+// discarded entirely via Cancel/the panel's close ×.
 function showSuggestPanelFillerPicks(picks, onApply) {
   suggestPanelTitleEl.textContent = "Suggested filler articles";
   suggestPanelLoadingEl.hidden = true;
   suggestPanelListEl.innerHTML = "";
+  suggestPanelFooterSlotEl.innerHTML = "";
 
-  picks.forEach((pick, i) => {
-    const item = document.createElement("div");
+  const checkboxes = picks.map((pick, i) => {
+    const item = document.createElement("label");
     item.className = "suggest-panel-pick";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "suggest-panel-pick-checkbox";
+    checkbox.checked = true;
+
+    const body = document.createElement("div");
+    body.className = "suggest-panel-pick-body";
     const title = document.createElement("div");
     title.className = "suggest-panel-pick-title";
     title.textContent = `${i + 1}. ${pick.title}`;
     const reason = document.createElement("div");
     reason.className = "suggest-panel-pick-reason";
     reason.textContent = pick.reason;
-    item.append(title, reason);
+    body.append(title, reason);
+
+    item.append(checkbox, body);
     suggestPanelListEl.appendChild(item);
+    return checkbox;
   });
 
   const footer = document.createElement("div");
@@ -311,25 +331,138 @@ function showSuggestPanelFillerPicks(picks, onApply) {
   const applyBtn = document.createElement("button");
   applyBtn.type = "button";
   applyBtn.className = "action-btn";
-  applyBtn.textContent = "Apply to newsletter";
+  applyBtn.textContent = "Apply selected";
   applyBtn.addEventListener("click", () => {
-    onApply(picks);
+    const selectedIndices = checkboxes.reduce((acc, cb, i) => {
+      if (cb.checked) acc.push(i);
+      return acc;
+    }, []);
+    onApply(selectedIndices);
     closeSuggestPanel();
   });
 
   footer.append(cancelBtn, applyBtn);
-  suggestPanelListEl.appendChild(footer);
+  suggestPanelFooterSlotEl.appendChild(footer);
 
   suggestPanelEl.hidden = false;
-  positionSuggestPanel();
 }
 
 function closeSuggestPanel() {
   suggestPanelEl.hidden = true;
   suggestPanelListEl.innerHTML = "";
+  suggestPanelFooterSlotEl.innerHTML = "";
 }
 
 suggestPanelCloseBtn.addEventListener("click", closeSuggestPanel);
+
+// --- per-field suggestion popovers (subject/preview/featured-headline/
+// filler-title — every Suggest field whose endpoint returns an ARRAY of
+// candidates). Anchored directly below the field itself, small, one open
+// at a time, closes on any outside click without applying anything. ---
+
+let currentPopoverEl = null;
+let currentPopoverOutsideHandler = null;
+
+function closeFieldPopover() {
+  if (currentPopoverOutsideHandler) {
+    document.removeEventListener("mousedown", currentPopoverOutsideHandler, true);
+    currentPopoverOutsideHandler = null;
+  }
+  if (currentPopoverEl) {
+    currentPopoverEl.remove();
+    currentPopoverEl = null;
+  }
+}
+
+// Fields living in the main document (subject/preview inputs) can be
+// positioned straight from their own getBoundingClientRect(). Fields living
+// inside the iframe's separate document need the iframe's own bounding
+// rect added on top, since the iframe element's rect and the target
+// element's rect are each measured relative to their own viewport.
+function getFixedAnchorRect(field, index) {
+  if (field === "subject") return subjectInput.getBoundingClientRect();
+  if (field === "preview") return previewInput.getBoundingClientRect();
+
+  const innerEl =
+    field === "featured-headline"
+      ? frame.contentDocument.querySelector('[data-field="headline"]')
+      : frame.contentDocument.querySelector(`[data-field="filler-${index}"]`);
+  // frameRect already reflects the outer transform:scale (getBoundingClientRect
+  // reports post-transform screen coordinates for the iframe element itself),
+  // but `r`, read from *inside* the iframe's own document, is in the iframe's
+  // natural (unscaled) coordinate space — the transform on an ancestor
+  // outside the iframe doesn't affect the iframe's own internal layout. Scale
+  // it before combining the two so the popover lands under the real on-screen
+  // position of the field, not its unscaled one.
+  const frameRect = frame.getBoundingClientRect();
+  const r = innerEl.getBoundingClientRect();
+  return {
+    left: frameRect.left + r.left * PREVIEW_SCALE,
+    right: frameRect.left + r.right * PREVIEW_SCALE,
+    top: frameRect.top + r.top * PREVIEW_SCALE,
+    bottom: frameRect.top + r.bottom * PREVIEW_SCALE,
+  };
+}
+
+function positionFieldPopover(pop, anchorRect) {
+  const width = pop.offsetWidth || 280;
+  let left = anchorRect.left;
+  if (left + width + 8 > window.innerWidth) left = Math.max(8, window.innerWidth - width - 8);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${anchorRect.bottom + 6}px`;
+}
+
+function openFieldPopoverLoading(anchorRect) {
+  closeFieldPopover();
+  const pop = document.createElement("div");
+  pop.className = "suggest-popover";
+  const loading = document.createElement("div");
+  loading.className = "suggest-popover-loading";
+  loading.innerHTML = '<img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />';
+  pop.appendChild(loading);
+  document.body.appendChild(pop);
+  positionFieldPopover(pop, anchorRect);
+  currentPopoverEl = pop;
+  return pop;
+}
+
+// Renders the returned candidates as individually clickable rows. Picking a
+// row applies it via onPick and closes the popover; clicking anywhere
+// outside closes it without changing the field. `index` is captured in this
+// closure alone, so each of the 3 filler-title buttons' popovers stays
+// fully independent of the other two.
+function showFieldPopoverList(pop, anchorRect, candidates, onPick) {
+  pop.innerHTML = "";
+  if (!candidates || candidates.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "suggest-popover-empty";
+    empty.textContent = "No suggestions returned.";
+    pop.appendChild(empty);
+  } else {
+    candidates.forEach((candidate) => {
+      const item = document.createElement("div");
+      item.className = "suggest-popover-item";
+      item.textContent = candidate;
+      item.addEventListener("click", () => {
+        onPick(candidate);
+        closeFieldPopover();
+      });
+      pop.appendChild(item);
+    });
+  }
+  positionFieldPopover(pop, anchorRect);
+
+  // Deferred so the click that opened/triggered this render isn't itself
+  // seen as an "outside" click closing the popover immediately.
+  setTimeout(() => {
+    const handler = (e) => {
+      if (pop.contains(e.target)) return;
+      closeFieldPopover();
+    };
+    document.addEventListener("mousedown", handler, true);
+    currentPopoverOutsideHandler = handler;
+  }, 0);
+}
 
 async function callSuggest(field, input) {
   const res = await fetch("/api/suggest", {
@@ -359,7 +492,12 @@ async function onSuggestClick(e) {
 
   setButtonLoading(btn, true);
   setElementLoading(targetEl, true);
-  openSuggestPanelLoading(field);
+
+  const anchorRect = getFixedAnchorRect(field, index);
+  let pop = null;
+  if (field !== "description") {
+    pop = openFieldPopoverLoading(anchorRect);
+  }
 
   try {
     let input = {};
@@ -378,13 +516,17 @@ async function onSuggestClick(e) {
     const value = await callSuggest(field, input);
 
     if (field === "description") {
-      // Single string — apply directly, no picker needed.
+      // Single string — apply directly, no picker. Re-clicking Suggest just
+      // calls the endpoint again and replaces the value, so a bad result can
+      // be regenerated with another click.
       frame.contentDocument.querySelector('[data-field="description"]').textContent = value;
       resizeFrame();
-      closeSuggestPanel();
     } else {
-      // Array of string candidates — let the user pick from the side panel.
-      showSuggestPanelList(field, value, (c) => c, (picked) => {
+      // Array of string candidates — small popover anchored below the
+      // field, listing each as its own clickable row. `index` is captured
+      // in this call's own closure, so each filler card's popover only
+      // ever touches its own field.
+      showFieldPopoverList(pop, anchorRect, value, (picked) => {
         if (field === "subject") {
           subjectInput.value = picked;
         } else if (field === "preview") {
@@ -398,7 +540,7 @@ async function onSuggestClick(e) {
       });
     }
   } catch (err) {
-    closeSuggestPanel();
+    closeFieldPopover();
     showToast(err.message || "Suggest failed");
   } finally {
     setButtonLoading(btn, false);
@@ -443,8 +585,12 @@ fillerSelectionBtn.addEventListener("click", async () => {
     });
     if (!Array.isArray(picks) || picks.length !== 3) throw new Error("Expected 3 picks back");
 
-    showSuggestPanelFillerPicks(picks, (applied) => {
-      applied.forEach((pick, i) => {
+    showSuggestPanelFillerPicks(picks, (selectedIndices) => {
+      // Only whichever picks are still checked get applied — the other
+      // cards are left exactly as they were, so a partial pass (1 of 3, 2 of
+      // 3) is a normal outcome, not all-or-nothing.
+      selectedIndices.forEach((i) => {
+        const pick = picks[i];
         const titleEl = doc.querySelector(`[data-field="filler-${i}"]`);
         const readMoreEl = doc.querySelector(`[data-field="filler-readmore-${i}"]`);
         titleEl.textContent = pick.title;

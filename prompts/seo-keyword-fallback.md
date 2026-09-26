@@ -6,6 +6,11 @@ real data. Be clear with yourself that these are estimates, not facts.
 ARTICLE TOPIC
 {{topic}}
 
+DOMAIN CONTEXT (this article's actual subject — a same-word phrase from
+an unrelated field, e.g. "guardrails" as cybersecurity/compliance jargon,
+is never relevant here regardless of how it reads on its own)
+{{domainContext}}
+
 {{keywords_instruction}}
 
 For each keyword, reason about:

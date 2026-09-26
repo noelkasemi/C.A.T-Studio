@@ -94,13 +94,35 @@ function extractAllToolResults(stdout: string, toolName: string): RawToolCall[] 
   return results;
 }
 
+/**
+ * Every MCP tool from a claude.ai connector (Kit, ubersuggest, etc.) is
+ * deferred in a headless `claude -p` run exactly like it is in an
+ * interactive session — its schema isn't loaded, and it isn't callable,
+ * until a `ToolSearch` call resolves it. Listing the tool name in
+ * `--allowedTools` only permits the call, it doesn't load the schema, so a
+ * prompt that jumps straight to "call X" leaves the model with no way to
+ * actually call it — it silently gives up or answers in text, and the
+ * subprocess exits with no matching tool_use at all (surfaced upstream as
+ * "No tool_result found for <toolName>"). Prepending this forces the
+ * ToolSearch step before every real instruction, for every caller.
+ */
+function withToolSearchPrefix(toolName: string, instruction: string): string {
+  return (
+    `This tool is deferred: first call ToolSearch with query "select:${toolName}" to load its schema — ` +
+    `it cannot be called until you do. Then: ${instruction}`
+  );
+}
+
 /** Calls a single MCP tool once and returns its raw, unparaphrased JSON-parsed result. */
 export async function callMcpToolOnce<T = any>(
   toolName: string,
   instruction: string,
   timeoutMs = 60_000,
 ): Promise<T> {
-  const stdout = await runClaudeStreamJson(instruction, { allowedTools: ["ToolSearch", toolName], timeoutMs });
+  const stdout = await runClaudeStreamJson(withToolSearchPrefix(toolName, instruction), {
+    allowedTools: ["ToolSearch", toolName],
+    timeoutMs,
+  });
   const results = extractAllToolResults(stdout, toolName);
   if (results.length === 0) throw new Error(`No tool_result found for ${toolName} in claude CLI output`);
   const resultText = results[0].resultText;
@@ -127,6 +149,9 @@ export async function callMcpToolMany(
   instruction: string,
   timeoutMs = 180_000,
 ): Promise<RawToolCall[]> {
-  const stdout = await runClaudeStreamJson(instruction, { allowedTools: ["ToolSearch", toolName], timeoutMs });
+  const stdout = await runClaudeStreamJson(withToolSearchPrefix(toolName, instruction), {
+    allowedTools: ["ToolSearch", toolName],
+    timeoutMs,
+  });
   return extractAllToolResults(stdout, toolName);
 }

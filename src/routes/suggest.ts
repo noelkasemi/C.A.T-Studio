@@ -2,6 +2,7 @@ import { Router } from "express";
 import { runAgentCli } from "../agent/runAgentCli.js";
 import { isSuggestField, loadPromptTemplate, loadBannedLanguage, fillTemplate, type SuggestField } from "../prompts/loader.js";
 import { fetchArticleContent } from "../content/articleFetch.js";
+import { fetchArticleMeta } from "../content/blogFeed.js";
 import { fetchParsedSheetRows, formatSheetRows } from "../content/sheet.js";
 import {
   fetchSubscriberCount,
@@ -10,7 +11,7 @@ import {
   formatLinkClickHistory,
   fetchLastIssueId,
   fetchBroadcastCached,
-} from "../kit/kitData.js";
+} from "../platform/platformData.js";
 import { extractFieldValuesAnyProfile } from "../kit/template.js";
 import { DEFAULT_TEMPLATE, isTemplateChoice, TEMPLATES } from "../kit/templates.js";
 import { getUsageGateStatus } from "../kit/usageGate.js";
@@ -50,6 +51,12 @@ async function gatherContext(field: SuggestField, input: any): Promise<Record<st
     }
 
     case "filler-title": {
+      const { articleUrl, articleTitle } = input;
+      const summary = await fetchArticleContent(articleUrl, "summary");
+      return { article_title: articleTitle ?? "", article_summary: summary };
+    }
+
+    case "filler-description": {
       const { articleUrl, articleTitle } = input;
       const summary = await fetchArticleContent(articleUrl, "summary");
       return { article_title: articleTitle ?? "", article_summary: summary };
@@ -125,6 +132,23 @@ suggestRouter.post("/api/suggest", async (req, res) => {
     });
 
     const value = parseJsonLoose(result.resultText);
+    // Picking a filler article should populate its description from the
+    // article's own real meta description immediately, not require a
+    // separate "Suggest" click on the description field — that click is
+    // still there for an AI-rewritten version, but the raw one is free and
+    // already correct for the newly chosen article.
+    if (field === "filler-selection" && Array.isArray(value)) {
+      await Promise.all(
+        value.map(async (pick: any) => {
+          if (!pick?.url) return;
+          try {
+            pick.description = (await fetchArticleMeta(pick.url)).description;
+          } catch {
+            // Leave description unset — the per-card Suggest button still works as a fallback.
+          }
+        }),
+      );
+    }
     res.json({ ok: true, value });
   } catch (err) {
     console.error("[suggest]", err);

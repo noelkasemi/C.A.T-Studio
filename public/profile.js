@@ -1,0 +1,249 @@
+// --- Profile page: the active client's own identity/guidelines/connections, one level up from the Clients list ---
+(function () {
+  let client = null;
+
+  const TOOLTIP_COPY = {
+    website: "The client's own site. Drives the favicon shown as their avatar here and in the sidebar. Optional — later, this is also what a future AI pass could read directly to understand the client's brand and business.",
+    guidelines: "Free-text, no required structure. This is the raw material future AI tooling will read to build this client's voice profile and content-generation prompts, so the more real detail (voice, compliance limits, past do's/don'ts, audience notes) the better. Each save keeps the previous version rather than overwriting it.",
+  };
+
+  // Every tool shown on the profile page.
+  // - live: real per-client OAuth exists (/api/<key>/authorize + callback),
+  //   and matches Client.platformConnection.platform exactly.
+  // - integratedPlatformWide: already really works today (Ubersuggest powers
+  //   the SEO Article Generator, PageSpeed Insights powers Site Audit) but as
+  //   one shared connection for the whole app, not yet scoped per client —
+  //   genuinely different from GSC, which doesn't exist at all yet.
+  // `domain` fetches the platform's own real favicon (same Google favicon
+  // service used for client avatars — accurate, official, no hand-drawn
+  // logo recreation) for the tile icon. `accent` is that platform's real
+  // brand color, used for the tile's active-state border/tint.
+  const PLATFORMS = [
+    { key: "kit", label: "Kit", live: true, domain: "kit.com", accent: "#000000" },
+    { key: "mailchimp", label: "Mailchimp", live: true, domain: "mailchimp.com", accent: "#FFE01B" },
+    { key: "ubersuggest", label: "Ubersuggest", live: false, integratedPlatformWide: true, domain: "app.neilpatel.com", accent: "#7C3AED" },
+    { key: "pagespeed", label: "PageSpeed Insights", live: false, integratedPlatformWide: true, domain: "pagespeed.web.dev", accent: "#FBBC05" },
+    { key: "gsc", label: "Google Search Console", live: false, domain: "search.google.com", accent: "#4285F4" },
+  ];
+
+  const LIVE_OAUTH_AUTHORIZE_URL = {
+    kit: "/api/kit/authorize",
+    mailchimp: "/api/mailchimp/authorize",
+  };
+
+  const els = {
+    title: document.getElementById("profile-title"),
+    backBtn: document.getElementById("profile-back-btn"),
+    avatar: document.getElementById("profile-avatar"),
+    avatarFallback: document.getElementById("profile-avatar-fallback"),
+    nameInput: document.getElementById("profile-name-input"),
+    websiteInput: document.getElementById("profile-website-input"),
+    guidelinesInput: document.getElementById("profile-guidelines-input"),
+    guidelinesHistory: document.getElementById("profile-guidelines-history"),
+    platformGrid: document.getElementById("profile-platform-grid"),
+    statusDot: document.getElementById("profile-status-dot"),
+    statusText: document.getElementById("profile-status-text"),
+    saveBtn: document.getElementById("profile-save-btn"),
+    discardBtn: document.getElementById("profile-discard-btn"),
+  };
+
+  async function api(url, method, body) {
+    const res = await fetch(url, {
+      method: method || "GET",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Request failed");
+    return data;
+  }
+
+  function platformKeyFor(name) {
+    if (!name) return null;
+    const lower = name.toLowerCase();
+    return PLATFORMS.find((p) => p.key === lower)?.key ?? null;
+  }
+
+  function render() {
+    if (!client) return;
+    els.title.textContent = client.name;
+    els.nameInput.value = client.name;
+    els.websiteInput.value = client.website || "";
+    if (window.renderClientAvatar) window.renderClientAvatar(els.avatar, els.avatarFallback, client);
+
+    const isConnected = client.platformConnection?.status === "connected";
+    els.statusDot.classList.toggle("is-connected", isConnected);
+    els.statusText.textContent = isConnected
+      ? `Active — ${client.platformConnection.platform}`
+      : client.platformConnection?.platform
+        ? `${client.platformConnection.platform} not connected`
+        : "No platform selected";
+
+    const latestGuidelines = client.guidelines[client.guidelines.length - 1];
+    els.guidelinesInput.value = latestGuidelines ? latestGuidelines.content : "";
+    els.guidelinesHistory.innerHTML = "";
+    if (client.guidelines.length > 1) {
+      const label = document.createElement("p");
+      label.className = "dash-card-subtitle";
+      label.textContent = `${client.guidelines.length} versions saved`;
+      els.guidelinesHistory.appendChild(label);
+      [...client.guidelines].reverse().forEach((snap) => {
+        const item = document.createElement("div");
+        item.className = "clients-guidelines-history-item";
+        item.textContent = new Date(snap.createdAt).toLocaleString();
+        els.guidelinesHistory.appendChild(item);
+      });
+    }
+
+    renderPlatformGrid();
+  }
+
+  function renderPlatformGrid() {
+    const connectedKey = platformKeyFor(client.platformConnection?.platform);
+    const isConnected = client.platformConnection?.status === "connected";
+
+    els.platformGrid.innerHTML = "";
+    PLATFORMS.forEach((p) => {
+      const tile = document.createElement(p.live ? "button" : "div");
+      tile.className = "profile-platform-tile";
+      if (p.live) tile.type = "button";
+
+      const isThisOne = connectedKey === p.key;
+      let statusText;
+      let active = false;
+      if (p.live && isThisOne && isConnected) {
+        active = true;
+        statusText = `Connected as ${client.platformConnection.accountName || "…"}`;
+      } else if (p.live) {
+        statusText = "Not connected";
+      } else if (p.integratedPlatformWide) {
+        active = true;
+        tile.title = "Already used by the SEO page for every client — not yet scoped per client.";
+        statusText = "Integrated platform-wide";
+      } else {
+        tile.classList.add("is-coming-soon");
+        tile.title = "Coming soon.";
+        statusText = "Coming soon";
+      }
+
+      if (active) {
+        tile.classList.add("is-active-tool");
+        tile.style.setProperty("--tool-accent", p.accent);
+      }
+
+      const iconUrl = `https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(p.domain)}`;
+      tile.innerHTML = `
+        <span class="profile-platform-icon">
+          <img src="${iconUrl}" alt="" width="24" height="24" />
+        </span>
+        <span class="profile-platform-label">${p.label}</span>
+        <span class="profile-platform-status">${statusText}</span>
+      `;
+
+      if (p.live) {
+        tile.addEventListener("click", () => handlePlatformClick(p));
+      }
+
+      els.platformGrid.appendChild(tile);
+    });
+  }
+
+  async function handlePlatformClick(platform) {
+    // Already connected here — nothing to do from this click (there's no
+    // disconnect flow yet).
+    if (platformKeyFor(client.platformConnection?.platform) === platform.key && client.platformConnection.status === "connected") {
+      return;
+    }
+    // Switching to a different platform than whatever's set invalidates the
+    // old connection (same rule as the Clients page's platform buttons) —
+    // commit that before leaving for the real OAuth login.
+    if (client.platformConnection?.platform !== platform.label) {
+      await api(`/api/clients/${client.id}`, "PUT", {
+        name: client.name,
+        website: client.website || "",
+        guidelinesContent: "",
+        platform: platform.label,
+      }).catch((err) => {
+        window.alert(err.message || "Could not update platform");
+        throw err;
+      });
+    }
+    window.location.href = `${LIVE_OAUTH_AUTHORIZE_URL[platform.key]}?clientId=${encodeURIComponent(client.id)}`;
+  }
+
+  els.saveBtn.addEventListener("click", async () => {
+    if (!client) return;
+    const name = els.nameInput.value.trim();
+    if (!name) {
+      window.alert("Client name is required.");
+      return;
+    }
+    try {
+      const data = await api(`/api/clients/${client.id}`, "PUT", {
+        name,
+        website: els.websiteInput.value.trim(),
+        guidelinesContent: els.guidelinesInput.value,
+        platform: client.platformConnection?.platform || "",
+      });
+      client = data.client;
+      render();
+      if (window.refreshActiveClientBadge) window.refreshActiveClientBadge();
+    } catch (err) {
+      window.alert(err.message || "Save failed");
+    }
+  });
+
+  if (els.discardBtn) {
+    els.discardBtn.addEventListener("click", () => render());
+  }
+
+  if (els.backBtn) {
+    els.backBtn.addEventListener("click", () => {
+      if (typeof switchView === "function") switchView("clients");
+    });
+  }
+
+  // --- info tooltips, same .dash-info-btn / .dash-tooltip pattern used elsewhere ---
+  let openTooltip = null;
+  document.querySelectorAll("[data-profile-tooltip]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (openTooltip) {
+        openTooltip.remove();
+        openTooltip = null;
+        if (btn.dataset.wasOpen) {
+          delete btn.dataset.wasOpen;
+          return;
+        }
+      }
+      const tip = document.createElement("div");
+      tip.className = "dash-tooltip";
+      tip.textContent = TOOLTIP_COPY[btn.dataset.profileTooltip] || "";
+      document.body.appendChild(tip);
+      const rect = btn.getBoundingClientRect();
+      tip.style.top = `${rect.bottom + window.scrollY + 8}px`;
+      tip.style.left = `${Math.min(rect.left, window.innerWidth - 280)}px`;
+      openTooltip = tip;
+      btn.dataset.wasOpen = "true";
+      setTimeout(() => {
+        delete btn.dataset.wasOpen;
+      }, 0);
+    });
+  });
+  document.addEventListener("click", () => {
+    if (openTooltip) {
+      openTooltip.remove();
+      openTooltip = null;
+    }
+  });
+
+  window.loadActiveClientProfile = async function loadActiveClientProfile() {
+    try {
+      const data = await api("/api/clients");
+      client = data.clients.find((c) => c.isActive) || data.clients[0] || null;
+      render();
+    } catch (err) {
+      console.error("[profile] failed to load", err);
+    }
+  };
+})();

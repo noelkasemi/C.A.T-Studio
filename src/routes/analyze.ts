@@ -12,7 +12,7 @@ import {
   fetchWinnersAndLosers,
   isInSeasonalCrashWindow,
   type LinkClickBreakdown,
-} from "../kit/kitData.js";
+} from "../platform/platformData.js";
 import { extractFieldValuesAnyProfile } from "../kit/template.js";
 import { TEMPLATES, DEFAULT_TEMPLATE } from "../kit/templates.js";
 import { getUsageGateStatus } from "../kit/usageGate.js";
@@ -97,7 +97,7 @@ analyzeRouter.post("/api/analyze", async (req, res) => {
       headlineVal = headline ?? "";
       performanceBlock = "Not yet sent, no performance data, structural read only.";
     } else {
-      const id = Number(broadcastId);
+      const id = typeof broadcastId === "string" ? broadcastId : String(broadcastId ?? "");
       if (!id) {
         finish(400, { ok: false, error: "broadcastId is required" });
         return;
@@ -119,8 +119,18 @@ analyzeRouter.post("/api/analyze", async (req, res) => {
 
       subjectVal = content.subject;
       previewVal = content.preview_text;
-      const fields = extractFieldValuesAnyProfile(content.content, TEMPLATES[DEFAULT_TEMPLATE].profile);
-      headlineVal = fields.headline;
+      try {
+        // Only Kit's own wireframe HTML has the structural markers this
+        // parses for (see src/kit/template.ts) — a Mailchimp campaign's raw
+        // HTML has no equivalent shape yet (template generalization is a
+        // later step), so headline extraction is best-effort supplementary
+        // context for the prompt here, not required for the core diagnosis.
+        const fields = extractFieldValuesAnyProfile(content.content, TEMPLATES[DEFAULT_TEMPLATE].profile);
+        headlineVal = fields.headline;
+      } catch (err) {
+        console.error("[analyze] headline extraction unavailable", err);
+        headlineVal = "";
+      }
       linkBreakdown = links;
       linkBreakdownBlock = formatLinkBreakdownBlock(links);
 

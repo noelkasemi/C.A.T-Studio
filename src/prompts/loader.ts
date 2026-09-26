@@ -11,6 +11,7 @@ export const SUGGEST_FIELDS = [
   "featured-headline",
   "filler-title",
   "description",
+  "filler-description",
   "filler-selection",
 ] as const;
 

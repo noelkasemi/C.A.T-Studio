@@ -3,10 +3,9 @@ import {
   fetchDashboardSends,
   fetchGrowthStatsForWindow,
   fetchSubscribersForWindow,
-  fetchLinkClickHistory,
   isInSeasonalCrashWindow,
   type BroadcastStat,
-} from "../kit/kitData.js";
+} from "../platform/platformData.js";
 import { fetchWireframeLog } from "../kit/wireframeLog.js";
 import { fetchParsedSheetRows } from "../content/sheet.js";
 
@@ -58,7 +57,7 @@ dashboardRouter.get("/api/dashboard/sends", async (_req, res) => {
 
 dashboardRouter.get("/api/dashboard/overview", async (req, res) => {
   const window = typeof req.query.window === "string" ? req.query.window : "latest";
-  const sendIdParam = typeof req.query.sendId === "string" ? Number(req.query.sendId) : undefined;
+  const sendIdParam = typeof req.query.sendId === "string" ? req.query.sendId : undefined;
 
   try {
     const sends = await fetchDashboardSends();
@@ -84,7 +83,7 @@ dashboardRouter.get("/api/dashboard/overview", async (req, res) => {
       netGrowth: number;
       netGrowthCaption: string;
       badge: { label: string; kind: "positive" | "negative" | "neutral" };
-      selectedSendId?: number;
+      selectedSendId?: string;
     };
 
     if (window === "30" || window === "90") {
@@ -121,7 +120,7 @@ dashboardRouter.get("/api/dashboard/overview", async (req, res) => {
         clickRate,
         openRate: pct(selected.stats.open_rate),
         netGrowth: 0,
-        netGrowthCaption: "Kit doesn't attribute individual subscribes to one send — shown as 0 until send-level tracking is wired in",
+        netGrowthCaption: "Individual subscribes aren't attributed to one send — shown as 0 until send-level tracking is wired in",
         badge,
         selectedSendId: selected.id,
       };
@@ -159,11 +158,14 @@ dashboardRouter.get("/api/dashboard/overview", async (req, res) => {
     }
 
     const wireframeLog = await fetchWireframeLog();
+    // Wireframe A/B tracking is a Kit/Compose-template-specific concept —
+    // its logged ids are always numeric Kit broadcast ids (see publish.ts),
+    // so match against the string send id by value, not type.
     const bySendId = new Map(sends.map((s) => [s.id, s]));
     const wireframeStats = (version: "old" | "new") => {
       const entries = wireframeLog.filter((e) => e.wireframeVersion === version);
       const matched = entries
-        .map((e) => bySendId.get(e.broadcastId))
+        .map((e) => bySendId.get(String(e.broadcastId)))
         .filter((s): s is BroadcastStat => !!s);
       return { sends: matched.length, avgOpen: avg(matched.map((s) => pct(s.stats.open_rate))), avgClick: avg(matched.map((s) => pct(s.stats.click_rate))) };
     };

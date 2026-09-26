@@ -3,3 +3,8 @@ dist/
 .env
 *.log
 .cache/
+certs/
+
+# Generated at runtime — data/clients.json holds live OAuth access tokens
+# in plaintext, never commit it.
+data/

@@ -110,6 +110,64 @@
   color: #E0A458;
 }
 
+/* Always-visible indicator of which client every page currently reads/writes
+   against — pinned to the bottom of the sidebar so it's on screen regardless
+   of which view (Compose/Dashboard/Analyze/SEO/Clients) is open. */
+.active-client-badge {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #262D38;
+  background: #1A1F27;
+  color: #EDEEF0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+
+.active-client-badge:hover {
+  border-color: #E0A458;
+}
+
+.active-client-avatar {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #262D38;
+}
+
+.active-client-avatar-fallback {
+  /* :not([hidden]) so the `hidden` attribute (used to swap between the real
+     favicon <img> and this letter fallback) actually wins — an unconditional
+     `display: flex` here would override [hidden]'s display:none and show
+     both at once. */
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: #7A8290;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.active-client-avatar-fallback:not([hidden]) {
+  display: flex;
+}
+
+.active-client-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* --- dashboard page --- */
 #view-dashboard,
 #view-analyze {
@@ -263,6 +321,10 @@
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
   margin-bottom: 20px;
+}
+
+.dash-kpi-row[hidden] {
+  display: none;
 }
 
 .dash-kpi-label {
@@ -1322,6 +1384,380 @@
   margin: 0;
 }
 
+/* --- Site Audit tab --- */
+
+.seo-audit-header-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.seo-audit-last-run {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--dash-text-faint);
+}
+
+.seo-audit-status-line {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--dash-text-secondary);
+}
+
+.seo-audit-progress {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--dash-card-border);
+}
+
+.seo-audit-progress[hidden] {
+  display: none;
+}
+
+.seo-audit-progress .loader-gif {
+  flex-shrink: 0;
+}
+
+.seo-audit-progress-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.seo-audit-progress-title {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dash-text-primary);
+  margin-bottom: 10px;
+}
+
+.seo-audit-progress-track {
+  margin-bottom: 8px;
+}
+
+.seo-audit-progress-fill {
+  width: 30%;
+  transition: width 0.6s ease;
+}
+
+/* No crawlCount/crawlMaxPages yet (crawl just started) — a sliding
+   indeterminate bar reads as "working" instead of a stalled 30% bar. */
+.seo-audit-progress-fill.is-indeterminate {
+  animation: seo-audit-progress-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes seo-audit-progress-slide {
+  0% {
+    margin-left: 0%;
+    width: 20%;
+  }
+  50% {
+    margin-left: 60%;
+    width: 30%;
+  }
+  100% {
+    margin-left: 0%;
+    width: 20%;
+  }
+}
+
+.seo-audit-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--dash-text-secondary);
+  margin-bottom: 6px;
+}
+
+.seo-audit-progress-meta span:last-child {
+  font-family: var(--font-mono);
+  color: var(--dash-text-primary);
+}
+
+.seo-audit-progress-caption {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dash-text-faint);
+}
+
+.dash-kpi-card {
+  margin-bottom: 0;
+}
+
+.seo-audit-subhead {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  color: var(--dash-text-primary);
+  margin: 20px 0 12px;
+}
+
+.seo-audit-subhead:first-of-type {
+  margin-top: 4px;
+}
+
+.seo-audit-issue-row {
+  border-bottom: 1px solid var(--dash-card-border);
+}
+
+.seo-audit-issue-row:last-child {
+  border-bottom: none;
+}
+
+.seo-audit-issue-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  cursor: pointer;
+  background: none;
+  border: none;
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-sans);
+}
+
+.seo-audit-issue-name {
+  flex: 1;
+  font-size: 13px;
+  color: var(--dash-text-primary);
+}
+
+.seo-audit-issue-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--dash-text-faint);
+}
+
+.seo-audit-issue-chevron {
+  display: inline-block;
+  color: var(--dash-text-faint);
+  transition: transform 0.15s ease;
+}
+
+.seo-audit-issue-row.is-expanded .seo-audit-issue-chevron {
+  transform: rotate(90deg);
+}
+
+.seo-audit-severity-tag,
+.seo-audit-effort-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.seo-audit-severity-tag.severity-error {
+  color: var(--dash-negative);
+  background: var(--dash-negative-bg);
+  border-color: var(--dash-negative-border);
+}
+
+.seo-audit-severity-tag.severity-warning {
+  color: var(--dash-text-secondary);
+  background: var(--dash-neutral-bg);
+  border-color: var(--dash-neutral-border);
+}
+
+.seo-audit-severity-tag.severity-recommendation {
+  color: var(--dash-accent);
+  background: var(--dash-neutral-bg);
+  border-color: var(--dash-card-border);
+}
+
+.seo-audit-effort-tag {
+  color: var(--dash-text-faint);
+  background: var(--dash-neutral-bg);
+  border-color: var(--dash-card-border);
+}
+
+.seo-audit-issue-detail {
+  padding: 0 0 16px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dash-text-secondary);
+}
+
+.seo-audit-issue-detail p {
+  margin: 0 0 8px;
+}
+
+.seo-audit-issue-detail strong {
+  color: var(--dash-text-primary);
+}
+
+.seo-audit-vitals-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.seo-audit-vital-cell {
+  border: 1px solid var(--dash-card-border);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.seo-audit-vital-cell.is-failing {
+  border-color: var(--dash-negative-border);
+  background: var(--dash-negative-bg);
+}
+
+.seo-audit-vital-label {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dash-text-faint);
+  margin-bottom: 6px;
+}
+
+.seo-audit-vital-value {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  color: var(--dash-text-primary);
+}
+
+.seo-audit-vital-cell.is-failing .seo-audit-vital-value {
+  color: var(--dash-negative);
+}
+
+.seo-audit-competitor-group {
+  margin-bottom: 18px;
+}
+
+.seo-audit-competitor-group-title {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dash-text-faint);
+  margin-bottom: 8px;
+}
+
+.seo-audit-competitor-row {
+  grid-template-columns: 1fr 60px 100px 90px 90px;
+}
+
+.dash-badge-partner {
+  color: var(--dash-accent);
+  background: rgba(79, 163, 227, 0.12);
+  border-color: rgba(79, 163, 227, 0.35);
+}
+
+.seo-audit-competitor-row.is-fallback,
+.seo-audit-gap-row.is-fallback {
+  border-bottom-style: dashed;
+  border-bottom-color: var(--dash-dashed-border);
+}
+
+.seo-audit-competitor-row.is-fallback .dash-table-subject,
+.seo-audit-competitor-row.is-fallback .dash-table-num {
+  color: var(--dash-text-faint);
+  font-style: italic;
+}
+
+.seo-audit-fallback-label {
+  display: block;
+  font-size: 11px;
+  color: var(--dash-text-faint);
+  font-style: italic;
+  margin-top: 2px;
+}
+
+.seo-audit-add-competitor-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.seo-audit-gap-competitor-block {
+  margin-bottom: 24px;
+}
+
+.seo-audit-gap-competitor-block:last-child {
+  margin-bottom: 0;
+}
+
+.seo-audit-gap-competitor-title {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  color: var(--dash-text-primary);
+  margin-bottom: 10px;
+}
+
+.seo-audit-gap-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.seo-audit-gap-list {
+  font-size: 12px;
+  color: var(--dash-text-secondary);
+}
+
+.seo-audit-gap-list-title {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dash-text-faint);
+  margin-bottom: 8px;
+}
+
+.seo-audit-gap-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--dash-card-border);
+}
+
+.seo-audit-fixlist-row {
+  border-bottom: 1px solid var(--dash-card-border);
+  padding: 14px 0;
+}
+
+.seo-audit-fixlist-row:last-child {
+  border-bottom: none;
+}
+
+.seo-audit-fixlist-what {
+  font-size: 13px;
+  color: var(--dash-text-primary);
+  margin-bottom: 4px;
+}
+
+.seo-audit-fixlist-where {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--dash-text-faint);
+  margin-bottom: 6px;
+}
+
+.seo-audit-fixlist-why,
+.seo-audit-fixlist-fix {
+  font-size: 12px;
+  color: var(--dash-text-secondary);
+  line-height: 1.5;
+  margin-bottom: 4px;
+}
+
+.seo-audit-fixlist-tags {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dash-badge-impact-high {
+  color: var(--dash-positive);
+  background: var(--dash-positive-bg);
+  border-color: var(--dash-positive-border);
+}
+
 @media (max-width: 900px) {
   .dash-kpi-row {
     grid-template-columns: repeat(2, 1fr);
@@ -1330,4 +1766,431 @@
   .dash-wireframe-cards {
     grid-template-columns: 1fr;
   }
+  .seo-audit-vitals-row,
+  .seo-audit-gap-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Clients page --- */
+.clients-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.clients-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--dash-text-primary);
+  border-bottom: 1px solid var(--dash-card-border);
+}
+
+.clients-list-row:hover {
+  background: var(--dash-card-border);
+}
+
+.clients-list-row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clients-list-row-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.clients-list-row-avatar {
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--dash-card-border);
+}
+
+.clients-list-row-avatar-fallback {
+  /* Same [hidden]-vs-display fix as .active-client-avatar-fallback above. */
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--dash-text-faint);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.clients-list-row-avatar-fallback:not([hidden]) {
+  display: flex;
+}
+
+.clients-active-badge {
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--dash-positive-bg);
+  border: 1px solid var(--dash-positive-border);
+  color: var(--dash-positive);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.clients-list-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.clients-activate-btn {
+  font-size: 11px;
+  padding: 4px 10px;
+}
+
+.clients-icon-btn {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--dash-text-faint);
+  cursor: pointer;
+}
+
+.clients-icon-btn:hover {
+  border-color: var(--dash-card-border);
+  color: var(--dash-text-primary);
+}
+
+.clients-section-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.clients-platform-buttons {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.clients-platform-btn {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--dash-card-border);
+  background: var(--dash-bg);
+  color: var(--dash-text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.clients-platform-btn:hover:not(.is-disabled) {
+  border-color: var(--dash-accent);
+  color: var(--dash-text-primary);
+}
+
+.clients-platform-btn.is-selected {
+  border-color: var(--dash-accent);
+  color: var(--dash-text-primary);
+  background: var(--dash-card-border);
+  font-weight: 500;
+}
+
+.clients-platform-btn.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+#clients-detail-card .field-row label {
+  display: inline-block;
+  margin-right: 6px;
+}
+
+#clients-detail-card .field-row input[type="text"] {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  border: 1px solid var(--dash-card-border);
+  border-radius: 6px;
+  background: var(--dash-bg);
+  color: var(--dash-text-primary);
+  font-family: inherit;
+}
+
+.clients-form-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--dash-card-border);
+}
+
+.clients-guidelines-textarea {
+  width: 100%;
+  background: var(--dash-bg);
+  border: 1px solid var(--dash-card-border);
+  border-radius: 8px;
+  color: var(--dash-text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  padding: 12px;
+  margin-bottom: 10px;
+  resize: vertical;
+}
+
+.clients-guidelines-history {
+  margin: 10px 0 20px;
+}
+
+.clients-guidelines-history-item {
+  font-size: 12px;
+  color: var(--dash-text-faint);
+  padding: 4px 0;
+}
+
+@media (max-width: 900px) {
+  #clients-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Profile page --- */
+.profile-back-btn {
+  background: none;
+  border: none;
+  color: var(--dash-text-faint);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 10px;
+}
+
+.profile-back-btn:hover {
+  color: var(--dash-text-primary);
+}
+
+.profile-page {
+  max-width: 1000px;
+}
+
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.profile-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 80px;
+  height: 80px;
+}
+
+.profile-avatar {
+  position: absolute;
+  inset: 0;
+  width: 80px;
+  height: 80px;
+  border-radius: 18px;
+  object-fit: cover;
+  background: var(--dash-card-border);
+}
+
+.profile-avatar-fallback {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--dash-text-faint);
+  font-size: 28px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.profile-avatar-fallback:not([hidden]) {
+  display: flex;
+}
+
+.profile-stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.profile-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--dash-card-border);
+  background: var(--dash-card);
+}
+
+.profile-stat-label {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dash-text-faint);
+}
+
+.profile-stat-input {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--dash-text-primary);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.profile-stat-input:focus {
+  outline: none;
+  color: var(--dash-accent);
+}
+
+.profile-status-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--dash-text-primary);
+}
+
+.profile-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dash-text-faint);
+  flex-shrink: 0;
+}
+
+.profile-status-dot.is-connected {
+  /* Deliberately real green here, not var(--dash-positive) (the app's gold
+     accent used for "positive" everywhere else) — this dot specifically
+     means "connection is live," which reads better as green. */
+  background: #22c55e;
+}
+
+.profile-section-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.profile-section-title {
+  font-size: 20px;
+}
+
+.profile-editable-pill {
+  border: none;
+  cursor: default;
+}
+
+.profile-guidelines-card {
+  margin-bottom: 24px;
+}
+
+.profile-guidelines-textarea {
+  margin-bottom: 0;
+}
+
+.profile-tools-subtitle {
+  margin-bottom: 14px;
+}
+
+.profile-platform-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.profile-platform-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--dash-card-border);
+  background: var(--dash-bg);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.profile-platform-tile:hover:not(.is-coming-soon) {
+  border-color: var(--dash-accent);
+}
+
+.profile-platform-tile.is-coming-soon {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Shared "this tool is genuinely active for this client" look — real per-
+   client OAuth connected (Kit/Mailchimp) or integrated platform-wide
+   (Ubersuggest/PageSpeed Insights) both read as equally "on", just tinted
+   with that specific platform's own brand color via --tool-accent rather
+   than one generic green, so each tile still reads as itself. */
+.profile-platform-tile.is-active-tool {
+  cursor: default;
+  border-color: var(--tool-accent);
+  background: color-mix(in srgb, var(--tool-accent) 14%, var(--dash-bg));
+}
+
+.profile-platform-tile.is-active-tool .profile-platform-status {
+  color: var(--tool-accent);
+  font-weight: 600;
+}
+
+.profile-platform-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  padding: 4px;
+}
+
+.profile-platform-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.profile-platform-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dash-text-primary);
+}
+
+.profile-platform-status {
+  font-size: 11px;
+  color: var(--dash-text-faint);
 }

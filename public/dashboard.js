@@ -4,29 +4,96 @@ const viewCompose = document.getElementById("view-compose");
 const viewDashboard = document.getElementById("view-dashboard");
 const viewAnalyze = document.getElementById("view-analyze");
 const viewSeo = document.getElementById("view-seo");
+const viewClients = document.getElementById("view-clients");
+const viewProfile = document.getElementById("view-profile");
 
 let dashboardLoadedOnce = false;
 
+function switchView(view) {
+  sidebarItems.forEach((b) => b.classList.toggle("is-active", b.dataset.view === view));
+  viewCompose.hidden = view !== "compose";
+  viewDashboard.hidden = view !== "dashboard";
+  viewAnalyze.hidden = view !== "analyze";
+  viewSeo.hidden = view !== "seo";
+  viewClients.hidden = view !== "clients";
+  viewProfile.hidden = view !== "profile";
+  if (view === "dashboard" && !dashboardLoadedOnce) {
+    dashboardLoadedOnce = true;
+    initDashboard();
+  }
+  if (view === "analyze" && window.initAnalyzePage) {
+    window.initAnalyzePage();
+  }
+  if (view === "seo" && window.initSeoPage) {
+    window.initSeoPage();
+  }
+  if (view === "clients" && window.initClientsPage) {
+    window.initClientsPage();
+  }
+}
+
 sidebarItems.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const view = btn.dataset.view;
-    sidebarItems.forEach((b) => b.classList.toggle("is-active", b === btn));
-    viewCompose.hidden = view !== "compose";
-    viewDashboard.hidden = view !== "dashboard";
-    viewAnalyze.hidden = view !== "analyze";
-    viewSeo.hidden = view !== "seo";
-    if (view === "dashboard" && !dashboardLoadedOnce) {
-      dashboardLoadedOnce = true;
-      initDashboard();
-    }
-    if (view === "analyze" && window.initAnalyzePage) {
-      window.initAnalyzePage();
-    }
-    if (view === "seo" && window.initSeoPage) {
-      window.initSeoPage();
-    }
-  });
+  btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
+
+// --- active-client avatar badge (pinned to sidebar, visible on every page) ---
+
+/** A favicon-based avatar for a client's own site — no scraping or storage, just the site's own favicon via Google's public favicon service. sz=256 requests the largest size Google serves, so it stays sharp even at the Profile page's 80px avatar (most favicons are still smaller than that in practice, but this avoids compounding blur from also downscaling a small source). */
+window.clientAvatarUrl = function clientAvatarUrl(website) {
+  if (!website) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(website) ? website : `https://${website}`);
+    return `https://www.google.com/s2/favicons?sz=256&domain=${encodeURIComponent(url.hostname)}`;
+  } catch {
+    return null;
+  }
+};
+
+window.renderClientAvatar = function renderClientAvatar(imgEl, fallbackEl, client) {
+  const url = window.clientAvatarUrl(client && client.website);
+  if (url) {
+    imgEl.src = url;
+    imgEl.hidden = false;
+    fallbackEl.hidden = true;
+  } else {
+    imgEl.hidden = true;
+    fallbackEl.hidden = false;
+    fallbackEl.textContent = ((client && client.name) || "?").trim().charAt(0).toUpperCase();
+  }
+};
+
+const activeClientBadgeEls = {
+  badge: document.getElementById("active-client-badge"),
+  avatar: document.getElementById("active-client-avatar"),
+  avatarFallback: document.getElementById("active-client-avatar-fallback"),
+  name: document.getElementById("active-client-name"),
+};
+
+if (activeClientBadgeEls.badge) {
+  activeClientBadgeEls.badge.addEventListener("click", () => {
+    switchView("profile");
+    if (window.loadActiveClientProfile) window.loadActiveClientProfile();
+  });
+}
+
+/** Re-reads /api/clients and updates the badge — called on page load, and again by clients.js after any save/activate so switching clients reflects here immediately, not just on next reload. */
+window.refreshActiveClientBadge = async function refreshActiveClientBadge(clientsAlreadyFetched) {
+  if (!activeClientBadgeEls.badge) return;
+  try {
+    const clients = clientsAlreadyFetched || (await (await fetch("/api/clients")).json()).clients;
+    const active = clients.find((c) => c.isActive) || clients[0];
+    if (!active) {
+      activeClientBadgeEls.name.textContent = "No clients yet";
+      return;
+    }
+    activeClientBadgeEls.name.textContent = active.name;
+    window.renderClientAvatar(activeClientBadgeEls.avatar, activeClientBadgeEls.avatarFallback, active);
+  } catch (err) {
+    console.error("[active-client-badge] failed to load", err);
+  }
+};
+
+window.refreshActiveClientBadge();
 
 // --- dashboard state + elements ---
 const dashEls = {
@@ -149,7 +216,9 @@ document.querySelectorAll(".dash-toggle-btn").forEach((btn) => {
 });
 
 dashEls.sendPicker.addEventListener("change", () => {
-  dashState.sendId = Number(dashEls.sendPicker.value);
+  // Send ids are opaque strings, not necessarily numeric — Mailchimp
+  // campaign ids are alphanumeric, unlike Kit's broadcast ids.
+  dashState.sendId = dashEls.sendPicker.value;
   refreshOverview();
 });
 

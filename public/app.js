@@ -157,7 +157,7 @@ function resizeFrame() {
 
 function fieldValue(name, index) {
   const doc = frame.contentDocument;
-  const key = name === "fillerTitle" ? `filler-${index}` : name;
+  const key = name === "fillerTitle" ? `filler-${index}` : name === "fillerDescription" ? `filler-desc-${index}` : name;
   const el = doc.querySelector(`[data-field="${key}"]`);
   return el ? el.textContent.trim() : "";
 }
@@ -252,6 +252,16 @@ async function loadTemplate(templateChoice) {
     el.contentEditable = "true";
     preventMultilineEdit(el);
     insertSuggestButtonBelow(el, buildSuggestButton("filler-title", { index: String(i) }));
+
+    // Only the old wireframe's cards have their own description paragraph —
+    // the new one's are title-only, so this element legitimately won't
+    // exist there and the card gets no description Suggest button.
+    const descEl = doc.querySelector(`[data-field="filler-desc-${i}"]`);
+    if (descEl) {
+      descEl.contentEditable = "true";
+      preventMultilineEdit(descEl);
+      insertSuggestButtonBelow(descEl, buildSuggestButton("filler-description", { index: String(i) }));
+    }
   }
 
   const resizeObserver = new ResizeObserver(() => resizeFrame());
@@ -260,6 +270,119 @@ async function loadTemplate(templateChoice) {
   resizeFrame();
   hideFullLoader();
   editorEl.hidden = false;
+
+  loadFeaturedArticleDefault(doc).catch((err) => {
+    console.warn("Featured article auto-fetch failed, leaving pristine template content in place:", err);
+    showToast("Could not fetch latest blog post — showing the template's default article instead.");
+  });
+}
+
+// --- featured article (dynamic blog fetch) ---
+
+function applyFeaturedArticle(doc, article) {
+  const headlineEl = doc.querySelector('[data-field="headline"]');
+  headlineEl.textContent = article.title;
+  headlineEl.setAttribute("href", article.url);
+
+  const descriptionEl = doc.querySelector('[data-field="description"]');
+  descriptionEl.textContent = article.description;
+
+  // Not every post is guaranteed an og:image — skip gracefully rather than
+  // writing an empty/broken src into the preview.
+  if (article.image) {
+    const imgEl = doc.querySelector('[data-field="image"]');
+    const linkEl = doc.querySelector('[data-field="image-link"]');
+    if (imgEl) imgEl.src = article.image;
+    if (linkEl) linkEl.href = article.url;
+  }
+
+  templateMeta.urls.headlineUrl = article.url;
+  templateMeta.urls.imageUrl = article.image;
+
+  updateFeaturedArticleBadge(article);
+  resizeFrame();
+}
+
+function updateFeaturedArticleBadge(article) {
+  if (!featuredArticleBadgeEl) return;
+  featuredArticleBadgeEl.textContent = article.usedBefore ? "Previously used in a broadcast" : "New post";
+  featuredArticleBadgeEl.className = `featured-article-badge ${article.usedBefore ? "used" : "new"}`;
+  if (featuredArticleOverrideInput) featuredArticleOverrideInput.value = "";
+}
+
+async function loadFeaturedArticleDefault(doc) {
+  const res = await fetch("/api/featured-article");
+  const payload = await res.json();
+  if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+  applyFeaturedArticle(doc, payload);
+}
+
+const featuredArticleBadgeEl = document.getElementById("featured-article-badge");
+const featuredArticleOverrideInput = document.getElementById("featured-article-override-input");
+const featuredArticleOverrideBtn = document.getElementById("featured-article-override-btn");
+
+if (featuredArticleOverrideBtn) {
+  featuredArticleOverrideBtn.addEventListener("click", async () => {
+    const url = featuredArticleOverrideInput.value.trim();
+    if (!url) return;
+
+    setButtonLoading(featuredArticleOverrideBtn, true);
+    try {
+      const res = await fetch("/api/featured-article/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+      applyFeaturedArticle(frame.contentDocument, payload);
+    } catch (err) {
+      showToast(err.message || "Could not fetch that article");
+    } finally {
+      setButtonLoading(featuredArticleOverrideBtn, false);
+    }
+  });
+}
+
+// --- manual filler article add (paste a URL straight into a card, no AI suggestion round trip) ---
+
+const fillerManualUrlInput = document.getElementById("filler-manual-url-input");
+const fillerManualSlotSelect = document.getElementById("filler-manual-slot-select");
+const fillerManualAddBtn = document.getElementById("filler-manual-add-btn");
+
+if (fillerManualAddBtn) {
+  fillerManualAddBtn.addEventListener("click", async () => {
+    const url = fillerManualUrlInput.value.trim();
+    if (!url) return;
+
+    setButtonLoading(fillerManualAddBtn, true);
+    try {
+      const res = await fetch("/api/featured-article/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const article = await res.json();
+      if (!res.ok || !article.ok) throw new Error(article.error || `Request failed (${res.status})`);
+
+      const i = fillerManualSlotSelect.value;
+      const doc = frame.contentDocument;
+      const titleEl = doc.querySelector(`[data-field="filler-${i}"]`);
+      const readMoreEl = doc.querySelector(`[data-field="filler-readmore-${i}"]`);
+      const descEl = doc.querySelector(`[data-field="filler-desc-${i}"]`);
+      titleEl.textContent = article.title;
+      titleEl.setAttribute("href", article.url);
+      if (readMoreEl) readMoreEl.setAttribute("href", article.url);
+      if (descEl) descEl.textContent = article.description;
+      resizeFrame();
+
+      fillerManualUrlInput.value = "";
+    } catch (err) {
+      showToast(err.message || "Could not fetch that article");
+    } finally {
+      setButtonLoading(fillerManualAddBtn, false);
+    }
+  });
 }
 
 // --- suggestion side panel (beside the newsletter preview, never inside it) ---
@@ -481,7 +604,16 @@ function targetElForField(field, index) {
   if (field === "featured-headline") return frame.contentDocument.querySelector('[data-field="headline"]');
   if (field === "description") return frame.contentDocument.querySelector('[data-field="description"]');
   if (field === "filler-title") return frame.contentDocument.querySelector(`[data-field="filler-${index}"]`);
+  if (field === "filler-description") return frame.contentDocument.querySelector(`[data-field="filler-desc-${index}"]`);
   return null;
+}
+
+// Both of this app's "description"-shaped fields (the featured article's and
+// each filler card's) return a single string applied directly, no picker —
+// unlike subject/preview/featured-headline/filler-title, which return an
+// array of candidates shown in a popover.
+function isDirectApplyField(field) {
+  return field === "description" || field === "filler-description";
 }
 
 async function onSuggestClick(e) {
@@ -493,9 +625,16 @@ async function onSuggestClick(e) {
   setButtonLoading(btn, true);
   setElementLoading(targetEl, true);
 
-  const anchorRect = getFixedAnchorRect(field, index);
+  // Only the popover-based fields need an anchor rect — computing it
+  // unconditionally used to crash for "description" (no featured-headline/
+  // filler-N case matched, so it fell through to querying a nonexistent
+  // "filler-undefined" element and threw on the null .getBoundingClientRect()
+  // call, which — thrown before the try block — left the button stuck in its
+  // loading state forever with no visible error).
+  let anchorRect = null;
   let pop = null;
-  if (field !== "description") {
+  if (!isDirectApplyField(field)) {
+    anchorRect = getFixedAnchorRect(field, index);
     pop = openFieldPopoverLoading(anchorRect);
   }
 
@@ -511,15 +650,18 @@ async function onSuggestClick(e) {
       input = { chosenHeadline: fieldValue("headline"), articleUrl: templateMeta.urls.headlineUrl };
     } else if (field === "filler-title") {
       input = { articleUrl: fillerUrl(index), articleTitle: fieldValue("fillerTitle", index) };
+    } else if (field === "filler-description") {
+      input = { articleUrl: fillerUrl(index), articleTitle: fieldValue("fillerTitle", index) };
     }
 
     const value = await callSuggest(field, input);
 
-    if (field === "description") {
+    if (isDirectApplyField(field)) {
       // Single string — apply directly, no picker. Re-clicking Suggest just
       // calls the endpoint again and replaces the value, so a bad result can
       // be regenerated with another click.
-      frame.contentDocument.querySelector('[data-field="description"]').textContent = value;
+      const key = field === "description" ? "description" : `filler-desc-${index}`;
+      frame.contentDocument.querySelector(`[data-field="${key}"]`).textContent = value;
       resizeFrame();
     } else {
       // Array of string candidates — small popover anchored below the
@@ -593,9 +735,14 @@ fillerSelectionBtn.addEventListener("click", async () => {
         const pick = picks[i];
         const titleEl = doc.querySelector(`[data-field="filler-${i}"]`);
         const readMoreEl = doc.querySelector(`[data-field="filler-readmore-${i}"]`);
+        const descEl = doc.querySelector(`[data-field="filler-desc-${i}"]`);
         titleEl.textContent = pick.title;
         titleEl.setAttribute("href", pick.url);
         if (readMoreEl) readMoreEl.setAttribute("href", pick.url);
+        // Pulled straight from the new article's own meta description
+        // (see /api/suggest's filler-selection enrichment) — no separate
+        // "Suggest" click needed just to match the article actually picked.
+        if (descEl && pick.description) descEl.textContent = pick.description;
       });
       resizeFrame();
     });
@@ -656,8 +803,19 @@ publishBtn.addEventListener("click", async () => {
       description: fieldValue("description"),
       fillerTitles: [fieldValue("fillerTitle", 0), fieldValue("fillerTitle", 1), fieldValue("fillerTitle", 2)],
       fillerUrls: [fillerUrl(0), fillerUrl(1), fillerUrl(2)],
+      // Empty strings for the new wireframe (no such fields there) — publish.ts
+      // only applies these when the profile actually has description elements.
+      fillerDescriptions: [
+        fieldValue("fillerDescription", 0),
+        fieldValue("fillerDescription", 1),
+        fieldValue("fillerDescription", 2),
+      ],
       emailTemplateId: templateMeta.emailTemplateId,
       template: templateMeta.template,
+      headlineUrl: fieldValue("headline")
+        ? frame.contentDocument.querySelector('[data-field="headline"]').getAttribute("href")
+        : templateMeta.urls.headlineUrl,
+      imageUrl: templateMeta.urls.imageUrl,
     };
 
     const res = await fetch("/api/publish", {

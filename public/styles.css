@@ -299,6 +299,34 @@ main {
   border-color: var(--dash-accent);
 }
 
+/* Informational only — surfaces whether the auto-fetched/overridden featured
+   article has already appeared in a past send, never blocks anything. */
+.featured-article-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+.featured-article-badge:empty {
+  display: none;
+}
+
+.featured-article-badge.new {
+  color: #4FA3E3;
+  background: rgba(79, 163, 227, 0.12);
+  border: 1px solid rgba(79, 163, 227, 0.35);
+}
+
+.featured-article-badge.used {
+  color: var(--dash-text-secondary);
+  background: var(--dash-neutral-bg);
+  border: 1px solid #262D38;
+}
+
 /* Shared look for every "Suggest" trigger, inside the main page and inside
    the newsletter iframe alike (buildSuggestButton in app.js mirrors this as
    inline styles, since the iframe doc doesn't load this stylesheet). */
@@ -396,8 +424,33 @@ main {
 
 .filler-selection-row {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   margin-bottom: 8px;
+}
+
+.filler-manual-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.filler-manual-add input {
+  width: 260px;
+  padding: 8px 10px;
+  font-size: 13px;
+  border: 1px solid var(--dash-card-border);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+}
+
+.filler-manual-add select {
+  padding: 8px 10px;
+  font-size: 13px;
+  border: 1px solid var(--dash-card-border);
+  border-radius: 6px;
+  font-family: var(--font-sans);
 }
 
 .action-btn.secondary {

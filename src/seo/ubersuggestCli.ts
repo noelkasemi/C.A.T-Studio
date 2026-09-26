@@ -84,27 +84,41 @@ export type MatchKeywordResult = { keyword: string; volume: number };
  * Throws UbersuggestQuotaExhaustedError when the daily reports quota is
  * spent — this draws from the same cap as fetchKeywordOverview.
  */
+// The live tool rejects anything outside 1-3 seed keywords per call
+// ("Provide 1 to 3 seed keywords") — confirmed live via a 400 on a 6-seed
+// call. Callers (the domain-scoped seed generator can return up to 10 per
+// round) are chunked here into groups of this size and called sequentially,
+// each spending its own unit of the shared daily reports quota.
+const MATCH_KEYWORDS_CHUNK_SIZE = 3;
+
 export async function fetchMatchKeywords(seeds: string[]): Promise<MatchKeywordResult[]> {
   const toolName = `${UBERSUGGEST_TOOL_PREFIX}match_keywords`;
 
-  let parsed: {
+  type MatchKeywordsResponse = {
     suggestions?: Array<{ keyword?: string; volume?: number }>;
     searched_keywords?: Array<{ keyword?: string; volume?: number }>;
   };
+
+  let raw: Array<{ keyword?: string; volume?: number }> = [];
   if (MOCK_MODE) {
-    parsed = FIXTURE_MATCH_KEYWORDS;
+    const parsed: MatchKeywordsResponse = FIXTURE_MATCH_KEYWORDS;
+    raw = [...(parsed.searched_keywords ?? []), ...(parsed.suggestions ?? [])];
   } else {
-    try {
-      parsed = await cachedUbersuggestCall(toolName, { seeds }, () => {
-        const seedsList = seeds.map((s) => `"${s}"`).join(", ");
-        return callMcpToolOnce(toolName, directCallInstruction(toolName, `pass keywords: [${seedsList}], limit: 50.`), 60_000);
-      });
-    } catch (err) {
-      handleQuotaOrRethrow(err);
+    for (let i = 0; i < seeds.length; i += MATCH_KEYWORDS_CHUNK_SIZE) {
+      const chunk = seeds.slice(i, i + MATCH_KEYWORDS_CHUNK_SIZE);
+      let parsed: MatchKeywordsResponse;
+      try {
+        parsed = await cachedUbersuggestCall(toolName, { seeds: chunk }, () => {
+          const seedsList = chunk.map((s) => `"${s}"`).join(", ");
+          return callMcpToolOnce(toolName, directCallInstruction(toolName, `pass keywords: [${seedsList}], limit: 50.`), 60_000);
+        });
+      } catch (err) {
+        handleQuotaOrRethrow(err);
+      }
+      raw.push(...(parsed.searched_keywords ?? []), ...(parsed.suggestions ?? []));
     }
   }
 
-  const raw = [...(parsed.searched_keywords ?? []), ...(parsed.suggestions ?? [])];
   const seen = new Set<string>();
   const out: MatchKeywordResult[] = [];
   for (const item of raw) {
@@ -210,18 +224,35 @@ export type IndustryPrompt = { prompt: string };
 const BRAND_NAME = "Thrive Retirement Specialists";
 const US_LOC_ID = 2840;
 
-/** Spends 1 of the account's monthly brand_operations credits — call only once per selected title. Cached (and mock-fixture-backed) like the rest, so a repeat topic within the TTL costs nothing further. */
-export async function fetchIndustryPrompts(subject: string): Promise<IndustryPrompt[]> {
+/**
+ * Spends 1 of the account's monthly brand_operations credits — call only
+ * once per selected title. Cached (and mock-fixture-backed) like the
+ * rest, so a repeat topic within the TTL costs nothing further.
+ *
+ * `domainContext` (a one-sentence disambiguation of the article's actual
+ * retirement-planning subject, from generateDomainScopedSeeds) is folded
+ * into the subject text sent to the tool — without it, a bare topic like
+ * "risk based guardrails" generates AEO questions for whatever unrelated
+ * industry shares that wording (e.g. enterprise cybersecurity compliance)
+ * instead of retirement planning.
+ */
+// The live tool rejects a subject over 255 characters ("Ensure industry
+// value has at most 255 characters") — confirmed live via a 400 once a
+// full-sentence domainContext was appended to the bare subject.
+const INDUSTRY_PROMPTS_SUBJECT_MAX = 255;
+
+export async function fetchIndustryPrompts(subject: string, domainContext?: string): Promise<IndustryPrompt[]> {
   if (MOCK_MODE) return FIXTURE_INDUSTRY_PROMPTS.map((p) => ({ prompt: p }));
 
   const toolName = `${UBERSUGGEST_TOOL_PREFIX}industry_prompts`;
-  const parsed = await cachedUbersuggestCall(toolName, { subject }, () =>
+  const scopedSubject = (domainContext ? `${subject} (${domainContext})` : subject).slice(0, INDUSTRY_PROMPTS_SUBJECT_MAX);
+  const parsed = await cachedUbersuggestCall(toolName, { subject: scopedSubject }, () =>
     callMcpToolOnce<{ topics?: Array<{ prompts?: string[] }> }>(
       toolName,
       directCallInstruction(
         toolName,
         `pass brand_name "${BRAND_NAME}", domain "${DOMAIN}", and topics as a single-entry array tracking the ` +
-          `subject "${subject}" with language "en" and loc_id ${US_LOC_ID}.`,
+          `subject "${scopedSubject}" with language "en" and loc_id ${US_LOC_ID}.`,
       ),
       60_000,
     ),

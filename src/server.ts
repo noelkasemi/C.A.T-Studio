@@ -1,14 +1,21 @@
 import "dotenv/config";
 import express from "express";
+import https from "node:https";
+import http from "node:http";
+import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { broadcastTemplateRouter } from "./routes/broadcastTemplate.js";
 import { suggestRouter } from "./routes/suggest.js";
 import { publishRouter } from "./routes/publish.js";
+import { featuredArticleRouter } from "./routes/featuredArticle.js";
 import { usageRouter } from "./routes/usage.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { analyzeRouter } from "./routes/analyze.js";
 import { seoRouter } from "./routes/seo.js";
+import { clientsRouter } from "./routes/clients.js";
+import { kitOAuthRouter } from "./routes/kitOAuth.js";
+import { mailchimpOAuthRouter } from "./routes/mailchimpOAuth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -30,10 +37,14 @@ app.use(
 app.use(broadcastTemplateRouter);
 app.use(suggestRouter);
 app.use(publishRouter);
+app.use(featuredArticleRouter);
 app.use(usageRouter);
 app.use(dashboardRouter);
 app.use(analyzeRouter);
 app.use(seoRouter);
+app.use(clientsRouter);
+app.use(kitOAuthRouter);
+app.use(mailchimpOAuthRouter);
 
 // Safety net: guarantees every error response is valid JSON (a body-parser
 // syntax error, or anything else thrown outside a route's own try/catch,
@@ -46,6 +57,28 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 });
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
-app.listen(PORT, () => {
-  console.log(`Thrive Newsletter CMS listening on http://localhost:${PORT}`);
-});
+
+// Kit's OAuth app (step 2) will only accept an HTTPS redirect URI, even for
+// localhost, so dev runs over HTTPS using a locally-trusted mkcert cert
+// (see certs/README — generate with `mkcert -cert-file certs/localhost.pem
+// -key-file certs/localhost-key.pem localhost 127.0.0.1 ::1`). Falls back to
+// plain HTTP with a warning if the cert isn't there yet, so the app still
+// runs for anyone who hasn't set mkcert up (OAuth just won't work for them).
+const CERT_PATH = path.join(__dirname, "..", "certs", "localhost.pem");
+const KEY_PATH = path.join(__dirname, "..", "certs", "localhost-key.pem");
+
+if (existsSync(CERT_PATH) && existsSync(KEY_PATH)) {
+  https
+    .createServer({ cert: readFileSync(CERT_PATH), key: readFileSync(KEY_PATH) }, app)
+    .listen(PORT, () => {
+      console.log(`Thrive Newsletter CMS listening on https://localhost:${PORT}`);
+    });
+} else {
+  console.warn(
+    "[server] certs/localhost.pem or certs/localhost-key.pem not found — falling back to plain HTTP. " +
+      "Run mkcert to generate them (see CLAUDE.md) before testing Kit OAuth, which requires HTTPS.",
+  );
+  http.createServer(app).listen(PORT, () => {
+    console.log(`Thrive Newsletter CMS listening on http://localhost:${PORT}`);
+  });
+}

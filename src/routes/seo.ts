@@ -16,6 +16,18 @@ import {
   type MatchKeywordResult,
 } from "../seo/ubersuggestCli.js";
 import { isKeywordFallbackActive } from "../seo/keywordFallbackState.js";
+import {
+  startSiteAudit,
+  getSiteAuditStatus,
+  getSiteAuditIssuePages,
+  getPageSpeedAudit,
+  getCompetitors,
+  getTrafficValue,
+  getDomainKeywords,
+  getBacklinkOpportunity,
+  type SiteAuditReport,
+} from "../seo/siteAuditCli.js";
+import { getLastSiteAuditRun, recordSiteAuditRun, isPartnerDomain } from "../seo/siteAuditState.js";
 
 export const seoRouter = Router();
 
@@ -86,6 +98,7 @@ function fallbackEntry(row: { keyword: string; volumeTier: string; difficultyTie
  */
 async function runFallbackKeywordEstimate(
   topic: string,
+  domainContext: string,
   existingKeywords?: string[],
 ): Promise<{ primaryCandidate: string | null; rows: Array<{ keyword: string; volumeTier: string; difficultyTier: string }> }> {
   const template = await readFile(path.join(PROMPTS_DIR, "seo-keyword-fallback.md"), "utf8");
@@ -93,7 +106,7 @@ async function runFallbackKeywordEstimate(
     existingKeywords && existingKeywords.length > 0
       ? `Assign tiers to exactly these keywords — do not add, remove, merge, or reword any:\n${existingKeywords.map((k) => `- ${k}`).join("\n")}`
       : `Propose 20 realistic, distinct keyword phrases a reader researching this exact article would plausibly search — the same relevance judgment used for real-data filtering: every phrase must be unambiguously about this topic's actual subject, covering a spread of intent (definitional, comparison, calculation/how-to, decision-stage, advisor/brand-comparison). Then assign tiers to each one you propose.`;
-  const filled = fillTemplate(template, { topic, keywords_instruction: keywordsInstruction });
+  const filled = fillTemplate(template, { topic, domainContext, keywords_instruction: keywordsInstruction });
   const result = await runAgentCli(filled, {
     model: "claude-sonnet-5",
     effort: "low",
@@ -110,7 +123,8 @@ async function runFallbackKeywordEstimate(
 
 /** Full fallback pool: no real data reached at all (quota was already dead, or discovery itself hit it). */
 async function buildFullFallbackResponse(topic: string): Promise<{ primary: KeywordEntry | null; pool: KeywordEntry[] }> {
-  const { primaryCandidate, rows } = await runFallbackKeywordEstimate(topic);
+  const { domainContext } = await generateDomainScopedSeeds(topic, []);
+  const { primaryCandidate, rows } = await runFallbackKeywordEstimate(topic, domainContext);
   const entries = rows.map(fallbackEntry);
   const primary = entries.find((e) => e.keyword.toLowerCase() === (primaryCandidate ?? "").toLowerCase()) ?? entries[0] ?? null;
   const pool = primary ? entries.filter((e) => e.keyword.toLowerCase() !== primary.keyword.toLowerCase()) : entries;
@@ -119,32 +133,65 @@ async function buildFullFallbackResponse(topic: string): Promise<{ primary: Keyw
 
 const KEYWORD_VERIFY_CONCURRENCY = 8; // parallel keyword_overview calls per batch
 
-const STOPWORDS = new Set(["with", "for", "and", "the", "of", "a", "an", "in", "on", "to", "your", "how", "what"]);
-
-function coreWords(topic: string): string[] {
-  return topic
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w && !STOPWORDS.has(w));
+/**
+ * Claude reasoning step that stands between the bare topic string and
+ * Ubersuggest: many retirement-planning phrases share exact wording with
+ * unrelated fields (e.g. "guardrails" is also cybersecurity/compliance
+ * jargon), so seeding match_keywords with the literal topic alone lets
+ * Ubersuggest guess the wrong industry. This builds a real mental model of
+ * the article's actual subject first, then returns both a one-sentence
+ * domainContext (used to disambiguate relevance downstream, in the filter
+ * pass, the fallback estimator, and the AEO prompts call) and 6-10 real
+ * retirement-planning seed phrase variations — not just the literal title.
+ *
+ * `excludedSeeds` carries seeds already tried in a prior round (see the
+ * multi-round retry loop in the /api/seo/keywords handler) so a repeat
+ * round broadens rather than re-fetching the same ground.
+ */
+async function generateDomainScopedSeeds(
+  topic: string,
+  excludedSeeds: string[],
+): Promise<{ domainContext: string; seeds: string[] }> {
+  const template = await readFile(path.join(PROMPTS_DIR, "seo-domain-seeds.md"), "utf8");
+  const excluded =
+    excludedSeeds.length > 0
+      ? `\nEXCLUDED SEEDS (already tried in a prior round — do not repeat any of these)\n${excludedSeeds.map((s) => `- ${s}`).join("\n")}`
+      : "";
+  const filled = fillTemplate(template, { topic, excluded });
+  const result = await runAgentCli(filled, {
+    model: "claude-sonnet-5",
+    effort: "low",
+    disallowedTools: NO_TOOLS,
+    timeoutMs: 60_000,
+  });
+  const value = parseJsonLoose(result.resultText) as any;
+  const domainContext = typeof value?.domainContext === "string" ? value.domainContext.trim() : "";
+  const seeds = (Array.isArray(value?.seeds) ? value.seeds : [])
+    .filter((s: any) => typeof s === "string" && s.trim())
+    .map((s: string) => s.trim());
+  return { domainContext, seeds: seeds.length > 0 ? seeds : [topic] };
 }
 
-/** The exact topic, a 2-3 word core extraction, and a single-word core term — deduplicated. */
-function buildSeeds(topic: string): string[] {
-  const words = coreWords(topic);
-  const seeds = new Set<string>([topic]);
-  if (words.length >= 2) seeds.add(words.slice(-3).join(" "));
-  if (words.length >= 1) seeds.add(words[words.length - 1]);
-  return [...seeds];
-}
+const MAX_SEED_ROUNDS = 4;
+const MIN_POOL_SIZE = 20;
+const MIN_HIGH_VOLUME_COUNT = 10;
+const HIGH_VOLUME_THRESHOLD = 300;
 
-// --- Section 3: keyword research — Ubersuggest discovers, Claude filters for relevance,
-// Ubersuggest verifies. Discovery comes from one match_keywords call across 2-3 real
-// seeds (the exact topic, its 2-3 word core, and its single-word core) rather than a
-// Claude-guessed candidate list — real search data from the start instead of guesses
-// that then need verifying. Claude does a single relevance pass (no generate-and-check
-// loop) since match_keywords' broadened seeds can surface topically unrelated results.
-// Verification against keyword_overview then runs in parallel batches, not sequentially,
-// since none of the calls depend on each other.
+// --- Section 3: keyword research — Claude scopes the topic to a specific retirement-
+// planning subject first (generateDomainScopedSeeds), Ubersuggest discovers against
+// those domain-scoped seeds, Claude filters for relevance against that same domain
+// context, Ubersuggest verifies. Seeding straight off the bare topic string lets
+// Ubersuggest guess the wrong industry whenever the topic's wording overlaps another
+// field (e.g. "guardrails" as cybersecurity/compliance jargon) — the domain-scoping
+// step exists specifically to prevent that, and its domainContext also threads through
+// the relevance filter, the qualitative fallback estimator, and the AEO prompts call.
+//
+// Discovery + filter + verify runs for up to MAX_SEED_ROUNDS rounds: if the verified
+// pool doesn't clear MIN_POOL_SIZE total or MIN_HIGH_VOLUME_COUNT above
+// HIGH_VOLUME_THRESHOLD volume, a fresh round of seed variations (excluding everything
+// already tried) is generated and merged in, rather than settling for a thin pool on
+// the first pass. Verification against keyword_overview runs in parallel batches within
+// each round, since none of those calls depend on each other.
 //
 // Whenever the daily reports quota is hit — at discovery, mid-verification, or because
 // a prior request already tripped it this session — the flow falls back to Claude's own
@@ -183,74 +230,97 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
       return;
     }
 
-    // Step 1: discover real candidates — one match_keywords call, multiple seeds.
-    const seeds = buildSeeds(topic);
-    let rawCandidates: MatchKeywordResult[];
-    try {
-      rawCandidates = await fetchMatchKeywords(seeds);
-    } catch (err) {
-      if (err instanceof UbersuggestQuotaExhaustedError) {
-        const { primary, pool } = await buildFullFallbackResponse(topic);
-        finish(200, { ok: true, primary, pool, fallbackActive: true });
-        return;
-      }
-      throw err;
-    }
-
-    // Step 2: single-pass Claude relevance filter over the real candidate list.
-    let survivors: MatchKeywordResult[] = [];
-    if (rawCandidates.length > 0) {
-      const filterTemplate = await readFile(path.join(PROMPTS_DIR, "seo-keyword-filter.md"), "utf8");
-      const candidatesBlock = rawCandidates.map((c) => `- ${c.keyword} (raw volume: ${c.volume})`).join("\n");
-      const filled = fillTemplate(filterTemplate, { topic, candidates: candidatesBlock });
-      const filterResult = await runAgentCli(filled, {
-        model: "claude-sonnet-5",
-        effort: "low",
-        disallowedTools: NO_TOOLS,
-        timeoutMs: 60_000,
-      });
-      const filterValue = parseJsonLoose(filterResult.resultText) as any;
-      const keptNames = new Set(
-        (Array.isArray(filterValue?.keywords) ? filterValue.keywords : []).map((k: string) => String(k).trim().toLowerCase()),
-      );
-      survivors = rawCandidates.filter((c) => keptNames.has(c.keyword.toLowerCase()));
-    }
-
-    // Step 3: authoritative volume + difficulty via keyword_overview, fired in
-    // parallel batches. If the quota dies partway through, the keywords that
-    // never got verified aren't dropped — they carry real, already-filtered
-    // relevance, so they're estimated qualitatively instead of discarded.
+    // Steps 1-3, repeated for up to MAX_SEED_ROUNDS rounds until the verified pool
+    // clears the real thresholds (or the cap is hit and we show the honest smaller pool).
     const verified: KeywordEntry[] = [];
     const unverified: string[] = [];
+    const triedSeeds: string[] = [];
+    const triedKeywords = new Set<string>(); // keyword text already surfaced in a prior round, real or filtered
+    let domainContext = "";
     let quotaHit = false;
-    for (let i = 0; i < survivors.length; i += KEYWORD_VERIFY_CONCURRENCY) {
-      const batch = survivors.slice(i, i + KEYWORD_VERIFY_CONCURRENCY);
-      if (quotaHit) {
-        unverified.push(...batch.map((c) => c.keyword));
-        continue;
-      }
-      const results = await Promise.all(
-        batch.map(async (candidate): Promise<{ status: "verified" | "dropped" | "quota"; keyword: string; volume?: number; difficulty?: number | null }> => {
-          try {
-            const overview = await fetchKeywordOverview(candidate.keyword);
-            if (overview && typeof overview.search_volume === "number" && overview.search_volume > 0) {
-              return { status: "verified", keyword: candidate.keyword, volume: overview.search_volume, difficulty: overview.seo_difficulty ?? null };
-            }
-            return { status: "dropped", keyword: candidate.keyword };
-          } catch (err) {
-            if (err instanceof UbersuggestQuotaExhaustedError) return { status: "quota", keyword: candidate.keyword };
-            console.error("[seo/keywords] keyword_overview failed for", candidate.keyword, err);
-            return { status: "dropped", keyword: candidate.keyword };
-          }
-        }),
-      );
-      for (const result of results) {
-        if (result.status === "verified") verified.push(realEntry(result.keyword, result.volume!, result.difficulty ?? null));
-        else if (result.status === "quota") {
+    let quotaExhaustedAtDiscovery = false;
+
+    for (let round = 0; round < MAX_SEED_ROUNDS && !quotaHit; round++) {
+      const aboveThreshold = verified.filter((v) => (v.volume ?? 0) >= HIGH_VOLUME_THRESHOLD).length;
+      if (round > 0 && verified.length >= MIN_POOL_SIZE && aboveThreshold >= MIN_HIGH_VOLUME_COUNT) break;
+
+      // Step 1: domain-scope the topic, then discover real candidates against those seeds.
+      const { domainContext: roundContext, seeds } = await generateDomainScopedSeeds(topic, triedSeeds);
+      if (roundContext) domainContext = roundContext;
+      triedSeeds.push(...seeds);
+
+      let rawCandidates: MatchKeywordResult[];
+      try {
+        rawCandidates = await fetchMatchKeywords(seeds);
+      } catch (err) {
+        if (err instanceof UbersuggestQuotaExhaustedError) {
+          if (round === 0 && verified.length === 0) quotaExhaustedAtDiscovery = true;
           quotaHit = true;
-          unverified.push(result.keyword);
+          break;
+        }
+        throw err;
+      }
+      rawCandidates = rawCandidates.filter((c) => !triedKeywords.has(c.keyword.toLowerCase()));
+
+      // Step 2: single-pass Claude relevance filter, scoped to the article's actual subject.
+      let survivors: MatchKeywordResult[] = [];
+      if (rawCandidates.length > 0) {
+        const filterTemplate = await readFile(path.join(PROMPTS_DIR, "seo-keyword-filter.md"), "utf8");
+        const candidatesBlock = rawCandidates.map((c) => `- ${c.keyword} (raw volume: ${c.volume})`).join("\n");
+        const filled = fillTemplate(filterTemplate, { topic, domainContext, candidates: candidatesBlock });
+        const filterResult = await runAgentCli(filled, {
+          model: "claude-sonnet-5",
+          effort: "low",
+          disallowedTools: NO_TOOLS,
+          timeoutMs: 60_000,
+        });
+        const filterValue = parseJsonLoose(filterResult.resultText) as any;
+        const keptNames = new Set(
+          (Array.isArray(filterValue?.keywords) ? filterValue.keywords : []).map((k: string) => String(k).trim().toLowerCase()),
+        );
+        survivors = rawCandidates.filter((c) => keptNames.has(c.keyword.toLowerCase()));
+      }
+      for (const c of rawCandidates) triedKeywords.add(c.keyword.toLowerCase());
+
+      // Step 3: authoritative volume + difficulty via keyword_overview, fired in
+      // parallel batches. If the quota dies partway through, the keywords that
+      // never got verified aren't dropped — they carry real, already-filtered
+      // relevance, so they're estimated qualitatively instead of discarded.
+      for (let i = 0; i < survivors.length; i += KEYWORD_VERIFY_CONCURRENCY) {
+        const batch = survivors.slice(i, i + KEYWORD_VERIFY_CONCURRENCY);
+        if (quotaHit) {
+          unverified.push(...batch.map((c) => c.keyword));
+          continue;
+        }
+        const results = await Promise.all(
+          batch.map(async (candidate): Promise<{ status: "verified" | "dropped" | "quota"; keyword: string; volume?: number; difficulty?: number | null }> => {
+            try {
+              const overview = await fetchKeywordOverview(candidate.keyword);
+              if (overview && typeof overview.search_volume === "number" && overview.search_volume > 0) {
+                return { status: "verified", keyword: candidate.keyword, volume: overview.search_volume, difficulty: overview.seo_difficulty ?? null };
+              }
+              return { status: "dropped", keyword: candidate.keyword };
+            } catch (err) {
+              if (err instanceof UbersuggestQuotaExhaustedError) return { status: "quota", keyword: candidate.keyword };
+              console.error("[seo/keywords] keyword_overview failed for", candidate.keyword, err);
+              return { status: "dropped", keyword: candidate.keyword };
+            }
+          }),
+        );
+        for (const result of results) {
+          if (result.status === "verified") verified.push(realEntry(result.keyword, result.volume!, result.difficulty ?? null));
+          else if (result.status === "quota") {
+            quotaHit = true;
+            unverified.push(result.keyword);
+          }
         }
       }
+    }
+
+    if (quotaExhaustedAtDiscovery) {
+      const { primary, pool } = await buildFullFallbackResponse(topic);
+      finish(200, { ok: true, primary, pool, fallbackActive: true });
+      return;
     }
 
     // Primary target: its own direct keyword_overview call on the topic
@@ -277,7 +347,7 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
       const needsPrimaryEstimate = !primary;
       const toEstimate = needsPrimaryEstimate ? [topic, ...unverified] : unverified;
       if (toEstimate.length > 0) {
-        const { primaryCandidate, rows } = await runFallbackKeywordEstimate(topic, toEstimate);
+        const { primaryCandidate, rows } = await runFallbackKeywordEstimate(topic, domainContext, toEstimate);
         const entries = rows.map(fallbackEntry);
         if (needsPrimaryEstimate) {
           primary =
@@ -314,7 +384,11 @@ seoRouter.post("/api/seo/prompts", async (req, res) => {
     return;
   }
   try {
-    const prompts = await fetchIndustryPrompts(topic);
+    // Same domain-scoping as keyword research: a bare topic like "risk based
+    // guardrails" generates AEO questions for whatever unrelated industry
+    // shares that wording (e.g. enterprise cybersecurity) without this.
+    const { domainContext } = await generateDomainScopedSeeds(topic, []);
+    const prompts = await fetchIndustryPrompts(topic, domainContext);
     const tagged = prompts.map((p) => {
       const text = p.prompt;
       const brandMention = /thrive/i.test(text);
@@ -476,6 +550,350 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
     res.json({ ok: true, brief });
   } catch (err) {
     console.error("[seo/brief]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// ==================== Site Audit tab ====================
+
+function quotaGuard<T>(fn: () => Promise<T>): Promise<T | { degraded: true }> {
+  return fn().catch((err) => {
+    if (err instanceof UbersuggestQuotaExhaustedError) return { degraded: true as const };
+    throw err;
+  });
+}
+
+// Both the real site_audit and site_audit_status tools return the exact same
+// shape (see siteAuditCli.ts's parseSiteAuditReport) — site_audit already
+// performs one status check internally and can come back done:true right
+// away (a cached crawl), so "start" and "poll" share this one response
+// builder rather than each inventing their own partial shape. Traffic value
+// is a separate, unrelated tool — only worth fetching once the crawl is
+// actually done, not on every poll tick.
+async function buildSiteAuditPayload(report: SiteAuditReport) {
+  if (!report.done) {
+    // crawl_count/crawl_max_pages are real progress the tool already gives
+    // us mid-crawl — surfacing them is what lets the frontend show an actual
+    // progress bar instead of a blind "still checking" message.
+    return { ok: true, done: false, crawlCount: report.crawlCount, crawlMaxPages: report.crawlMaxPages };
+  }
+  // Traffic value is a nice-to-have KPI, not the crawl report itself — a
+  // failure here (confirmed live: this account's plan gets a 403
+  // "Insufficient scope for this endpoint" on traffic_value, not a quota
+  // error, so quotaGuard's UbersuggestQuotaExhaustedError-only catch let it
+  // through) must never take down an otherwise-successful crawl result.
+  let traffic: Awaited<ReturnType<typeof getTrafficValue>> | null;
+  try {
+    traffic = await getTrafficValue(OWN_DOMAIN);
+  } catch (err) {
+    console.error("[seo/site-audit] traffic_value failed, showing report without it", err);
+    traffic = null;
+  }
+  recordSiteAuditRun();
+  return {
+    ok: true,
+    done: true,
+    lastRunAt: getLastSiteAuditRun().lastRunAt,
+    healthScore: report.healthScore,
+    errors: report.errors,
+    warnings: report.warnings,
+    trafficValue: traffic?.traffic_value ?? null,
+    issues: report.issues.map((i) => ({
+      id: i.id,
+      issue: i.name,
+      pageCount: i.pageCount,
+      severity: i.severity,
+      effort: i.effort,
+      impact: i.impact,
+    })),
+  };
+}
+
+// --- Start (or resume a cached) crawl ---
+seoRouter.post("/api/seo/site-audit", async (_req, res) => {
+  try {
+    const report = await startSiteAudit(OWN_DOMAIN);
+    res.json(await buildSiteAuditPayload(report));
+  } catch (err) {
+    if (err instanceof UbersuggestQuotaExhaustedError) {
+      res.json({ ok: true, done: false, quotaExhausted: true });
+      return;
+    }
+    console.error("[seo/site-audit start]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// --- Poll a crawl in progress — no id to pass, the audited domain is fixed ---
+seoRouter.get("/api/seo/site-audit/status", async (_req, res) => {
+  try {
+    const report = await getSiteAuditStatus(OWN_DOMAIN);
+    res.json(await buildSiteAuditPayload(report));
+  } catch (err) {
+    if (err instanceof UbersuggestQuotaExhaustedError) {
+      res.json({ ok: true, done: false, quotaExhausted: true });
+      return;
+    }
+    console.error("[seo/site-audit status]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// --- Core Web Vitals for the domain's homepage — separate visual block from crawl issues.
+// Google's official CWV thresholds as of this writing: LCP good <=2.5s (poor >2.5s), CLS
+// good <=0.1 (poor >0.1), INP good <=200ms (poor >200ms) — replacing the deprecated FID
+// metric. If pagespeed_audit doesn't return exactly these three fields, whatever it does
+// return is still shown, just without a pass/fail color.
+seoRouter.get("/api/seo/site-audit/pagespeed", async (_req, res) => {
+  try {
+    const url = `https://${OWN_DOMAIN}`;
+    const outcome = await quotaGuard(() => getPageSpeedAudit(url));
+    if ("degraded" in outcome) {
+      res.json({ ok: true, degraded: true, metrics: null });
+      return;
+    }
+    res.json({
+      ok: true,
+      degraded: false,
+      metrics: {
+        lcp: outcome.lcp ?? null,
+        cls: outcome.cls ?? null,
+        inp: outcome.inp ?? outcome.fid ?? null,
+      },
+    });
+  } catch (err) {
+    console.error("[seo/site-audit pagespeed]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// --- Lazy per-issue AI explanation, cached client-side by the frontend after first fetch ---
+// The real site_audit_results tool takes a specific issue id and returns
+// only that issue's affected pages — there's no bundled "every issue's
+// pages" call, so the page list the explanation is grounded in is fetched
+// here, server-side, rather than trusted from the client (which only ever
+// had the issue's id/name/count from the summary, never its pages).
+seoRouter.post("/api/seo/site-audit/issue-explain", async (req, res) => {
+  const { issueId, issue, severity } = req.body ?? {};
+  if (!issueId || typeof issueId !== "string" || !issue || typeof issue !== "string") {
+    res.status(400).json({ ok: false, error: "issueId and issue are required" });
+    return;
+  }
+  try {
+    const [template, pagesOutcome] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "site-audit-issue-explainer.md"), "utf8"),
+      quotaGuard(() => getSiteAuditIssuePages(OWN_DOMAIN, issueId)),
+    ]);
+    const pages = "degraded" in pagesOutcome ? [] : pagesOutcome;
+    const pageList = pages.length > 0 ? pages.map((p: string) => `- ${p}`).join("\n") : "(no specific pages listed)";
+    const filled = fillTemplate(template, {
+      issue_name: issue,
+      severity: severity ?? "warning",
+      page_count: String(pages.length),
+      page_list: pageList,
+    });
+    const result = await runAgentCli(filled, {
+      model: "claude-sonnet-5",
+      effort: "low",
+      disallowedTools: NO_TOOLS,
+      timeoutMs: 60_000,
+    });
+    const value = parseJsonLoose(result.resultText) as any;
+    res.json({ ok: true, explanation: { what: value?.what ?? "", why: value?.why ?? "", fix: value?.fix ?? "" } });
+  } catch (err) {
+    console.error("[seo/site-audit issue-explain]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// --- Competitive standing: auto-detected competitors split into realistic peers (DA within
+// ~2x of our own ~18, i.e. <=36) vs. reference sites (DA 70+, not realistic near-term
+// targets) vs. the partner allowlist (whitecoatinvestor.com — never presented as something
+// to beat). Manually-added competitors are appended via the POST route below.
+const REALISTIC_PEER_MAX_DA = FALLBACK_OWN_AUTHORITY * 2; // ~36
+const REFERENCE_SITE_MIN_DA = 70;
+
+function classifyCompetitor(domain: string, da: number): "partner" | "realistic" | "reference" | "other" {
+  if (isPartnerDomain(domain)) return "partner";
+  if (da >= REFERENCE_SITE_MIN_DA) return "reference";
+  if (da <= REALISTIC_PEER_MAX_DA) return "realistic";
+  return "other";
+}
+
+seoRouter.get("/api/seo/site-audit/competitors", async (_req, res) => {
+  try {
+    const outcome = await quotaGuard(() => getCompetitors(OWN_DOMAIN));
+    if ("degraded" in outcome) {
+      res.json({ ok: true, degraded: true, competitors: [] });
+      return;
+    }
+    const competitors = outcome.map((c) => {
+      const domain = String(c.domain ?? "");
+      const da = Number(c.domain_authority ?? 0);
+      return {
+        domain,
+        domainAuthority: da,
+        organicTraffic: c.organic_traffic ?? null,
+        commonKeywords: c.common_keywords ?? null,
+        gapKeywords: c.gap_keywords ?? null,
+        group: classifyCompetitor(domain, da),
+        isFallback: false,
+      };
+    });
+    res.json({ ok: true, degraded: false, competitors });
+  } catch (err) {
+    console.error("[seo/site-audit competitors]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+const NO_TOOLS_ALLOW_WEBFETCH = ["Bash", "PowerShell", "Read", "Write", "Edit", "WebSearch", "Task"];
+
+// Ubersuggest's own "essentially empty" bar for a manually-added domain — below this, a
+// domain_overview/domain_keywords pair is treated as unreliable rather than real, and the
+// entry falls back to Claude's own qualitative research instead of thin verified numbers.
+const MIN_REAL_KEYWORDS = 5;
+const MIN_REAL_TRAFFIC = 100;
+
+// --- Add a competitor manually: real data first, Claude qualitative research as fallback ---
+seoRouter.post("/api/seo/site-audit/competitors", async (req, res) => {
+  const { domain } = req.body ?? {};
+  if (!domain || typeof domain !== "string") {
+    res.status(400).json({ ok: false, error: "domain is required" });
+    return;
+  }
+  const cleanDomain = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  try {
+    let overview: Awaited<ReturnType<typeof fetchDomainOverview>> | null = null;
+    let keywords: Awaited<ReturnType<typeof getDomainKeywords>> = [];
+    let realDataFailed = false;
+    try {
+      [overview, keywords] = await Promise.all([fetchDomainOverview(cleanDomain), getDomainKeywords(cleanDomain)]);
+    } catch (err) {
+      if (err instanceof UbersuggestQuotaExhaustedError) realDataFailed = true;
+      else throw err;
+    }
+
+    const traffic = Number((overview as any)?.organic_traffic ?? (overview as any)?.traffic ?? 0);
+    const essentiallyEmpty = !overview || (keywords.length < MIN_REAL_KEYWORDS && traffic < MIN_REAL_TRAFFIC);
+
+    if (realDataFailed || essentiallyEmpty) {
+      const result = await runAgentCli(
+        `Use WebFetch to fetch https://${cleanDomain}. Assess: what this site's content focus is, whether it looks ` +
+          `like a realistic content competitor for a retirement-planning advisory blog (thriveretire.com), and a rough ` +
+          `qualitative read of its authority (small/niche, mid-size, or major/institutional). Return JSON: ` +
+          `{"contentFocus": "...", "qualitativeAuthority": "small|mid|major", "note": "..."}. Nothing else.`,
+        { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS_ALLOW_WEBFETCH, timeoutMs: 60_000 },
+      );
+      const value = parseJsonLoose(result.resultText) as any;
+      res.json({
+        ok: true,
+        competitor: {
+          domain: cleanDomain,
+          domainAuthority: null,
+          organicTraffic: null,
+          commonKeywords: null,
+          gapKeywords: null,
+          group: isPartnerDomain(cleanDomain) ? "partner" : "unverified",
+          isFallback: true,
+          fallbackNote: "Claude's own research, not verified Ubersuggest data",
+          contentFocus: value?.contentFocus ?? "",
+          qualitativeAuthority: value?.qualitativeAuthority ?? "",
+        },
+      });
+      return;
+    }
+
+    const da = Number((overview as any)?.domainAuthority ?? 0);
+    res.json({
+      ok: true,
+      competitor: {
+        domain: cleanDomain,
+        domainAuthority: da,
+        organicTraffic: traffic || null,
+        commonKeywords: keywords.length,
+        gapKeywords: null,
+        group: classifyCompetitor(cleanDomain, da),
+        isFallback: false,
+      },
+    });
+  } catch (err) {
+    console.error("[seo/site-audit competitors add]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// --- Gap analysis for one competitor: keyword gaps (they rank, we don't) + backlink gaps ---
+seoRouter.get("/api/seo/site-audit/gap-analysis", async (req, res) => {
+  const domain = String(req.query.domain ?? "");
+  if (!domain) {
+    res.status(400).json({ ok: false, error: "domain is required" });
+    return;
+  }
+  try {
+    const [ourKeywordsOutcome, theirKeywordsOutcome, backlinksOutcome] = await Promise.all([
+      quotaGuard(() => getDomainKeywords(OWN_DOMAIN)),
+      quotaGuard(() => getDomainKeywords(domain)),
+      quotaGuard(() => getBacklinkOpportunity(domain, OWN_DOMAIN)),
+    ]);
+
+    const degraded = "degraded" in ourKeywordsOutcome || "degraded" in theirKeywordsOutcome;
+    let keywordGaps: Array<{ keyword: string; position: number | null; volume: number | null }> = [];
+    if (!degraded) {
+      const ourSet = new Set((ourKeywordsOutcome as any[]).map((k) => String(k.keyword ?? "").toLowerCase()));
+      keywordGaps = (theirKeywordsOutcome as any[])
+        .filter((k) => k.keyword && !ourSet.has(String(k.keyword).toLowerCase()))
+        .map((k) => ({ keyword: k.keyword, position: k.position ?? null, volume: k.volume ?? null }));
+    }
+
+    const backlinkGaps = "degraded" in backlinksOutcome
+      ? []
+      : (backlinksOutcome as any[]).map((b) => ({ domain: b.domain ?? b.url ?? "", domainAuthority: b.domain_authority ?? null }));
+
+    res.json({
+      ok: true,
+      degraded,
+      backlinksDegraded: "degraded" in backlinksOutcome,
+      keywordGaps,
+      backlinkGaps,
+    });
+  } catch (err) {
+    console.error("[seo/site-audit gap-analysis]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// --- Prioritized fix list: one Claude synthesis call over everything gathered above ---
+seoRouter.post("/api/seo/site-audit/fixlist", async (req, res) => {
+  const { crawlIssues, keywordGaps, backlinkGaps } = req.body ?? {};
+  try {
+    const template = await readFile(path.join(PROMPTS_DIR, "site-audit-fixlist.md"), "utf8");
+    const crawlBlock = Array.isArray(crawlIssues) && crawlIssues.length > 0
+      ? crawlIssues.map((i: any) => `- ${i.issue} (${i.severity}, ${i.pageCount} pages: ${(i.pages ?? []).join(", ")})`).join("\n")
+      : "No crawl issues gathered.";
+    const keywordBlock = Array.isArray(keywordGaps) && keywordGaps.length > 0
+      ? keywordGaps.map((k: any) => `- ${k.keyword} (competitor position ${k.position ?? "?"}, volume ${k.volume ?? "?"})`).join("\n")
+      : "No keyword gaps gathered.";
+    const backlinkBlock = Array.isArray(backlinkGaps) && backlinkGaps.length > 0
+      ? backlinkGaps.map((b: any) => `- ${b.domain} (authority ${b.domainAuthority ?? "?"})`).join("\n")
+      : "No backlink gaps gathered.";
+
+    const filled = fillTemplate(template, {
+      crawl_issues: crawlBlock,
+      keyword_gaps: keywordBlock,
+      backlink_gaps: backlinkBlock,
+    });
+    const result = await runAgentCli(filled, {
+      model: "claude-sonnet-5",
+      effort: "low",
+      disallowedTools: NO_TOOLS,
+      timeoutMs: 90_000,
+    });
+    const value = parseJsonLoose(result.resultText) as any;
+    const fixes = Array.isArray(value?.fixes) ? value.fixes : [];
+    res.json({ ok: true, fixes });
+  } catch (err) {
+    console.error("[seo/site-audit fixlist]", err);
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
   }
 });

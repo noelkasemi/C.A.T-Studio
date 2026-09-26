@@ -1,5 +1,18 @@
 import { callMcpToolOnce, callMcpToolMany, type RawToolCall } from "../mcp/mcpCli.js";
 
+// This is the correct, working prefix — confirmed by manually replicating
+// the exact headless `claude -p` call this file makes and inspecting its
+// raw tool_use output: a fresh headless session resolves Kit's tools under
+// this slug name, even though an interactive session with several other
+// connectors configured shows them under a different, UUID-based name
+// instead (apparently to avoid name collisions among many connectors at
+// once — a headless run here only ever has this one connector's tools in
+// play). Don't "fix" this to a UUID-based name from an interactive
+// session's tool listing — that was tried and is wrong for this file's
+// actual headless call path. The real bug this file kept hitting
+// ("No tool_result found for ...") was that Kit's tools are deferred and
+// never got loaded via ToolSearch before being called — see
+// withToolSearchPrefix in mcp/mcpCli.ts, which is the actual fix.
 export const KIT_TOOL_PREFIX = "mcp__claude_ai_Kit__";
 
 export type { RawToolCall };

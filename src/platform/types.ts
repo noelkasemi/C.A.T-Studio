@@ -37,6 +37,12 @@ export type CreateDraftArgs = {
   previewText: string;
   content: string;
   emailTemplateId?: number;
+  /** Which audience/list to send to — an adapter that ignores per-audience targeting (Kit) can leave this unused. */
+  audienceId?: string;
+  fromName?: string;
+  fromEmail?: string;
+  /** The draft's own internal campaign/broadcast name, distinct from the subject line — an adapter without that concept can fall back to the subject. */
+  campaignTitle?: string;
 };
 
 export type CreateDraftResult = { id: string; confirmUrl: string; subject: string; content: string };

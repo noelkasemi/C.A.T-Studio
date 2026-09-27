@@ -238,6 +238,177 @@ main {
   color: var(--dash-text-primary);
 }
 
+.compose-card-subtitle {
+  font-size: 13px;
+  color: var(--dash-text-secondary, #9aa4b2);
+  margin: -8px 0 16px;
+}
+
+.manifest-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.manifest-review-item {
+  border: 1px solid #262D38;
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--dash-neutral-bg, #12161c);
+}
+
+.manifest-review-item-sample {
+  font-size: 13px;
+  color: var(--dash-text-primary);
+  margin: 0 0 10px;
+  font-style: italic;
+}
+
+.manifest-review-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.manifest-review-item-row:last-child {
+  margin-bottom: 0;
+}
+
+.manifest-review-item-row label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dash-text-secondary, #9aa4b2);
+  min-width: 90px;
+}
+
+.manifest-review-item select,
+.manifest-review-item input[type="text"] {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--dash-text-primary);
+  background: var(--dash-card-bg, #1A1F27);
+  border: 1px solid var(--dash-card-border, #262D38);
+  border-radius: 6px;
+  padding: 6px 10px;
+  flex: 1;
+  min-width: 160px;
+}
+
+.manifest-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+/* Advanced-mode variant editor */
+
+.variant-section {
+  margin-bottom: 22px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #262D38;
+}
+
+.variant-section:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.variant-section-title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 14px;
+  margin: 0 0 14px;
+  color: var(--dash-text-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.variant-field-row {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.variant-field-row:last-child {
+  margin-bottom: 0;
+}
+
+.variant-field-row label {
+  font-size: 12px;
+  color: var(--dash-text-secondary, #9aa4b2);
+  cursor: help;
+  border-bottom: 1px dotted var(--dash-card-border, #3a4250);
+  width: fit-content;
+}
+
+.variant-field-input {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--dash-text-primary);
+  background: var(--dash-card-bg, #1A1F27);
+  border: 1px solid var(--dash-card-border, #262D38);
+  border-radius: 6px;
+  padding: 8px 10px;
+  width: 100%;
+}
+
+.variant-field-input:focus {
+  outline: none;
+  border-color: var(--dash-accent);
+}
+
+.variant-asset-card {
+  background: var(--dash-neutral-bg, #12161c);
+  border: 1px solid #262D38;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.variant-asset-card:last-child {
+  margin-bottom: 0;
+}
+
+.variant-asset-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.variant-asset-toggle-label {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--dash-text-primary);
+  cursor: help;
+  border-bottom: 1px dotted var(--dash-card-border, #3a4250);
+  width: fit-content;
+}
+
+.variant-asset-toggle {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--dash-accent);
+  cursor: pointer;
+}
+
+.variant-asset-field-row {
+  margin-top: 12px;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.variant-asset-field-row label {
+  display: none;
+}
+
 .field-row {
   margin-bottom: 16px;
 }
@@ -381,13 +552,15 @@ main {
    empties the button's text while loading; this just centers a ring in the
    space that leaves. */
 .suggest-btn.is-loading,
-.action-btn.is-loading {
+.action-btn.is-loading,
+.rewrite-body-btn.is-loading {
   position: relative;
   min-width: 2.4em;
 }
 
 .suggest-btn.is-loading::after,
-.action-btn.is-loading::after {
+.action-btn.is-loading::after,
+.rewrite-body-btn.is-loading::after {
   content: "";
   position: absolute;
   top: 50%;
@@ -401,7 +574,8 @@ main {
   animation: suggest-spin 0.6s linear infinite;
 }
 
-.suggest-btn.is-loading::after {
+.suggest-btn.is-loading::after,
+.rewrite-body-btn.is-loading::after {
   border-color: rgba(79, 163, 227, 0.35);
   border-top-color: #4FA3E3;
 }
@@ -428,6 +602,31 @@ main {
   align-items: center;
   gap: 12px;
   margin-bottom: 8px;
+}
+
+.rewrite-body-btn {
+  width: 100%;
+  margin-top: 4px;
+  padding: 14px 20px;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--dash-accent);
+  background: transparent;
+  border: 1.5px solid var(--dash-accent);
+  border-radius: 10px;
+  cursor: help;
+  transition: background 0.15s, color 0.15s;
+}
+
+.rewrite-body-btn:hover:not(:disabled) {
+  background: var(--dash-accent);
+  color: #10151c;
+}
+
+.rewrite-body-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .filler-manual-add {

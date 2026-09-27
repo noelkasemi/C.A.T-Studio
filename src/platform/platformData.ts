@@ -256,6 +256,10 @@ export async function createDraftForActiveClient(args: {
   previewText: string;
   content: string;
   emailTemplateId?: number;
+  audienceId?: string;
+  fromName?: string;
+  fromEmail?: string;
+  campaignTitle?: string;
 }): Promise<{ id: string; confirmUrl: string; subject: string; content: string }> {
   const adapter = await getAdapterForActiveClient();
   return adapter.createDraft(args);

@@ -12,10 +12,45 @@ import {
   fetchLastIssueId,
   fetchBroadcastCached,
 } from "../platform/platformData.js";
-import { extractFieldValuesAnyProfile } from "../kit/template.js";
-import { DEFAULT_TEMPLATE, isTemplateChoice, TEMPLATES } from "../kit/templates.js";
+import { getActiveClient } from "../clients/clientStore.js";
+import { getManifestForClient } from "../manifest/store.js";
+import { extractManifestFieldValues } from "../manifest/render.js";
 import { getUsageGateStatus } from "../kit/usageGate.js";
 import { parseJsonLoose } from "../agent/parseJsonLoose.js";
+import * as cheerio from "cheerio";
+
+const SIGNOFF_WORD = /^\s*(warmly|best|regards|sincerely|thanks|thank you|cheers)\s*,?\s*$/i;
+
+/**
+ * A prompt instruction alone doesn't reliably stop a model from adding its
+ * own closing line — this strips any trailing paragraph(s) that read as a
+ * greeting/sign-off/name, so an AI-optimized body can never end up
+ * duplicating the separate sign-off block a template already adds.
+ */
+function stripTrailingSignoff(html: string): string {
+  const $ = cheerio.load(`<div id="root">${html}</div>`, { xmlMode: false });
+  const root = $("#root");
+
+  // A trailing sign-off is the word alone ("Warmly,"), optionally followed
+  // by one short unpunctuated line (a name) — never more than that, so a
+  // body that legitimately ends mid-thought on a similar-looking word isn't
+  // silently eaten past this shape.
+  const last = root.children().last();
+  if (last.length === 0) return html;
+
+  if (SIGNOFF_WORD.test(last.text())) {
+    last.remove();
+  } else {
+    const children = root.children();
+    const secondLast = children.eq(children.length - 2);
+    const nameLike = last.text().trim();
+    if (secondLast.length > 0 && SIGNOFF_WORD.test(secondLast.text()) && nameLike.length > 0 && nameLike.length < 60 && !/[.!?]$/.test(nameLike)) {
+      last.remove();
+      secondLast.remove();
+    }
+  }
+  return root.html() ?? html;
+}
 
 export const suggestRouter = Router();
 
@@ -24,10 +59,13 @@ const NO_TOOLS = ["Bash", "PowerShell", "Read", "Write", "Edit", "WebFetch", "We
 async function gatherContext(field: SuggestField, input: any): Promise<Record<string, string>> {
   switch (field) {
     case "subject": {
-      const { articleUrl, articleTitle } = input;
+      const { articleUrl, articleTitle, bodyText } = input;
+      // A body-of-text client (no featured-article headline) has no article
+      // URL to fetch — the shared body's own current text is the only real
+      // content to base a subject line on.
       const [subscriberCount, articleContent, recent8] = await Promise.all([
         fetchSubscriberCount(),
-        fetchArticleContent(articleUrl, "full"),
+        articleUrl ? fetchArticleContent(articleUrl, "full") : Promise.resolve(bodyText ?? ""),
         fetchRecent8SubjectsWithRates(),
       ]);
       return {
@@ -39,8 +77,8 @@ async function gatherContext(field: SuggestField, input: any): Promise<Record<st
     }
 
     case "preview": {
-      const { chosenSubject, articleUrl } = input;
-      const articleContent = await fetchArticleContent(articleUrl, "full");
+      const { chosenSubject, articleUrl, bodyText } = input;
+      const articleContent = articleUrl ? await fetchArticleContent(articleUrl, "full") : bodyText ?? "";
       return { chosen_subject: chosenSubject ?? "", article_full_text_or_summary: articleContent };
     }
 
@@ -68,26 +106,43 @@ async function gatherContext(field: SuggestField, input: any): Promise<Record<st
       return { chosen_headline: chosenHeadline ?? "", article_full_text_or_summary: articleContent };
     }
 
+    case "body-optimize": {
+      const { currentBodyHtml } = input;
+      const recent8 = await fetchRecent8SubjectsWithRates();
+      return {
+        current_body_html: currentBodyHtml ?? "",
+        recent_8_subjects_with_rates: recent8,
+        // No Ubersuggest keyword lookup is wired in yet for an arbitrary
+        // body-of-text client — this is a known gap, left explicit rather
+        // than silently dropping the placeholder.
+        keyword_data: "(no keyword data available for this draft yet)",
+      };
+    }
+
     case "filler-selection": {
-      const { featuredArticleUrl, template } = input;
-      const templateChoice = isTemplateChoice(template) ? template : DEFAULT_TEMPLATE;
-      const [sheetRows, linkHistory, lastIssueId] = await Promise.all([
+      const { featuredArticleUrl } = input;
+      const [sheetRows, linkHistory, lastIssueId, activeClient] = await Promise.all([
         fetchParsedSheetRows(),
         fetchLinkClickHistory(),
         fetchLastIssueId(),
+        getActiveClient(),
       ]);
 
+      const manifest = await getManifestForClient(activeClient.id);
+      const fillerBlock = manifest?.blocks.find((b) => b.role === "filler-collection");
+      const fillerCount = fillerBlock?.count ?? 3;
+
       let prevFillerTitles = "(no previous issue found)";
-      if (lastIssueId) {
+      if (lastIssueId && fillerBlock) {
         try {
           const lastIssue = await fetchBroadcastCached(lastIssueId);
-          // A past issue may have used either wireframe regardless of which
-          // one is selected for the draft being written now — try the
-          // currently-selected profile first, then fall back to the other.
-          const fields = extractFieldValuesAnyProfile(lastIssue.content, TEMPLATES[templateChoice].profile);
-          prevFillerTitles = fields.fillerTitles.join(", ");
+          const { fields } = extractManifestFieldValues(lastIssue.content, [fillerBlock]);
+          const titles = Object.keys(fields)
+            .filter((k) => k.startsWith(`${fillerBlock.id}::`))
+            .map((k) => fields[k]);
+          if (titles.length) prevFillerTitles = titles.join(", ");
         } catch {
-          prevFillerTitles = "(unknown — previous issue used a different template)";
+          prevFillerTitles = "(unknown — could not read previous issue)";
         }
       }
 
@@ -96,6 +151,7 @@ async function gatherContext(field: SuggestField, input: any): Promise<Record<st
         kit_link_click_history: formatLinkClickHistory(linkHistory),
         featured_article_url: featuredArticleUrl ?? "",
         prev_filler_titles: prevFillerTitles,
+        filler_count: String(fillerCount),
       };
     }
   }
@@ -149,7 +205,8 @@ suggestRouter.post("/api/suggest", async (req, res) => {
         }),
       );
     }
-    res.json({ ok: true, value });
+    const finalValue = field === "body-optimize" && typeof value === "string" ? stripTrailingSignoff(value) : value;
+    res.json({ ok: true, value: finalValue });
   } catch (err) {
     console.error("[suggest]", err);
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });

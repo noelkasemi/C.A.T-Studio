@@ -63,6 +63,10 @@ export class MailchimpAdapter implements PlatformAdapter {
       subject: args.subject,
       previewText: args.previewText,
       content: args.content,
+      audienceId: args.audienceId,
+      fromName: args.fromName,
+      fromEmail: args.fromEmail,
+      campaignTitle: args.campaignTitle,
     });
     return {
       id: created.id,

@@ -1,4 +1,4 @@
-Pick 3 articles for the "More from Thrive" section of this issue.
+Pick {{filler_count}} articles for the filler-article section of this issue.
 
 SHEET DATA (columns: Blog, Optimized for SEO?, then one TRUE/FALSE/blank
 column per month, "Jan 2026", "Feb", "Mar", etc.):
@@ -24,5 +24,5 @@ For each pick, write one sentence citing the actual number or actual
 time gap. Weak: "This is a great fit for the section." Strong: "26%
 click-to-open when linked in March, untouched since."
 
-Return JSON: an array of 3 objects with title, url, and reason. Nothing
+Return JSON: an array of {{filler_count}} objects with title, url, and reason. Nothing
 else.

@@ -13,6 +13,7 @@ export const SUGGEST_FIELDS = [
   "description",
   "filler-description",
   "filler-selection",
+  "body-optimize",
 ] as const;
 
 export type SuggestField = (typeof SUGGEST_FIELDS)[number];

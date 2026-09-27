@@ -1,120 +1,148 @@
 import { Router } from "express";
 import { fetchBroadcastForActiveClient, createDraftForActiveClient } from "../platform/platformData.js";
-import { injectFieldValues, type BroadcastFieldValues } from "../kit/template.js";
-import { DEFAULT_TEMPLATE, isTemplateChoice, TEMPLATES, type TemplateChoice } from "../kit/templates.js";
-import { logWireframeSend } from "../kit/wireframeLog.js";
 import { getActiveClient } from "../clients/clientStore.js";
+import { getManifestForClient } from "../manifest/store.js";
+import { injectManifestFieldValues, applyVariantToHtml } from "../manifest/render.js";
+import type { ManifestFieldValues, ManifestFieldUrls } from "../manifest/render.js";
+import type { TemplateManifest, Variant } from "../manifest/types.js";
 
 export const publishRouter = Router();
 
-publishRouter.post("/api/publish", async (req, res) => {
-  const {
-    subject,
-    previewText,
-    date,
-    headline,
-    description,
-    fillerTitles,
-    fillerUrls,
-    emailTemplateId,
-    template,
-    headlineUrl,
-    imageUrl,
-    fillerDescriptions,
-  } = req.body ?? {};
+function checkContentProblems(manifest: TemplateManifest, fieldValues: ManifestFieldValues, content: string): string[] {
+  const problems: string[] = [];
+  for (const block of manifest.blocks) {
+    if (block.variantScoped) continue; // checked separately per variant's own wrapper values, not the shared draft values
+    if (block.childRange) {
+      const v = fieldValues[block.id];
+      if (v && !content.includes(stripTags(v))) problems.push(block.label);
+      continue;
+    }
+    if (!block.selector) continue;
+    if (block.repeatable) {
+      for (let i = 0; i < (block.count ?? 0); i++) {
+        const v = fieldValues[`${block.id}::${i}`];
+        if (v && !content.includes(v)) problems.push(`${block.label} #${i + 1}`);
+      }
+    } else {
+      const v = fieldValues[block.id];
+      if (v && !content.includes(v)) problems.push(block.label);
+    }
+  }
+  return problems;
+}
 
-  if (
-    typeof subject !== "string" ||
-    !subject ||
-    typeof headline !== "string" ||
-    !headline ||
-    typeof description !== "string" ||
-    !description ||
-    !Array.isArray(fillerTitles) ||
-    fillerTitles.length !== 3
-  ) {
+/** Rough plain-text check for an HTML-content block — comparing raw HTML would false-positive on trivial re-serialization differences (attribute order, self-closing tags). */
+function stripTags(html: string): string {
+  return html.replace(/<[^>]+>/g, "").trim().slice(0, 40);
+}
+
+function buildCampaignTitle(namePattern: string, date: Date): string {
+  const label = `${date.getMonth() + 1}/${date.getDate()}/${date.getFullYear()}`;
+  return namePattern.replace("{date}", label);
+}
+
+async function buildSharedHtml(
+  manifest: TemplateManifest,
+  fieldValues: ManifestFieldValues,
+  fieldUrls: ManifestFieldUrls,
+): Promise<string> {
+  // Re-fetch fresh pristine HTML rather than trusting the manifest's frozen
+  // snapshot, so injection always starts from the real current template —
+  // falls back to the stored snapshot if the source send is unreachable.
+  let pristineHtml = manifest.pristineHtml;
+  try {
+    pristineHtml = (await fetchBroadcastForActiveClient(manifest.sourceSendId)).content;
+  } catch {
+    // Fall back to the manifest's own stored snapshot.
+  }
+  return injectManifestFieldValues(pristineHtml, manifest.blocks, fieldValues, fieldUrls);
+}
+
+async function publishSingle(
+  manifest: TemplateManifest,
+  subject: string,
+  previewText: string,
+  fieldValues: ManifestFieldValues,
+  fieldUrls: ManifestFieldUrls,
+  emailTemplateId: number | undefined,
+) {
+  const finalHtml = await buildSharedHtml(manifest, fieldValues, fieldUrls);
+  const created = await createDraftForActiveClient({ subject, previewText, content: finalHtml, emailTemplateId });
+  const problems = checkContentProblems(manifest, fieldValues, created.content);
+  if (created.subject !== subject) problems.push("subject");
+  return {
+    confirmUrl: created.confirmUrl,
+    broadcastId: created.id,
+    warning: problems.length
+      ? `These fields may not have saved exactly as edited — review before scheduling: ${problems.join(", ")}`
+      : undefined,
+  };
+}
+
+async function publishVariants(
+  manifest: TemplateManifest,
+  variants: Variant[],
+  subject: string,
+  previewText: string,
+  fieldValues: ManifestFieldValues,
+  fieldUrls: ManifestFieldUrls,
+  emailTemplateId: number | undefined,
+) {
+  const sharedHtml = await buildSharedHtml(manifest, fieldValues, fieldUrls);
+  const today = new Date();
+
+  const results = await Promise.all(
+    variants.map(async (variant) => {
+      const html = applyVariantToHtml(sharedHtml, manifest.blocks, variant);
+      const created = await createDraftForActiveClient({
+        subject,
+        previewText,
+        content: html,
+        emailTemplateId,
+        audienceId: variant.audienceId,
+        fromName: variant.fromName,
+        fromEmail: variant.fromEmail,
+        campaignTitle: buildCampaignTitle(variant.namePattern, today),
+      });
+      return { variantId: variant.id, variantLabel: variant.label, confirmUrl: created.confirmUrl, broadcastId: created.id };
+    }),
+  );
+
+  return { drafts: results };
+}
+
+publishRouter.post("/api/publish", async (req, res) => {
+  const { subject, previewText, values, urls, emailTemplateId } = req.body ?? {};
+
+  if (typeof subject !== "string" || !subject || typeof values !== "object" || values === null) {
     res.status(400).json({ ok: false, error: "Missing or malformed required fields" });
     return;
   }
 
-  // Same Kit-only limitation as broadcast-template.ts — these wireframes are
-  // fixed Kit broadcast ids, not yet generalized to other platforms.
   const activeClient = await getActiveClient();
-  if (activeClient.platformConnection.platform !== "Kit") {
+  const manifest = await getManifestForClient(activeClient.id);
+  if (!manifest) {
     res.status(400).json({
       ok: false,
-      error: `Publishing from Compose isn't available for ${activeClient.name} yet — its wireframe templates only exist in Kit.`,
+      error: `Publishing isn't available for ${activeClient.name} yet — analyze its template first.`,
     });
     return;
   }
 
-  const templateChoice: TemplateChoice = isTemplateChoice(template) ? template : DEFAULT_TEMPLATE;
-  const { broadcastId, profile } = TEMPLATES[templateChoice];
-
-  const values: BroadcastFieldValues = {
-    date: typeof date === "string" ? date : "",
-    headline,
-    description,
-    fillerTitles: [fillerTitles[0], fillerTitles[1], fillerTitles[2]],
-    fillerUrls: Array.isArray(fillerUrls) && fillerUrls.length === 3 ? [fillerUrls[0], fillerUrls[1], fillerUrls[2]] : undefined,
-    headlineUrl: typeof headlineUrl === "string" && headlineUrl ? headlineUrl : undefined,
-    imageUrl: typeof imageUrl === "string" && imageUrl ? imageUrl : undefined,
-    // Only the old wireframe's cards have their own description text — the
-    // new one's are title-only, so this is legitimately absent there.
-    fillerDescriptions:
-      Array.isArray(fillerDescriptions) && fillerDescriptions.length === 3
-        ? [fillerDescriptions[0], fillerDescriptions[1], fillerDescriptions[2]]
-        : undefined,
-  };
+  const fieldValues: ManifestFieldValues = values;
+  const fieldUrls: ManifestFieldUrls = typeof urls === "object" && urls !== null ? urls : {};
+  const previewTextStr = typeof previewText === "string" ? previewText : "";
+  const emailTemplateIdNum = typeof emailTemplateId === "number" ? emailTemplateId : undefined;
 
   try {
-    // Re-fetch fresh pristine HTML rather than trusting any client-cached copy,
-    // so injection always starts from the real current template.
-    const pristine = await fetchBroadcastForActiveClient(String(broadcastId));
-    const finalHtml = injectFieldValues(pristine.content, values, profile);
-
-    const created = await createDraftForActiveClient({
-      subject,
-      previewText: typeof previewText === "string" ? previewText : "",
-      content: finalHtml,
-      emailTemplateId: typeof emailTemplateId === "number" ? emailTemplateId : pristine.emailTemplateId ?? 4773726,
-    });
-
-    const problems: string[] = [];
-    if (values.date && !created.content.includes(values.date)) problems.push("date");
-    if (!created.content.includes(values.headline)) problems.push("headline");
-    if (!created.content.includes(values.description)) problems.push("description");
-    values.fillerTitles.forEach((t, i) => {
-      if (!created.content.includes(t)) problems.push(`filler-${i}`);
-      const url = values.fillerUrls?.[i];
-      if (url && !created.content.includes(url)) problems.push(`filler-${i}-url`);
-    });
-    if (created.subject !== subject) problems.push("subject");
-    if (values.headlineUrl && !created.content.includes(values.headlineUrl)) problems.push("headline-url");
-    if (values.imageUrl && !created.content.includes(values.imageUrl)) problems.push("image-url");
-    values.fillerDescriptions?.forEach((t, i) => {
-      if (t && !created.content.includes(t)) problems.push(`filler-desc-${i}`);
-    });
-
-    // Wireframe A/B tracking is a Kit/Compose-template-specific concept
-    // (see TEMPLATES in kit/templates.ts) that doesn't apply to a Mailchimp
-    // campaign id, which isn't numeric — skip logging rather than record a
-    // meaningless NaN id.
-    const numericId = Number(created.id);
-    if (Number.isFinite(numericId)) {
-      await logWireframeSend(numericId, templateChoice).catch((err) => {
-        console.error("[publish] failed to log wireframe version", err);
-      });
+    if (manifest.variants && manifest.variants.length > 0) {
+      const result = await publishVariants(manifest, manifest.variants, subject, previewTextStr, fieldValues, fieldUrls, emailTemplateIdNum);
+      res.json({ ok: true, ...result });
+      return;
     }
 
-    res.json({
-      ok: true,
-      confirmUrl: created.confirmUrl,
-      broadcastId: created.id,
-      warning: problems.length
-        ? `These fields may not have saved exactly as edited — review in Kit before scheduling: ${problems.join(", ")}`
-        : undefined,
-    });
+    const result = await publishSingle(manifest, subject, previewTextStr, fieldValues, fieldUrls, emailTemplateIdNum);
+    res.json({ ok: true, ...result });
   } catch (err) {
     console.error("[publish]", err);
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });

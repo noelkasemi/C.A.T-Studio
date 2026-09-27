@@ -92,7 +92,8 @@
       </div>
 
       <div class="site-nav-actions">
-        <button id="publish-btn" class="action-btn">Publish to Kit as draft</button>
+        <button id="mode-toggle-btn" type="button" class="action-btn secondary" hidden>Advanced mode</button>
+        <button id="publish-btn" class="action-btn">Publish as draft</button>
       </div>
     </nav>
   </header>
@@ -109,14 +110,25 @@
       <p id="full-loader-message" class="full-loader-message"></p>
     </div>
 
+    <div id="manifest-needed" class="compose-card" hidden>
+      <h2 class="compose-card-title">No template on file yet</h2>
+      <p id="manifest-needed-message">This client doesn't have a confirmed template manifest yet — analyze its recent sends to build one.</p>
+      <button id="analyze-template-btn" type="button" class="action-btn">Analyze template</button>
+    </div>
+
+    <div id="manifest-review" class="compose-card" hidden>
+      <h2 class="compose-card-title">Confirm template fields</h2>
+      <p class="compose-card-subtitle">Review what analysis found across recent sends. Edit any role/label before saving — nothing here is assumed correct until you confirm it.</p>
+      <div id="manifest-review-list" class="manifest-review-list"></div>
+      <div class="manifest-review-actions">
+        <button id="manifest-review-cancel-btn" type="button" class="action-btn secondary">Cancel</button>
+        <button id="manifest-review-save-btn" type="button" class="action-btn">Save template</button>
+      </div>
+    </div>
+
     <div id="editor" hidden>
       <div class="compose-card">
         <h2 class="compose-card-title">Details</h2>
-
-        <div class="field-row template-switcher-row">
-          <label for="template-select">Template</label>
-          <select id="template-select"></select>
-        </div>
 
         <div class="field-row">
           <label for="subject-input">Subject line</label>
@@ -134,26 +146,40 @@
           </div>
         </div>
 
-        <div class="field-row featured-article-row">
-          <label for="featured-article-override-input">Featured article</label>
-          <span id="featured-article-badge" class="featured-article-badge"></span>
+        <div id="article-insight-row" class="field-row" hidden>
+          <label for="article-insight-url-input">Article URL (optional)</label>
           <div class="field-with-suggest">
-            <input id="featured-article-override-input" type="text" placeholder="Paste a different article URL to override…" />
-            <button id="featured-article-override-btn" type="button" class="suggest-btn">Use this article</button>
+            <input id="article-insight-url-input" type="text" placeholder="Paste an article URL to add an insight block…" />
+            <button id="article-insight-add-btn" type="button" class="suggest-btn">Add</button>
           </div>
         </div>
+
+        <button
+          id="body-rewrite-btn"
+          type="button"
+          class="rewrite-body-btn"
+          hidden
+          title="Runs the shared body copy through an editing pass: tightens sentences, sharpens the hook and any CTAs, and applies this client's own winning patterns — without changing what it says, inventing facts, or altering its tone. Every variant's draft shares this same rewritten copy."
+        >Rewrite email copy</button>
       </div>
 
       <div class="filler-selection-row">
-        <button id="filler-selection-btn" type="button" class="action-btn secondary">Suggest filler articles</button>
-        <div class="filler-manual-add">
-          <input id="filler-manual-url-input" type="text" placeholder="Or paste an article URL to add manually…" />
-          <select id="filler-manual-slot-select">
-            <option value="0">Card 1</option>
-            <option value="1">Card 2</option>
-            <option value="2">Card 3</option>
-          </select>
-          <button id="filler-manual-add-btn" type="button" class="suggest-btn">Add</button>
+        <button id="filler-selection-btn" type="button" class="action-btn secondary" hidden>Suggest filler articles</button>
+      </div>
+
+      <div id="variant-editor" class="compose-card" hidden>
+        <h2 class="compose-card-title">Variants</h2>
+        <p class="compose-card-subtitle">Full manual override per variant — logos, group photo, signature, disclosure, and the To/From fields themselves. Subject, preview, and body stay shared above.</p>
+
+        <div class="field-row template-switcher-row">
+          <label for="variant-select">Editing</label>
+          <select id="variant-select"></select>
+        </div>
+
+        <div id="variant-fields"></div>
+
+        <div class="manifest-review-actions">
+          <button id="variant-save-btn" type="button" class="action-btn">Save variants</button>
         </div>
       </div>
 
@@ -185,9 +211,9 @@
   <div id="publish-modal" class="modal-overlay" hidden>
     <div class="modal-card">
       <div class="modal-icon">&#10003;</div>
-      <h2>Published to Kit</h2>
+      <h2 id="publish-modal-title">Published</h2>
       <p id="publish-modal-message">Your draft has been saved.</p>
-      <a id="publish-modal-link" class="modal-link" href="#" target="_blank" rel="noopener">Open draft in Kit &rarr;</a>
+      <a id="publish-modal-link" class="modal-link" href="#" target="_blank" rel="noopener">Open draft &rarr;</a>
       <p id="publish-modal-warning" class="modal-warning" hidden></p>
       <button id="publish-modal-close" type="button" class="action-btn">Close</button>
     </div>

@@ -83,26 +83,48 @@ export async function listAudiences(tokens: MailchimpTokens): Promise<MailchimpL
   return parsed.lists;
 }
 
-/** Creates a draft campaign against the account's first/primary audience — Mailchimp requires an audience per campaign, unlike Kit. */
+/**
+ * Creates a draft campaign. Falls back to the account's first/primary
+ * audience and its default from-name/email when the caller doesn't specify
+ * one — Mailchimp requires an audience per campaign, unlike Kit — but a
+ * multi-variant client (see src/manifest/types.ts Variant) passes its own
+ * audienceId/fromName/fromEmail/campaignTitle for each variant's draft.
+ */
 export async function createCampaignDraft(
   tokens: MailchimpTokens,
-  args: { subject: string; previewText: string; content: string },
+  args: {
+    subject: string;
+    previewText: string;
+    content: string;
+    audienceId?: string;
+    fromName?: string;
+    fromEmail?: string;
+    campaignTitle?: string;
+  },
 ): Promise<{ id: string; subject: string; content: string }> {
-  const lists = await listAudiences(tokens);
-  if (lists.length === 0) throw new Error("This Mailchimp account has no audience to send a campaign to");
-  const list = lists[0];
+  let listId = args.audienceId;
+  let fromName = args.fromName;
+  let fromEmail = args.fromEmail;
+  if (!listId || !fromName || !fromEmail) {
+    const lists = await listAudiences(tokens);
+    if (lists.length === 0) throw new Error("This Mailchimp account has no audience to send a campaign to");
+    const list = lists[0];
+    listId = listId ?? list.id;
+    fromName = fromName ?? list.campaign_defaults.from_name;
+    fromEmail = fromEmail ?? list.campaign_defaults.from_email;
+  }
 
   const campaign = await mcFetch<MailchimpCampaign>(tokens, "/campaigns", {
     method: "POST",
     body: JSON.stringify({
       type: "regular",
-      recipients: { list_id: list.id },
+      recipients: { list_id: listId },
       settings: {
         subject_line: args.subject,
         preview_text: args.previewText,
-        title: args.subject,
-        from_name: list.campaign_defaults.from_name,
-        reply_to: list.campaign_defaults.from_email,
+        title: args.campaignTitle ?? args.subject,
+        from_name: fromName,
+        reply_to: fromEmail,
       },
     }),
   });

@@ -16,6 +16,7 @@ import { seoRouter } from "./routes/seo.js";
 import { clientsRouter } from "./routes/clients.js";
 import { kitOAuthRouter } from "./routes/kitOAuth.js";
 import { mailchimpOAuthRouter } from "./routes/mailchimpOAuth.js";
+import { templateManifestRouter } from "./routes/templateManifest.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -45,6 +46,7 @@ app.use(seoRouter);
 app.use(clientsRouter);
 app.use(kitOAuthRouter);
 app.use(mailchimpOAuthRouter);
+app.use(templateManifestRouter);
 
 // Safety net: guarantees every error response is valid JSON (a body-parser
 // syntax error, or anything else thrown outside a route's own try/catch,

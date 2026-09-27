@@ -7,7 +7,24 @@ const previewInput = document.getElementById("preview-input");
 const frame = document.getElementById("broadcast-frame");
 const publishBtn = document.getElementById("publish-btn");
 const fillerSelectionBtn = document.getElementById("filler-selection-btn");
-const templateSelectEl = document.getElementById("template-select");
+
+const articleInsightRowEl = document.getElementById("article-insight-row");
+const articleInsightUrlInput = document.getElementById("article-insight-url-input");
+const articleInsightAddBtn = document.getElementById("article-insight-add-btn");
+const bodyRewriteBtn = document.getElementById("body-rewrite-btn");
+
+const manifestNeededEl = document.getElementById("manifest-needed");
+const analyzeTemplateBtn = document.getElementById("analyze-template-btn");
+const manifestReviewEl = document.getElementById("manifest-review");
+const manifestReviewListEl = document.getElementById("manifest-review-list");
+const manifestReviewSaveBtn = document.getElementById("manifest-review-save-btn");
+const manifestReviewCancelBtn = document.getElementById("manifest-review-cancel-btn");
+
+const modeToggleBtn = document.getElementById("mode-toggle-btn");
+const variantEditorEl = document.getElementById("variant-editor");
+const variantSelectEl = document.getElementById("variant-select");
+const variantFieldsEl = document.getElementById("variant-fields");
+const variantSaveBtn = document.getElementById("variant-save-btn");
 
 const suggestPanelEl = document.getElementById("suggest-panel");
 const suggestPanelTitleEl = document.getElementById("suggest-panel-title");
@@ -17,6 +34,7 @@ const suggestPanelFooterSlotEl = document.getElementById("suggest-panel-footer-s
 const suggestPanelCloseBtn = document.getElementById("suggest-panel-close");
 
 const publishModalEl = document.getElementById("publish-modal");
+const publishModalTitleEl = document.getElementById("publish-modal-title");
 const publishModalMessageEl = document.getElementById("publish-modal-message");
 const publishModalLinkEl = document.getElementById("publish-modal-link");
 const publishModalWarningEl = document.getElementById("publish-modal-warning");
@@ -32,7 +50,23 @@ const previewFrameWrapEl = document.querySelector(".preview-frame-wrap");
 // shrinking the frame itself down to fit inside a narrower box.
 const PREVIEW_SCALE = 1.35;
 
-let templateMeta = null; // { template, emailTemplateId, urls: { headlineUrl, fillerUrls } }
+// Compose knows nothing about any particular client's template shape — it
+// only knows this fixed role vocabulary and, for the roles a Suggest button
+// makes sense for, which backend /api/suggest field to call. Everything
+// about *which* blocks exist, in what order, and how many repeats a
+// filler-collection has comes from the active client's own stored manifest
+// (see /api/template-manifest and src/manifest/*).
+const ROLE_TO_SUGGEST_FIELD = {
+  headline: "featured-headline",
+  body: "body-optimize",
+  "filler-collection": "filler-title",
+};
+
+let templateMeta = null; // { emailTemplateId, urls: { [blockKey]: href } }
+let currentBlocks = []; // ManifestBlock[] for the active client's confirmed manifest
+let currentVariants = []; // Variant[] — present only for a client whose newsletter type has branded variants
+let advancedMode = false;
+let audiencesCache = null;
 
 function setStatus(kind, message) {
   if (!message) {
@@ -90,16 +124,15 @@ function setButtonLoading(btn, isLoading) {
   }
 }
 
-function buildSuggestButton(field, extra) {
+function buildSuggestButton(role, blockId, index) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "suggest-btn";
   btn.contentEditable = "false";
   btn.textContent = "Suggest";
-  btn.dataset.field = field;
-  if (extra) {
-    for (const [k, v] of Object.entries(extra)) btn.dataset[k] = v;
-  }
+  btn.dataset.role = role;
+  btn.dataset.blockId = blockId;
+  if (index !== undefined) btn.dataset.index = String(index);
   // Mirrors the .suggest-btn rule in styles.css: the iframe document is a
   // separate srcdoc document and never loads the app's own stylesheet.
   btn.style.cssText =
@@ -110,12 +143,10 @@ function buildSuggestButton(field, extra) {
   return btn;
 }
 
-// The headline/filler-title data-field elements are the <a> link itself,
-// nested inside its own <h3>/<h2> heading (see src/kit/template.ts's
-// locate()) — inserting right after the <a> still lands inside that
-// heading's line box, so the button can still run into the heading's own
-// wrapped text. Walk up past any wrapping <a> to the real block container
-// (the heading/paragraph) before inserting after it.
+// A block's located element may itself be an <a> nested inside its own
+// heading — inserting right after it can still land inside that heading's
+// line box, so the button can run into the field's own wrapped text. Walk up
+// past any wrapping <a> to the real block container before inserting after it.
 function blockAncestorOrSelf(el) {
   let cur = el;
   while (cur && cur.tagName === "A" && cur.parentElement) {
@@ -155,114 +186,283 @@ function resizeFrame() {
   previewFrameWrapEl.style.height = `${naturalHeight * PREVIEW_SCALE}px`;
 }
 
-function fieldValue(name, index) {
-  const doc = frame.contentDocument;
-  const key = name === "fillerTitle" ? `filler-${index}` : name === "fillerDescription" ? `filler-desc-${index}` : name;
-  const el = doc.querySelector(`[data-field="${key}"]`);
-  return el ? el.textContent.trim() : "";
+function dataFieldKey(blockId, index) {
+  return index === undefined || index === null ? blockId : `${blockId}::${index}`;
 }
 
-function fillerUrl(index) {
+function blockEl(blockId, index) {
   const doc = frame.contentDocument;
-  const el = doc.querySelector(`[data-field="filler-${index}"]`);
+  return doc ? doc.querySelector(`[data-field="${dataFieldKey(blockId, index)}"]`) : null;
+}
+
+function blockValue(blockId, index, asHtml) {
+  const el = blockEl(blockId, index);
+  if (!el) return "";
+  return asHtml ? el.innerHTML : el.textContent.trim();
+}
+
+function blockUrl(blockId, index) {
+  const el = blockEl(blockId, index);
   return el ? el.getAttribute("href") : "";
 }
 
-async function populateTemplateSelect(selected) {
-  if (templateSelectEl.dataset.populated) {
-    templateSelectEl.value = selected;
-    return;
-  }
-  const res = await fetch("/api/templates");
-  const payload = await res.json();
-  if (!res.ok || !payload.ok) return; // non-fatal — the switcher just won't have options yet
-  templateSelectEl.innerHTML = "";
-  payload.templates.forEach((t) => {
-    const option = document.createElement("option");
-    option.value = t.id;
-    option.textContent = t.label;
-    templateSelectEl.appendChild(option);
-  });
-  templateSelectEl.value = selected;
-  templateSelectEl.dataset.populated = "true";
+function headlineUrl() {
+  const headline = currentBlocks.find((b) => b.role === "headline");
+  return headline ? blockUrl(headline.id) || (templateMeta.urls[headline.id] ?? "") : "";
 }
 
-// Bumped on every call so a slower, superseded load (e.g. the user flips the
-// template dropdown again before the first request lands) can tell it's
-// stale and bail instead of clobbering the newer one's DOM state — that
-// clobbering is what showed up as "an error" when switching templates
-// back and forth: a later load could apply a resize/query against an
-// iframe document that a stale, still-in-flight load then replaced under it.
-let loadTemplateRequestId = 0;
+// --- Analyze / confirm-manifest flow ---
+// Compose renders itself purely from a client's stored manifest. When one
+// doesn't exist yet, this prompts to build one from the client's own recent
+// real sends instead of refusing to run.
 
-async function loadTemplate(templateChoice) {
-  const requestId = ++loadTemplateRequestId;
+let proposedAnalysis = null; // { sourceSendId, pristineHtml, proposedBlocks }
+const ROLE_OPTIONS = ["subject", "preview", "headline", "body", "cta", "filler-collection", "custom"];
 
-  showFullLoader("Loading broadcast from Kit…");
+function showManifestNeeded(clientName) {
+  hideFullLoader();
   editorEl.hidden = true;
+  manifestReviewEl.hidden = true;
+  document.getElementById("manifest-needed-message").textContent =
+    `${clientName || "This client"} doesn't have a confirmed template manifest yet — analyze its recent sends to build one.`;
+  manifestNeededEl.hidden = false;
+}
+
+function buildManifestReviewItem(block) {
+  const item = document.createElement("div");
+  item.className = "manifest-review-item";
+  item.dataset.blockId = block.id;
+
+  const sample = document.createElement("p");
+  sample.className = "manifest-review-item-sample";
+  sample.textContent = block.sampleText
+    ? `Found: "${block.sampleText.slice(0, 140)}${block.sampleText.length > 140 ? "…" : ""}"`
+    : "(no sample text captured)";
+  item.appendChild(sample);
+
+  if (!block.matched) {
+    const question = document.createElement("p");
+    question.className = "manifest-review-item-sample";
+    question.textContent = "Unmatched block — what does this represent, and is it AI-suggestable or must it come from a fixed, verified source?";
+    item.appendChild(question);
+  }
+
+  const roleRow = document.createElement("div");
+  roleRow.className = "manifest-review-item-row";
+  const roleLabel = document.createElement("label");
+  roleLabel.textContent = "Role";
+  const roleSelect = document.createElement("select");
+  roleSelect.className = "manifest-role-select";
+  ROLE_OPTIONS.forEach((r) => {
+    const opt = document.createElement("option");
+    opt.value = r;
+    opt.textContent = r;
+    if (r === block.role) opt.selected = true;
+    roleSelect.appendChild(opt);
+  });
+  roleRow.append(roleLabel, roleSelect);
+  item.appendChild(roleRow);
+
+  const labelRow = document.createElement("div");
+  labelRow.className = "manifest-review-item-row";
+  const labelLabel = document.createElement("label");
+  labelLabel.textContent = "Label";
+  const labelInput = document.createElement("input");
+  labelInput.type = "text";
+  labelInput.className = "manifest-label-input";
+  labelInput.value = block.label || "";
+  labelRow.append(labelLabel, labelInput);
+  item.appendChild(labelRow);
+
+  const sourceRow = document.createElement("div");
+  sourceRow.className = "manifest-review-item-row";
+  const sourceLabel = document.createElement("label");
+  sourceLabel.textContent = "Source";
+  const sourceSelect = document.createElement("select");
+  sourceSelect.className = "manifest-source-select";
+  [
+    ["ai-suggestable", "AI-suggestable"],
+    ["fixed-verified", "Fixed, verified source only"],
+  ].forEach(([value, label]) => {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = label;
+    if (value === block.source) opt.selected = true;
+    sourceSelect.appendChild(opt);
+  });
+  sourceRow.append(sourceLabel, sourceSelect);
+  item.appendChild(sourceRow);
+
+  const includeRow = document.createElement("div");
+  includeRow.className = "manifest-review-item-row";
+  const includeLabel = document.createElement("label");
+  includeLabel.textContent = "Include";
+  const includeCheckbox = document.createElement("input");
+  includeCheckbox.type = "checkbox";
+  includeCheckbox.className = "manifest-include-checkbox";
+  includeCheckbox.checked = true;
+  includeRow.append(includeLabel, includeCheckbox);
+  item.appendChild(includeRow);
+
+  return item;
+}
+
+function showManifestReview(analysis) {
+  hideFullLoader();
+  manifestNeededEl.hidden = true;
+  editorEl.hidden = true;
+  manifestReviewListEl.innerHTML = "";
+  analysis.proposedBlocks.forEach((block) => {
+    manifestReviewListEl.appendChild(buildManifestReviewItem(block));
+  });
+  manifestReviewEl.hidden = false;
+}
+
+analyzeTemplateBtn.addEventListener("click", async () => {
+  setButtonLoading(analyzeTemplateBtn, true);
+  try {
+    const res = await fetch("/api/template-manifest/analyze", { method: "POST" });
+    const payload = await res.json();
+    if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+    proposedAnalysis = payload;
+    showManifestReview(payload);
+  } catch (err) {
+    showToast(err.message || "Analysis failed");
+  } finally {
+    setButtonLoading(analyzeTemplateBtn, false);
+  }
+});
+
+manifestReviewCancelBtn.addEventListener("click", () => {
+  proposedAnalysis = null;
+  showManifestNeeded();
+});
+
+manifestReviewSaveBtn.addEventListener("click", async () => {
+  if (!proposedAnalysis) return;
+  const items = [...manifestReviewListEl.querySelectorAll(".manifest-review-item")];
+  const byId = new Map(proposedAnalysis.proposedBlocks.map((b) => [b.id, b]));
+
+  const blocks = items
+    .filter((item) => item.querySelector(".manifest-include-checkbox").checked)
+    .map((item) => {
+      const original = byId.get(item.dataset.blockId);
+      return {
+        ...original,
+        role: item.querySelector(".manifest-role-select").value,
+        label: item.querySelector(".manifest-label-input").value.trim() || original.label,
+        source: item.querySelector(".manifest-source-select").value,
+      };
+    });
+
+  if (blocks.length === 0) {
+    showToast("Keep at least one field to build a template from.");
+    return;
+  }
+
+  setButtonLoading(manifestReviewSaveBtn, true);
+  try {
+    const res = await fetch("/api/template-manifest/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sourceSendId: proposedAnalysis.sourceSendId,
+        pristineHtml: proposedAnalysis.pristineHtml,
+        blocks,
+      }),
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+    proposedAnalysis = null;
+    manifestReviewEl.hidden = true;
+    loadCompose().catch((err) => {
+      hideFullLoader();
+      setStatus("error", err.message || "Failed to load broadcast");
+    });
+  } catch (err) {
+    showToast(err.message || "Saving the template failed");
+  } finally {
+    setButtonLoading(manifestReviewSaveBtn, false);
+  }
+});
+
+// --- Compose editor, rendered purely from the active client's manifest ---
+
+// Bumped on every call so a slower, superseded load can tell it's stale and
+// bail instead of clobbering a newer one's DOM state.
+let loadRequestId = 0;
+
+async function loadCompose() {
+  const requestId = ++loadRequestId;
+
+  showFullLoader("Loading broadcast…");
+  editorEl.hidden = true;
+  manifestNeededEl.hidden = true;
+  manifestReviewEl.hidden = true;
   closeSuggestPanel();
   closeFieldPopover();
 
-  const url = templateChoice ? `/api/broadcast-template?template=${encodeURIComponent(templateChoice)}` : "/api/broadcast-template";
-  const res = await fetch(url);
+  const res = await fetch("/api/broadcast-template");
   const payload = await res.json();
-  if (requestId !== loadTemplateRequestId) return; // a newer load has since started
+  if (requestId !== loadRequestId) return;
 
   if (!res.ok || !payload.ok) {
     throw new Error(payload.error || `Request failed (${res.status})`);
   }
 
-  await populateTemplateSelect(payload.template);
-  if (requestId !== loadTemplateRequestId) return;
+  if (payload.needsAnalysis) {
+    showManifestNeeded(payload.clientName);
+    return;
+  }
 
+  currentBlocks = payload.blocks;
   subjectInput.value = payload.subject;
   previewInput.value = payload.previewText;
-
-  templateMeta = {
-    template: payload.template,
-    emailTemplateId: payload.emailTemplateId,
-    urls: payload.urls,
-  };
+  templateMeta = { emailTemplateId: payload.emailTemplateId, urls: payload.urls || {}, platform: payload.platform };
 
   const loaded = new Promise((resolve) => {
     frame.addEventListener("load", resolve, { once: true });
   });
   frame.srcdoc = payload.html;
   await loaded;
-  if (requestId !== loadTemplateRequestId) return;
+  if (requestId !== loadRequestId) return;
 
   const doc = frame.contentDocument;
 
-  const dateEl = doc.querySelector('[data-field="date"]');
-  dateEl.contentEditable = "true";
-  preventMultilineEdit(dateEl);
+  for (const block of currentBlocks) {
+    if (!block.selector && !block.childRange) continue; // subject/preview live outside the iframe entirely
+    if (block.variantScoped) continue; // wrapper content — read-only in the shared preview, applied per-variant at publish time
 
-  const headlineEl = doc.querySelector('[data-field="headline"]');
-  headlineEl.contentEditable = "true";
-  preventMultilineEdit(headlineEl);
-  insertSuggestButtonBelow(headlineEl, buildSuggestButton("featured-headline"));
+    const suggestField = ROLE_TO_SUGGEST_FIELD[block.role];
+    const indices = block.repeatable ? Array.from({ length: block.count || 0 }, (_, i) => i) : [undefined];
 
-  const descriptionEl = doc.querySelector('[data-field="description"]');
-  descriptionEl.contentEditable = "true";
-  preventMultilineEdit(descriptionEl);
-  insertSuggestButtonBelow(descriptionEl, buildSuggestButton("description"));
+    for (const index of indices) {
+      const el = doc.querySelector(`[data-field="${dataFieldKey(block.id, index)}"]`);
+      if (!el) continue;
 
-  for (let i = 0; i < 3; i++) {
-    const el = doc.querySelector(`[data-field="filler-${i}"]`);
-    el.contentEditable = "true";
-    preventMultilineEdit(el);
-    insertSuggestButtonBelow(el, buildSuggestButton("filler-title", { index: String(i) }));
-
-    // Only the old wireframe's cards have their own description paragraph —
-    // the new one's are title-only, so this element legitimately won't
-    // exist there and the card gets no description Suggest button.
-    const descEl = doc.querySelector(`[data-field="filler-desc-${i}"]`);
-    if (descEl) {
-      descEl.contentEditable = "true";
-      preventMultilineEdit(descEl);
-      insertSuggestButtonBelow(descEl, buildSuggestButton("filler-description", { index: String(i) }));
+      if (block.source === "ai-suggestable") {
+        if (block.contentType !== "html") preventMultilineEdit(el);
+        el.contentEditable = "true";
+      }
+      // "body" is a whole-document rewrite action, not a per-element inline
+      // edit like a headline or filler title — it gets one standalone button
+      // in the page chrome (bodyRewriteBtn below) instead of one inserted
+      // into the live preview next to the text it's rewriting.
+      if (block.source === "ai-suggestable" && suggestField && block.role !== "body") {
+        insertSuggestButtonBelow(el, buildSuggestButton(block.role, block.id, index));
+      }
     }
   }
+
+  const fillerBlock = currentBlocks.find((b) => b.role === "filler-collection");
+  fillerSelectionBtn.hidden = !fillerBlock;
+
+  const bodyBlockForRewrite = currentBlocks.find((b) => b.role === "body" && b.source === "ai-suggestable");
+  bodyRewriteBtn.hidden = !bodyBlockForRewrite;
+  bodyRewriteBtn.dataset.blockId = bodyBlockForRewrite ? bodyBlockForRewrite.id : "";
+
+  articleInsightRowEl.hidden = !currentBlocks.some((b) => b.role === "article-insight");
+  articleInsightUrlInput.value = "";
 
   const resizeObserver = new ResizeObserver(() => resizeFrame());
   resizeObserver.observe(doc.documentElement);
@@ -271,119 +471,218 @@ async function loadTemplate(templateChoice) {
   hideFullLoader();
   editorEl.hidden = false;
 
-  loadFeaturedArticleDefault(doc).catch((err) => {
-    console.warn("Featured article auto-fetch failed, leaving pristine template content in place:", err);
-    showToast("Could not fetch latest blog post — showing the template's default article instead.");
-  });
+  await loadVariants();
 }
 
-// --- featured article (dynamic blog fetch) ---
+// --- Simple/Advanced mode + variants ---
+// A newsletter type can have multiple branded variants (see
+// src/manifest/types.ts Variant) sharing the same subject/preview/body
+// content but differing in wrapper blocks (logos, group photo, signature,
+// disclosure). Simple mode (the default) hides all of that — one shared
+// draft, one Publish button, which fans out into one draft per variant
+// server-side. Advanced mode exposes full manual override per variant.
 
-function applyFeaturedArticle(doc, article) {
-  const headlineEl = doc.querySelector('[data-field="headline"]');
-  headlineEl.textContent = article.title;
-  headlineEl.setAttribute("href", article.url);
+async function loadVariants() {
+  const res = await fetch("/api/template-manifest");
+  const payload = await res.json();
+  currentVariants = (payload.ok && payload.manifest && payload.manifest.variants) || [];
+  modeToggleBtn.hidden = currentVariants.length === 0;
+  if (currentVariants.length === 0) {
+    advancedMode = false;
+    variantEditorEl.hidden = true;
+  }
+}
 
-  const descriptionEl = doc.querySelector('[data-field="description"]');
-  descriptionEl.textContent = article.description;
+modeToggleBtn.addEventListener("click", () => {
+  advancedMode = !advancedMode;
+  modeToggleBtn.textContent = advancedMode ? "Simple mode" : "Advanced mode";
+  variantEditorEl.hidden = !advancedMode;
+  if (advancedMode) renderVariantEditor();
+});
 
-  // Not every post is guaranteed an og:image — skip gracefully rather than
-  // writing an empty/broken src into the preview.
-  if (article.image) {
-    const imgEl = doc.querySelector('[data-field="image"]');
-    const linkEl = doc.querySelector('[data-field="image-link"]');
-    if (imgEl) imgEl.src = article.image;
-    if (linkEl) linkEl.href = article.url;
+function variantScopedBlocks() {
+  return currentBlocks.filter((b) => b.variantScoped);
+}
+
+async function getAudiences() {
+  if (audiencesCache) return audiencesCache;
+  try {
+    const res = await fetch("/api/template-manifest/audiences");
+    const payload = await res.json();
+    audiencesCache = res.ok && payload.ok ? payload.audiences : [];
+  } catch {
+    audiencesCache = [];
+  }
+  return audiencesCache;
+}
+
+// Plain-English explanation for each variant field, shown as a native
+// title-attribute tooltip on hover — no tooltip library needed for this.
+const VARIANT_FIELD_HELP = {
+  label: "Internal name for this variant, shown in the variant switcher above. Not seen by subscribers.",
+  audience: "The Mailchimp audience this variant's draft is sent to when you publish.",
+  fromName: "The sender name recipients see in their inbox for this variant.",
+  fromEmail: "The sender email address recipients see. Usually the same across every variant.",
+  namePattern:
+    "How this variant's draft is named inside Mailchimp (not the subject line). {date} is replaced with today's date when you publish, not the scheduled send date.",
+  "header-logo": "The logo shown at the top of this variant's email.",
+  "footer-logo": "The logo shown at the bottom of this variant's email.",
+  "group-photo": "An optional team photo. Turn off to omit it entirely for this variant.",
+  "signature-block": "The name/title/contact block shown inside this variant's email body.",
+  disclosure: "This variant's legal/compliance footer text.",
+  signoff: "The closing line (e.g. \"Warmly, [Name]\") at the end of the shared body, specific to this variant.",
+};
+
+function variantFieldRow(labelText, helpKey, value, onChange, multiline) {
+  const row = document.createElement("div");
+  row.className = "variant-field-row";
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  if (VARIANT_FIELD_HELP[helpKey]) label.title = VARIANT_FIELD_HELP[helpKey];
+  const input = document.createElement(multiline ? "textarea" : "input");
+  if (!multiline) input.type = "text";
+  else input.rows = 3;
+  input.className = "variant-field-input";
+  input.value = value || "";
+  input.addEventListener("input", () => onChange(input.value));
+  row.append(label, input);
+  return row;
+}
+
+function variantSectionTitle(text) {
+  const h = document.createElement("h3");
+  h.className = "variant-section-title";
+  h.textContent = text;
+  return h;
+}
+
+async function renderVariantEditor() {
+  if (variantSelectEl.dataset.populated !== "true" || variantSelectEl.childElementCount !== currentVariants.length) {
+    variantSelectEl.innerHTML = "";
+    currentVariants.forEach((v) => {
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      opt.textContent = v.label;
+      variantSelectEl.appendChild(opt);
+    });
+    variantSelectEl.dataset.populated = "true";
   }
 
-  templateMeta.urls.headlineUrl = article.url;
-  templateMeta.urls.imageUrl = article.image;
+  const selectedId = variantSelectEl.value || currentVariants[0]?.id;
+  variantSelectEl.value = selectedId;
+  const variant = currentVariants.find((v) => v.id === selectedId);
+  if (!variant) return;
 
-  updateFeaturedArticleBadge(article);
-  resizeFrame();
-}
+  const audiences = await getAudiences();
+  variantFieldsEl.innerHTML = "";
 
-function updateFeaturedArticleBadge(article) {
-  if (!featuredArticleBadgeEl) return;
-  featuredArticleBadgeEl.textContent = article.usedBefore ? "Previously used in a broadcast" : "New post";
-  featuredArticleBadgeEl.className = `featured-article-badge ${article.usedBefore ? "used" : "new"}`;
-  if (featuredArticleOverrideInput) featuredArticleOverrideInput.value = "";
-}
+  const detailsSection = document.createElement("div");
+  detailsSection.className = "variant-section";
+  detailsSection.appendChild(variantSectionTitle("Details"));
+  detailsSection.appendChild(variantFieldRow("Label", "label", variant.label, (v) => (variant.label = v)));
+  variantFieldsEl.appendChild(detailsSection);
 
-async function loadFeaturedArticleDefault(doc) {
-  const res = await fetch("/api/featured-article");
-  const payload = await res.json();
-  if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
-  applyFeaturedArticle(doc, payload);
-}
+  const sendingSection = document.createElement("div");
+  sendingSection.className = "variant-section";
+  sendingSection.appendChild(variantSectionTitle("Sending"));
 
-const featuredArticleBadgeEl = document.getElementById("featured-article-badge");
-const featuredArticleOverrideInput = document.getElementById("featured-article-override-input");
-const featuredArticleOverrideBtn = document.getElementById("featured-article-override-btn");
-
-if (featuredArticleOverrideBtn) {
-  featuredArticleOverrideBtn.addEventListener("click", async () => {
-    const url = featuredArticleOverrideInput.value.trim();
-    if (!url) return;
-
-    setButtonLoading(featuredArticleOverrideBtn, true);
-    try {
-      const res = await fetch("/api/featured-article/lookup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-      const payload = await res.json();
-      if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
-      applyFeaturedArticle(frame.contentDocument, payload);
-    } catch (err) {
-      showToast(err.message || "Could not fetch that article");
-    } finally {
-      setButtonLoading(featuredArticleOverrideBtn, false);
-    }
+  const audienceRow = document.createElement("div");
+  audienceRow.className = "variant-field-row";
+  const audienceLabel = document.createElement("label");
+  audienceLabel.textContent = "Audience";
+  audienceLabel.title = VARIANT_FIELD_HELP.audience;
+  const audienceSelect = document.createElement("select");
+  audienceSelect.className = "variant-field-input";
+  audiences.forEach((a) => {
+    const opt = document.createElement("option");
+    opt.value = a.id;
+    opt.textContent = a.name;
+    if (a.id === variant.audienceId) opt.selected = true;
+    audienceSelect.appendChild(opt);
   });
-}
-
-// --- manual filler article add (paste a URL straight into a card, no AI suggestion round trip) ---
-
-const fillerManualUrlInput = document.getElementById("filler-manual-url-input");
-const fillerManualSlotSelect = document.getElementById("filler-manual-slot-select");
-const fillerManualAddBtn = document.getElementById("filler-manual-add-btn");
-
-if (fillerManualAddBtn) {
-  fillerManualAddBtn.addEventListener("click", async () => {
-    const url = fillerManualUrlInput.value.trim();
-    if (!url) return;
-
-    setButtonLoading(fillerManualAddBtn, true);
-    try {
-      const res = await fetch("/api/featured-article/lookup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-      const article = await res.json();
-      if (!res.ok || !article.ok) throw new Error(article.error || `Request failed (${res.status})`);
-
-      const i = fillerManualSlotSelect.value;
-      const doc = frame.contentDocument;
-      const titleEl = doc.querySelector(`[data-field="filler-${i}"]`);
-      const readMoreEl = doc.querySelector(`[data-field="filler-readmore-${i}"]`);
-      const descEl = doc.querySelector(`[data-field="filler-desc-${i}"]`);
-      titleEl.textContent = article.title;
-      titleEl.setAttribute("href", article.url);
-      if (readMoreEl) readMoreEl.setAttribute("href", article.url);
-      if (descEl) descEl.textContent = article.description;
-      resizeFrame();
-
-      fillerManualUrlInput.value = "";
-    } catch (err) {
-      showToast(err.message || "Could not fetch that article");
-    } finally {
-      setButtonLoading(fillerManualAddBtn, false);
-    }
+  audienceSelect.addEventListener("change", () => {
+    variant.audienceId = audienceSelect.value;
+    variant.audienceName = audienceSelect.selectedOptions[0]?.textContent || variant.audienceName;
   });
+  audienceRow.append(audienceLabel, audienceSelect);
+  sendingSection.appendChild(audienceRow);
+
+  sendingSection.appendChild(variantFieldRow("From name", "fromName", variant.fromName, (v) => (variant.fromName = v)));
+  sendingSection.appendChild(variantFieldRow("From email", "fromEmail", variant.fromEmail, (v) => (variant.fromEmail = v)));
+  sendingSection.appendChild(
+    variantFieldRow("Campaign name pattern", "namePattern", variant.namePattern, (v) => (variant.namePattern = v)),
+  );
+  variantFieldsEl.appendChild(sendingSection);
+
+  const assetsSection = document.createElement("div");
+  assetsSection.className = "variant-section";
+  assetsSection.appendChild(variantSectionTitle("Wrapper assets"));
+
+  for (const block of variantScopedBlocks()) {
+    const stored = variant.blocks[block.id];
+    const isAbsent = stored === null || stored === undefined;
+
+    const card = document.createElement("div");
+    card.className = "variant-asset-card";
+
+    const toggleRow = document.createElement("div");
+    toggleRow.className = "variant-asset-toggle-row";
+    const toggleLabel = document.createElement("label");
+    toggleLabel.className = "variant-asset-toggle-label";
+    toggleLabel.textContent = block.label;
+    if (VARIANT_FIELD_HELP[block.id]) toggleLabel.title = VARIANT_FIELD_HELP[block.id];
+    const presentCheckbox = document.createElement("input");
+    presentCheckbox.type = "checkbox";
+    presentCheckbox.className = "variant-asset-toggle";
+    presentCheckbox.checked = !isAbsent;
+    presentCheckbox.addEventListener("change", () => {
+      if (presentCheckbox.checked) {
+        variant.blocks[block.id] = variant.blocks[block.id] || (block.attrName ? { src: "" } : { html: "" });
+      } else {
+        variant.blocks[block.id] = null;
+      }
+      renderVariantEditor();
+    });
+    toggleRow.append(toggleLabel, presentCheckbox);
+    card.appendChild(toggleRow);
+
+    if (!isAbsent) {
+      const valueKey = block.attrName ? "src" : block.contentType === "html" ? "html" : "text";
+      const fieldRow = variantFieldRow(
+        block.attrName ? "URL" : "Content",
+        null,
+        stored[valueKey],
+        (v) => (variant.blocks[block.id][valueKey] = v),
+        !block.attrName,
+      );
+      fieldRow.classList.add("variant-asset-field-row");
+      card.appendChild(fieldRow);
+    }
+
+    assetsSection.appendChild(card);
+  }
+  variantFieldsEl.appendChild(assetsSection);
 }
+
+variantSelectEl.addEventListener("change", renderVariantEditor);
+
+variantSaveBtn.addEventListener("click", async () => {
+  setButtonLoading(variantSaveBtn, true);
+  try {
+    const res = await fetch("/api/template-manifest/variants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variants: currentVariants }),
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.ok) throw new Error(payload.error || "Saving variants failed");
+    showToast("Variants saved.");
+  } catch (err) {
+    showToast(err.message || "Saving variants failed");
+  } finally {
+    setButtonLoading(variantSaveBtn, false);
+  }
+});
 
 // --- suggestion side panel (beside the newsletter preview, never inside it) ---
 
@@ -407,11 +706,10 @@ function openSuggestPanelLoading(field) {
   suggestPanelEl.hidden = false;
 }
 
-// filler-selection returns a fixed set of 3 picks (one per card) rather than
-// independent alternatives for a single field, so it gets its own panel
-// render: each pick is its own checkbox row (a real pass over the 3 might
-// only want 1 or 2 of them), applied for only whichever stay checked, or
-// discarded entirely via Cancel/the panel's close ×.
+// filler-selection returns one pick per repeat in the client's
+// filler-collection block, rather than independent alternatives for a
+// single field, so it gets its own panel render: each pick is its own
+// checkbox row, applied for only whichever stay checked.
 function showSuggestPanelFillerPicks(picks, onApply) {
   suggestPanelTitleEl.textContent = "Suggested filler articles";
   suggestPanelLoadingEl.hidden = true;
@@ -478,10 +776,10 @@ function closeSuggestPanel() {
 
 suggestPanelCloseBtn.addEventListener("click", closeSuggestPanel);
 
-// --- per-field suggestion popovers (subject/preview/featured-headline/
-// filler-title — every Suggest field whose endpoint returns an ARRAY of
-// candidates). Anchored directly below the field itself, small, one open
-// at a time, closes on any outside click without applying anything. ---
+// --- per-field suggestion popovers (subject/preview/headline/filler-collection
+// items — every Suggest field whose endpoint returns an ARRAY of candidates).
+// Anchored directly below the field itself, small, one open at a time,
+// closes on any outside click without applying anything. ---
 
 let currentPopoverEl = null;
 let currentPopoverOutsideHandler = null;
@@ -502,14 +800,11 @@ function closeFieldPopover() {
 // inside the iframe's separate document need the iframe's own bounding
 // rect added on top, since the iframe element's rect and the target
 // element's rect are each measured relative to their own viewport.
-function getFixedAnchorRect(field, index) {
-  if (field === "subject") return subjectInput.getBoundingClientRect();
-  if (field === "preview") return previewInput.getBoundingClientRect();
+function getFixedAnchorRect(role, blockId, index) {
+  if (role === "subject") return subjectInput.getBoundingClientRect();
+  if (role === "preview") return previewInput.getBoundingClientRect();
 
-  const innerEl =
-    field === "featured-headline"
-      ? frame.contentDocument.querySelector('[data-field="headline"]')
-      : frame.contentDocument.querySelector(`[data-field="filler-${index}"]`);
+  const innerEl = blockEl(blockId, index);
   // frameRect already reflects the outer transform:scale (getBoundingClientRect
   // reports post-transform screen coordinates for the iframe element itself),
   // but `r`, read from *inside* the iframe's own document, is in the iframe's
@@ -551,9 +846,7 @@ function openFieldPopoverLoading(anchorRect) {
 
 // Renders the returned candidates as individually clickable rows. Picking a
 // row applies it via onPick and closes the popover; clicking anywhere
-// outside closes it without changing the field. `index` is captured in this
-// closure alone, so each of the 3 filler-title buttons' popovers stays
-// fully independent of the other two.
+// outside closes it without changing the field.
 function showFieldPopoverList(pop, anchorRect, candidates, onPick) {
   pop.innerHTML = "";
   if (!candidates || candidates.length === 0) {
@@ -598,85 +891,68 @@ async function callSuggest(field, input) {
   return payload.value;
 }
 
-function targetElForField(field, index) {
-  if (field === "subject") return subjectInput;
-  if (field === "preview") return previewInput;
-  if (field === "featured-headline") return frame.contentDocument.querySelector('[data-field="headline"]');
-  if (field === "description") return frame.contentDocument.querySelector('[data-field="description"]');
-  if (field === "filler-title") return frame.contentDocument.querySelector(`[data-field="filler-${index}"]`);
-  if (field === "filler-description") return frame.contentDocument.querySelector(`[data-field="filler-desc-${index}"]`);
-  return null;
-}
-
-// Both of this app's "description"-shaped fields (the featured article's and
-// each filler card's) return a single string applied directly, no picker —
-// unlike subject/preview/featured-headline/filler-title, which return an
+// "body"-role fields return a single string applied directly, no picker —
+// unlike subject/preview/headline/filler-collection items, which return an
 // array of candidates shown in a popover.
-function isDirectApplyField(field) {
-  return field === "description" || field === "filler-description";
+function isDirectApplyRole(role) {
+  return role === "body";
 }
 
 async function onSuggestClick(e) {
   const btn = e.currentTarget;
-  const field = btn.dataset.field;
-  const index = btn.dataset.index;
-  const targetEl = targetElForField(field, index);
+  const role = btn.dataset.role;
+  const blockId = btn.dataset.blockId;
+  const index = btn.dataset.index !== undefined ? Number(btn.dataset.index) : undefined;
+  const targetEl = role === "subject" ? subjectInput : role === "preview" ? previewInput : blockEl(blockId, index);
 
   setButtonLoading(btn, true);
   setElementLoading(targetEl, true);
 
-  // Only the popover-based fields need an anchor rect — computing it
-  // unconditionally used to crash for "description" (no featured-headline/
-  // filler-N case matched, so it fell through to querying a nonexistent
-  // "filler-undefined" element and threw on the null .getBoundingClientRect()
-  // call, which — thrown before the try block — left the button stuck in its
-  // loading state forever with no visible error).
+  const suggestField = ROLE_TO_SUGGEST_FIELD[role] || role;
   let anchorRect = null;
   let pop = null;
-  if (!isDirectApplyField(field)) {
-    anchorRect = getFixedAnchorRect(field, index);
+  if (!isDirectApplyRole(role)) {
+    anchorRect = getFixedAnchorRect(role, blockId, index);
     pop = openFieldPopoverLoading(anchorRect);
   }
 
   try {
+    const headlineBlock = currentBlocks.find((b) => b.role === "headline");
+    const bodyBlock = currentBlocks.find((b) => b.role === "body");
+    // A body-of-text client (no featured-article headline) has no article
+    // URL to fetch context from — fall back to the shared body's own
+    // current text instead of calling out with an empty URL.
+    const bodyText = bodyBlock ? blockValue(bodyBlock.id) : "";
+
     let input = {};
-    if (field === "subject") {
-      input = { articleUrl: templateMeta.urls.headlineUrl, articleTitle: fieldValue("headline") };
-    } else if (field === "preview") {
-      input = { chosenSubject: subjectInput.value, articleUrl: templateMeta.urls.headlineUrl };
-    } else if (field === "featured-headline") {
-      input = { articleUrl: templateMeta.urls.headlineUrl, articleTitle: fieldValue("headline") };
-    } else if (field === "description") {
-      input = { chosenHeadline: fieldValue("headline"), articleUrl: templateMeta.urls.headlineUrl };
-    } else if (field === "filler-title") {
-      input = { articleUrl: fillerUrl(index), articleTitle: fieldValue("fillerTitle", index) };
-    } else if (field === "filler-description") {
-      input = { articleUrl: fillerUrl(index), articleTitle: fieldValue("fillerTitle", index) };
+    if (role === "subject") {
+      input = { articleUrl: headlineUrl(), articleTitle: headlineBlock ? blockValue(headlineBlock.id) : "", bodyText };
+    } else if (role === "preview") {
+      input = { chosenSubject: subjectInput.value, articleUrl: headlineUrl(), bodyText };
+    } else if (role === "headline") {
+      input = { articleUrl: blockUrl(blockId), articleTitle: blockValue(blockId) };
+    } else if (role === "body") {
+      const el = blockEl(blockId, index);
+      input = { currentBodyHtml: el ? el.innerHTML : "" };
+    } else if (role === "filler-collection") {
+      input = { articleUrl: blockUrl(blockId, index), articleTitle: blockValue(blockId, index) };
     }
 
-    const value = await callSuggest(field, input);
+    const value = await callSuggest(suggestField, input);
 
-    if (isDirectApplyField(field)) {
-      // Single string — apply directly, no picker. Re-clicking Suggest just
-      // calls the endpoint again and replaces the value, so a bad result can
-      // be regenerated with another click.
-      const key = field === "description" ? "description" : `filler-desc-${index}`;
-      frame.contentDocument.querySelector(`[data-field="${key}"]`).textContent = value;
+    if (isDirectApplyRole(role)) {
+      const el = blockEl(blockId, index);
+      if (role === "body") el.innerHTML = value;
+      else el.textContent = value;
       resizeFrame();
     } else {
-      // Array of string candidates — small popover anchored below the
-      // field, listing each as its own clickable row. `index` is captured
-      // in this call's own closure, so each filler card's popover only
-      // ever touches its own field.
       showFieldPopoverList(pop, anchorRect, value, (picked) => {
-        if (field === "subject") {
+        if (role === "subject") {
           subjectInput.value = picked;
-        } else if (field === "preview") {
+        } else if (role === "preview") {
           previewInput.value = picked;
-        } else if (field === "featured-headline") {
-          frame.contentDocument.querySelector('[data-field="headline"]').textContent = picked;
-        } else if (field === "filler-title") {
-          frame.contentDocument.querySelector(`[data-field="filler-${index}"]`).textContent = picked;
+        } else {
+          blockEl(blockId, index).textContent = picked;
         }
         resizeFrame();
       });
@@ -694,55 +970,43 @@ async function onSuggestClick(e) {
 // without duplicating the iframe field-reading logic.
 window.getComposeDraftState = function () {
   if (!frame.contentDocument) return null;
+  const headline = currentBlocks.find((b) => b.role === "headline");
   return {
     subject: subjectInput.value,
     preview: previewInput.value,
-    headline: fieldValue("headline"),
+    headline: headline ? blockValue(headline.id) : "",
   };
 };
 
 document.getElementById("subject-suggest-btn").addEventListener("click", onSuggestClick);
 document.getElementById("preview-suggest-btn").addEventListener("click", onSuggestClick);
-
-templateSelectEl.addEventListener("change", () => {
-  const choice = templateSelectEl.value;
-  loadTemplate(choice).catch((err) => {
-    hideFullLoader();
-    setStatus("error", err.message || "Failed to load broadcast");
-  });
-});
+document.getElementById("subject-suggest-btn").dataset.role = "subject";
+document.getElementById("preview-suggest-btn").dataset.role = "preview";
 
 fillerSelectionBtn.addEventListener("click", async () => {
+  const fillerBlock = currentBlocks.find((b) => b.role === "filler-collection");
+  if (!fillerBlock) return;
+
   setButtonLoading(fillerSelectionBtn, true);
 
-  const doc = frame.contentDocument;
-  const cardEls = [0, 1, 2].map((i) => doc.querySelector(`[data-field="filler-${i}"]`));
+  const count = fillerBlock.count || 0;
+  const cardEls = Array.from({ length: count }, (_, i) => blockEl(fillerBlock.id, i));
   cardEls.forEach((el) => setElementLoading(el, true));
   openSuggestPanelLoading("filler-selection");
 
   try {
-    const picks = await callSuggest("filler-selection", {
-      featuredArticleUrl: templateMeta.urls.headlineUrl,
-      template: templateMeta.template,
-    });
-    if (!Array.isArray(picks) || picks.length !== 3) throw new Error("Expected 3 picks back");
+    const picks = await callSuggest("filler-selection", { featuredArticleUrl: headlineUrl() });
+    if (!Array.isArray(picks) || picks.length !== count) throw new Error(`Expected ${count} picks back`);
 
     showSuggestPanelFillerPicks(picks, (selectedIndices) => {
       // Only whichever picks are still checked get applied — the other
-      // cards are left exactly as they were, so a partial pass (1 of 3, 2 of
-      // 3) is a normal outcome, not all-or-nothing.
+      // cards are left exactly as they were.
       selectedIndices.forEach((i) => {
         const pick = picks[i];
-        const titleEl = doc.querySelector(`[data-field="filler-${i}"]`);
-        const readMoreEl = doc.querySelector(`[data-field="filler-readmore-${i}"]`);
-        const descEl = doc.querySelector(`[data-field="filler-desc-${i}"]`);
-        titleEl.textContent = pick.title;
-        titleEl.setAttribute("href", pick.url);
-        if (readMoreEl) readMoreEl.setAttribute("href", pick.url);
-        // Pulled straight from the new article's own meta description
-        // (see /api/suggest's filler-selection enrichment) — no separate
-        // "Suggest" click needed just to match the article actually picked.
-        if (descEl && pick.description) descEl.textContent = pick.description;
+        const el = blockEl(fillerBlock.id, i);
+        if (!el) return;
+        el.textContent = pick.title;
+        el.setAttribute("href", pick.url);
       });
       resizeFrame();
     });
@@ -754,6 +1018,32 @@ fillerSelectionBtn.addEventListener("click", async () => {
     setButtonLoading(fillerSelectionBtn, false);
   }
 });
+
+articleInsightAddBtn.addEventListener("click", async () => {
+  const url = articleInsightUrlInput.value.trim();
+  if (!url) return;
+
+  setButtonLoading(articleInsightAddBtn, true);
+  try {
+    const res = await fetch("/api/template-manifest/article-insight", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.ok) throw new Error(payload.error || "Could not build the article insight block");
+    const el = blockEl("article-insight");
+    if (el) el.innerHTML = payload.html;
+    resizeFrame();
+  } catch (err) {
+    showToast(err.message || "Could not add that article");
+  } finally {
+    setButtonLoading(articleInsightAddBtn, false);
+  }
+});
+
+bodyRewriteBtn.dataset.role = "body";
+bodyRewriteBtn.addEventListener("click", onSuggestClick);
 
 // --- toast (errors) + publish modal (success) — no native alert()/confirm() ---
 
@@ -768,8 +1058,16 @@ function showToast(message) {
   }, 6000);
 }
 
+function clearMultiDraftList() {
+  const stray = publishModalMessageEl.nextElementSibling;
+  if (stray && stray.tagName === "UL") stray.remove();
+}
+
 function openPublishModal(confirmUrl, warning) {
-  publishModalMessageEl.textContent = "Your draft has been saved in Kit.";
+  clearMultiDraftList();
+  publishModalTitleEl.textContent = `Published to ${templateMeta.platform || "your platform"}`;
+  publishModalMessageEl.textContent = "Your draft has been saved.";
+  publishModalLinkEl.hidden = false;
   publishModalLinkEl.href = confirmUrl;
   publishModalLinkEl.textContent = confirmUrl;
   if (warning) {
@@ -778,6 +1076,31 @@ function openPublishModal(confirmUrl, warning) {
   } else {
     publishModalWarningEl.hidden = true;
   }
+  publishModalEl.hidden = false;
+}
+
+/** One draft per variant was created — list every link instead of the single-link message. */
+function openPublishModalMulti(drafts) {
+  clearMultiDraftList();
+  publishModalTitleEl.textContent = `Published to ${templateMeta.platform || "your platform"}`;
+  publishModalMessageEl.textContent = `${drafts.length} drafts have been saved, one per variant:`;
+  publishModalLinkEl.hidden = true;
+  const list = document.createElement("ul");
+  list.style.cssText = "text-align:left;margin:12px 0 0;padding-left:18px;";
+  drafts.forEach((d) => {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.className = "modal-link";
+    a.style.cssText = "display:inline;word-break:normal;margin:0;";
+    a.href = d.confirmUrl;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = d.variantLabel;
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  publishModalMessageEl.after(list);
+  publishModalWarningEl.hidden = true;
   publishModalEl.hidden = false;
 }
 
@@ -795,27 +1118,26 @@ publishBtn.addEventListener("click", async () => {
   setElementLoading(editorEl, true);
 
   try {
+    const values = {};
+    const urls = {};
+    for (const block of currentBlocks) {
+      if (block.variantScoped) continue; // supplied per-variant server-side, not part of the shared draft
+      if (!block.selector && !block.childRange) continue;
+      const indices = block.repeatable ? Array.from({ length: block.count || 0 }, (_, i) => i) : [undefined];
+      for (const index of indices) {
+        const key = dataFieldKey(block.id, index);
+        values[key] = blockValue(block.id, index, block.contentType === "html");
+        const url = blockUrl(block.id, index);
+        if (url) urls[key] = url;
+      }
+    }
+
     const body = {
       subject: subjectInput.value,
       previewText: previewInput.value,
-      date: fieldValue("date"),
-      headline: fieldValue("headline"),
-      description: fieldValue("description"),
-      fillerTitles: [fieldValue("fillerTitle", 0), fieldValue("fillerTitle", 1), fieldValue("fillerTitle", 2)],
-      fillerUrls: [fillerUrl(0), fillerUrl(1), fillerUrl(2)],
-      // Empty strings for the new wireframe (no such fields there) — publish.ts
-      // only applies these when the profile actually has description elements.
-      fillerDescriptions: [
-        fieldValue("fillerDescription", 0),
-        fieldValue("fillerDescription", 1),
-        fieldValue("fillerDescription", 2),
-      ],
+      values,
+      urls,
       emailTemplateId: templateMeta.emailTemplateId,
-      template: templateMeta.template,
-      headlineUrl: fieldValue("headline")
-        ? frame.contentDocument.querySelector('[data-field="headline"]').getAttribute("href")
-        : templateMeta.urls.headlineUrl,
-      imageUrl: templateMeta.urls.imageUrl,
     };
 
     const res = await fetch("/api/publish", {
@@ -826,7 +1148,11 @@ publishBtn.addEventListener("click", async () => {
     const result = await res.json();
     if (!res.ok || !result.ok) throw new Error(result.error || "Publish failed");
 
-    openPublishModal(result.confirmUrl, result.warning);
+    if (Array.isArray(result.drafts)) {
+      openPublishModalMulti(result.drafts);
+    } else {
+      openPublishModal(result.confirmUrl, result.warning);
+    }
   } catch (err) {
     setStatus("error", err.message || "Publish failed");
   } finally {
@@ -835,7 +1161,7 @@ publishBtn.addEventListener("click", async () => {
   }
 });
 
-loadTemplate(undefined).catch((err) => {
+loadCompose().catch((err) => {
   hideFullLoader();
   setStatus("error", err.message || "Failed to load broadcast");
 });

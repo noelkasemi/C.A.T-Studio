@@ -23,12 +23,13 @@
     { key: "mailchimp", label: "Mailchimp", live: true, domain: "mailchimp.com", accent: "#FFE01B" },
     { key: "ubersuggest", label: "Ubersuggest", live: false, integratedPlatformWide: true, domain: "app.neilpatel.com", accent: "#7C3AED" },
     { key: "pagespeed", label: "PageSpeed Insights", live: false, integratedPlatformWide: true, domain: "pagespeed.web.dev", accent: "#FBBC05" },
-    { key: "gsc", label: "Google Search Console", live: false, domain: "search.google.com", accent: "#4285F4" },
+    { key: "gsc", label: "Google Search Console", live: true, standalone: true, domain: "search.google.com", accent: "#4285F4" },
   ];
 
   const LIVE_OAUTH_AUTHORIZE_URL = {
     kit: "/api/kit/authorize",
     mailchimp: "/api/mailchimp/authorize",
+    gsc: "/api/gsc/authorize",
   };
 
   const els = {
@@ -101,6 +102,7 @@
   function renderPlatformGrid() {
     const connectedKey = platformKeyFor(client.platformConnection?.platform);
     const isConnected = client.platformConnection?.status === "connected";
+    const gscConnected = client.gscConnection?.status === "connected";
 
     els.platformGrid.innerHTML = "";
     PLATFORMS.forEach((p) => {
@@ -111,7 +113,18 @@
       const isThisOne = connectedKey === p.key;
       let statusText;
       let active = false;
-      if (p.live && isThisOne && isConnected) {
+      if (p.standalone && p.key === "gsc") {
+        active = gscConnected && !!client.gscConnection.matchedSite;
+        if (gscConnected) {
+          const matched = client.gscConnection.matchedSite;
+          statusText = matched
+            ? `Connected as ${client.gscConnection.accountEmail || "…"} — tracking ${matched}`
+            : `Connected as ${client.gscConnection.accountEmail || "…"} — no Search Console property matches this client's website`;
+          if (!matched) tile.title = "This Google account can't see a verified Search Console property matching the website set above. Verify it in Search Console, or fix the website field, then reconnect.";
+        } else {
+          statusText = "Not connected";
+        }
+      } else if (p.live && isThisOne && isConnected) {
         active = true;
         statusText = `Connected as ${client.platformConnection.accountName || "…"}`;
       } else if (p.live) {
@@ -149,6 +162,13 @@
   }
 
   async function handlePlatformClick(platform) {
+    // GSC is a standalone data source, not the exclusive newsletter platform —
+    // no platformConnection bookkeeping to do, just go straight to its own OAuth.
+    if (platform.standalone) {
+      if (client.gscConnection?.status === "connected") return; // already connected, no disconnect flow yet
+      window.location.href = `${LIVE_OAUTH_AUTHORIZE_URL[platform.key]}?clientId=${encodeURIComponent(client.id)}`;
+      return;
+    }
     // Already connected here — nothing to do from this click (there's no
     // disconnect flow yet).
     if (platformKeyFor(client.platformConnection?.platform) === platform.key && client.platformConnection.status === "connected") {
@@ -242,8 +262,34 @@
       const data = await api("/api/clients");
       client = data.clients.find((c) => c.isActive) || data.clients[0] || null;
       render();
+      handleGscRedirectParams();
     } catch (err) {
       console.error("[profile] failed to load", err);
     }
   };
+
+  // GSC's OAuth callback redirects back here with ?gscConnected=<clientId> or
+  // ?gscConnectError=<message> — same pattern as clients.js's Kit/Mailchimp
+  // handling, but landing on the Profile page (where the GSC tile lives)
+  // instead of the Clients list.
+  function handleGscRedirectParams() {
+    const params = new URLSearchParams(window.location.search);
+    const connectedClientId = params.get("gscConnected");
+    const connectError = params.get("gscConnectError");
+    if (!connectedClientId && !connectError) return;
+
+    window.history.replaceState({}, "", window.location.pathname);
+
+    if (connectError) {
+      window.alert(`Google Search Console connection failed: ${connectError}`);
+      return;
+    }
+    if (client && client.id !== connectedClientId) return; // a different client than the one shown — nothing to refresh
+    render();
+  }
+
+  if (/[?&](gscConnected|gscConnectError)=/.test(window.location.search) && typeof switchView === "function") {
+    switchView("profile");
+    if (window.loadActiveClientProfile) window.loadActiveClientProfile();
+  }
 })();

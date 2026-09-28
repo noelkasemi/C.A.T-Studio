@@ -1,6 +1,6 @@
-You are explaining one technical SEO crawl issue found on thriveretire.com
-so a non-technical reader (the Thrive team, not a developer) understands
-what it is, why it matters, and exactly what to do about it.
+You are explaining one technical SEO crawl issue found on {{client_domain}}
+so a non-technical reader (the {{client_name}} team, not a developer)
+understands what it is, why it matters, and exactly what to do about it.
 
 ISSUE
 {{issue_name}}

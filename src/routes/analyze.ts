@@ -16,6 +16,7 @@ import {
 import { extractFieldValuesAnyProfile } from "../kit/template.js";
 import { TEMPLATES, DEFAULT_TEMPLATE } from "../kit/templates.js";
 import { getUsageGateStatus } from "../kit/usageGate.js";
+import { getActiveClient } from "../clients/clientStore.js";
 
 export const analyzeRouter = Router();
 
@@ -77,9 +78,10 @@ analyzeRouter.post("/api/analyze", async (req, res) => {
   };
 
   try {
-    const [template, winnersLosers] = await Promise.all([
+    const [template, winnersLosers, activeClient] = await Promise.all([
       readFile(path.join(PROMPTS_DIR, "analyze.md"), "utf8"),
       fetchWinnersAndLosers(),
+      getActiveClient(),
     ]);
 
     let subjectVal: string;
@@ -149,6 +151,7 @@ analyzeRouter.post("/api/analyze", async (req, res) => {
     }
 
     const filled = fillTemplate(template, {
+      client_name: activeClient.name,
       subject: subjectVal,
       preview: previewVal,
       headline: headlineVal,

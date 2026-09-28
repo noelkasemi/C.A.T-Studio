@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Client, KitTokens, MailchimpTokens, PublicClient } from "./types.js";
+import type { Client, GscIndexInspectionCache, KitTokens, MailchimpTokens, PublicClient } from "./types.js";
 
 export type ClientFormInput = {
   name: string;
@@ -246,4 +246,18 @@ export async function saveMailchimpConnection(
   client.platformConnection = { platform: "Mailchimp", status: "connected", accountName };
   await writeAll(clients);
   return client;
+}
+
+/** Merges fresh inspection results into the client's cache — callers pass only the URLs they just (re-)inspected; existing entries for other URLs are preserved. */
+export async function updateGscIndexInspectionCache(
+  clientId: string,
+  freshResults: GscIndexInspectionCache["results"],
+): Promise<void> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  client.gscIndexInspectionCache = {
+    results: { ...client.gscIndexInspectionCache?.results, ...freshResults },
+  };
+  await writeAll(clients);
 }

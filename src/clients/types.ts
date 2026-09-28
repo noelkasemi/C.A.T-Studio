@@ -44,6 +44,17 @@ export type MailchimpTokens = {
   dc: string;
 };
 
+/**
+ * Per-URL Google URL Inspection results, cached because the Inspection API is
+ * one call per URL with a daily/per-minute quota — re-inspecting every known
+ * URL on every audit run isn't viable for a ~150-page site. Entries older
+ * than 48h are treated as stale by getIndexCoverage and re-inspected on the
+ * next refresh.
+ */
+export type GscIndexInspectionCache = {
+  results: Record<string, { verdict: "indexed" | "excluded"; reason?: string; inspectedAt: string }>;
+};
+
 export type Client = {
   id: string;
   name: string;
@@ -59,6 +70,7 @@ export type Client = {
   platformConnection: PlatformConnection;
   kitTokens?: KitTokens;
   mailchimpTokens?: MailchimpTokens;
+  gscIndexInspectionCache?: GscIndexInspectionCache;
   /**
    * Exactly one client is active at a time — the one Compose/Dashboard/
    * Analyze/SEO currently operate against, since those pages don't yet have

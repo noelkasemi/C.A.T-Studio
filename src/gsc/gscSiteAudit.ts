@@ -86,3 +86,51 @@ export async function getSearchPerformance(
       .filter((r) => r.query),
   };
 }
+
+// Rough "typical CTR for this position band" floor — a query sitting well
+// below what's normal for its position is the quick-win signal (real
+// impressions, under-performing click-through), not every position 4-20
+// query. Starting values, not tuned against real data yet — flagged for
+// iteration per the spec.
+const TYPICAL_CTR_FLOOR: Array<{ maxPosition: number; floor: number }> = [
+  { maxPosition: 6, floor: 0.15 },
+  { maxPosition: 10, floor: 0.08 },
+  { maxPosition: 20, floor: 0.03 },
+];
+
+function typicalCtrFloor(position: number): number {
+  return TYPICAL_CTR_FLOOR.find((b) => position <= b.maxPosition)?.floor ?? 0;
+}
+
+/** Cheap token-overlap similarity: shared significant words / total unique significant words across both strings. Guards against short-common-word false positives (e.g. "the", "for") by requiring words of length > 3. */
+function fuzzyMatchScore(a: string, b: string): number {
+  const tokenize = (s: string) => new Set(s.toLowerCase().split(/\W+/).filter((w) => w.length > 3));
+  const setA = tokenize(a);
+  const setB = tokenize(b);
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let shared = 0;
+  for (const w of setA) if (setB.has(w)) shared++;
+  return shared / new Set([...setA, ...setB]).size;
+}
+
+const MATCH_THRESHOLD = 0.34; // roughly "at least a third of the significant words overlap" — tuned to avoid single-common-word false positives, adjust if real data shows it's too loose/tight.
+
+export type StrikingDistanceRow = SearchPerformanceQueryRow & { matchedGap?: string };
+
+export function getStrikingDistance(queryRows: SearchPerformanceQueryRow[], contentGaps: string[]): StrikingDistanceRow[] {
+  return queryRows
+    .filter((r) => r.position >= 4 && r.position <= 20 && r.impressions > 0 && r.ctr < typicalCtrFloor(r.position))
+    .sort((a, b) => b.impressions - a.impressions)
+    .map((r) => {
+      let bestGap: string | undefined;
+      let bestScore = 0;
+      for (const gap of contentGaps) {
+        const score = fuzzyMatchScore(r.query, gap);
+        if (score > bestScore) {
+          bestScore = score;
+          bestGap = gap;
+        }
+      }
+      return { ...r, matchedGap: bestScore >= MATCH_THRESHOLD ? bestGap : undefined };
+    });
+}

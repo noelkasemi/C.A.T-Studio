@@ -88,3 +88,24 @@ export async function queryGscSearchAnalytics(
   const data = (await res.json()) as { rows?: GscSearchAnalyticsRow[] };
   return data.rows ?? [];
 }
+
+export type GscInspectionVerdict = { verdict: "indexed" | "excluded"; reason?: string };
+
+/** One URL Inspection API call — Google's only per-URL index-status endpoint, rate-limited (~2000/day, ~600/min per property); callers must throttle their own loop, this function does not. */
+export async function inspectUrl(accessToken: string, siteUrl: string, inspectionUrl: string): Promise<GscInspectionVerdict> {
+  const res = await fetch("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ inspectionUrl, siteUrl }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`URL Inspection API returned ${res.status}: ${text.slice(0, 300)}`);
+  }
+  const data = (await res.json()) as {
+    inspectionResult?: { indexStatusResult?: { verdict?: string; coverageState?: string } };
+  };
+  const indexStatus = data.inspectionResult?.indexStatusResult;
+  const verdict = indexStatus?.verdict === "PASS" ? "indexed" : "excluded";
+  return { verdict, reason: verdict === "excluded" ? indexStatus?.coverageState ?? "Unknown reason" : undefined };
+}

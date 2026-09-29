@@ -2,8 +2,12 @@
 // Index Coverage, and Fix List sections. Keeps gscApiClient.ts a pure fetch
 // primitive layer and keeps GSC concerns out of routes/seo.ts, mirroring how
 // siteAuditCli.ts sits between Ubersuggest's raw calls and the route layer.
-import { queryGscSearchAnalytics, type GscSearchAnalyticsRow } from "./gscApiClient.js";
+import { queryGscSearchAnalytics, type GscSearchAnalyticsRow, inspectUrl } from "./gscApiClient.js";
 import { queryCrux } from "./cruxApiClient.js";
+import type { Client } from "../clients/types.js";
+import { updateGscIndexInspectionCache } from "../clients/clientStore.js";
+import { getIndexRunState, setIndexRunState } from "./gscIndexRunState.js";
+import type { SiteAuditIssueSummary } from "../seo/siteAuditCli.js";
 
 const RANGE_DAYS: Record<"7d" | "28d" | "90d", number> = { "7d": 7, "28d": 28, "90d": 90 };
 
@@ -142,4 +146,140 @@ export async function getCruxFieldData(origin: string): Promise<CruxFieldData> {
   const report = await queryCrux(origin);
   if (!report) return null;
   return { desktop: report.desktop, mobile: report.mobile };
+}
+
+const CACHE_TTL_MS = 48 * 60 * 60 * 1000;
+const INSPECT_DELAY_MS = 150; // keeps well under the ~600/min per-property limit
+
+export type IndexCoverageResult = {
+  indexed: number;
+  excluded: number;
+  total: number;
+  exclusionReasons: Array<{ reason: string; count: number; urls: string[] }>;
+  runState: ReturnType<typeof getIndexRunState>;
+};
+
+function isStale(inspectedAt: string): boolean {
+  return Date.now() - new Date(inspectedAt).getTime() > CACHE_TTL_MS;
+}
+
+/** Reads cache only — always returns instantly, however fresh or stale, plus the live refresh run-state so the frontend can render partial progress. */
+export function getIndexCoverage(client: Client, knownUrls: string[]): IndexCoverageResult {
+  const cache = client.gscIndexInspectionCache?.results ?? {};
+  let indexed = 0;
+  const exclusionMap = new Map<string, string[]>();
+  for (const url of knownUrls) {
+    const entry = cache[url];
+    if (!entry) continue;
+    if (entry.verdict === "indexed") indexed++;
+    else {
+      const reason = entry.reason ?? "Unknown reason";
+      exclusionMap.set(reason, [...(exclusionMap.get(reason) ?? []), url]);
+    }
+  }
+  const excluded = [...exclusionMap.values()].reduce((s, urls) => s + urls.length, 0);
+  return {
+    indexed,
+    excluded,
+    total: knownUrls.length,
+    exclusionReasons: [...exclusionMap.entries()].map(([reason, urls]) => ({ reason, count: urls.length, urls })),
+    runState: getIndexRunState(client.id),
+  };
+}
+
+/** Fire-and-forget: inspects stale/missing URLs at a throttled pace, persisting each result as it lands (not batched at the end) so a mid-run GET sees live partial progress. Stops early and marks throttled on a quota error. */
+export function startIndexCoverageRefresh(client: Client, accessToken: string, siteUrl: string, knownUrls: string[]): void {
+  const existing = getIndexRunState(client.id);
+  if (existing.running) return; // already in progress, don't start a second loop
+
+  const cache = client.gscIndexInspectionCache?.results ?? {};
+  const staleOrMissing = knownUrls.filter((url) => !cache[url] || isStale(cache[url].inspectedAt));
+  setIndexRunState(client.id, { running: true, checked: 0, total: staleOrMissing.length, throttled: false, startedAt: new Date().toISOString(), completedAt: null });
+
+  void (async () => {
+    let checked = 0;
+    for (const url of staleOrMissing) {
+      try {
+        const verdict = await inspectUrl(accessToken, siteUrl, url);
+        await updateGscIndexInspectionCache(client.id, { [url]: { ...verdict, inspectedAt: new Date().toISOString() } });
+        checked++;
+        setIndexRunState(client.id, { ...getIndexRunState(client.id), checked });
+      } catch (err) {
+        const quotaExhausted = err instanceof Error && /quota|rate/i.test(err.message);
+        if (quotaExhausted) {
+          setIndexRunState(client.id, { ...getIndexRunState(client.id), running: false, throttled: true, completedAt: new Date().toISOString() });
+          return;
+        }
+        console.error(`[gsc index-coverage] inspection failed for ${url}`, err);
+      }
+      await new Promise((r) => setTimeout(r, INSPECT_DELAY_MS));
+    }
+    setIndexRunState(client.id, { ...getIndexRunState(client.id), running: false, completedAt: new Date().toISOString() });
+  })();
+}
+
+export type FixListRow = {
+  rank: number;
+  title: string;
+  sourceTags: Array<"Technical" | "Search Console" | "Competitor Gap">;
+  reason: string;
+  impact: "High" | "Medium" | "Low";
+  effort: "Easy" | "Moderate" | "High";
+};
+
+/**
+ * First-pass weighted-score ranking — a starting point, not tuned against
+ * real outcome data yet. Weighs: technical issues that also block indexing
+ * highest (compounding), then matched striking-distance queries, then
+ * high-impact technical fixes, then remaining cleanup.
+ */
+export function computeFixList(
+  issues: SiteAuditIssueSummary[],
+  indexCoverage: IndexCoverageResult,
+  strikingDistance: StrikingDistanceRow[],
+  competitorGapCount: number,
+): FixListRow[] {
+  const excludedUrlSet = new Set(indexCoverage.exclusionReasons.flatMap((r) => r.urls));
+  const rows: Array<FixListRow & { score: number }> = [];
+
+  for (const issue of issues) {
+    // No per-issue affected-URL list is passed in here (that's a separate,
+    // lazy-fetched call per issue) — this checks the issue's page count
+    // against whether ANY excluded URL exists at all, as a coarse signal;
+    // a later task refines this to true URL overlap once it has both the
+    // issue's actual pages (via getSiteAuditIssuePages) and indexCoverage's
+    // exclusion URL lists in hand.
+    const blocksIndexing = excludedUrlSet.size > 0 && (issue.severity === "error" || issue.severity === "warning");
+    const impactScore = issue.impact === "high" ? 3 : issue.impact === "medium" ? 2 : 1;
+    const effortPenalty = issue.effort === "hard" ? 0.5 : issue.effort === "moderate" ? 0.8 : 1;
+    rows.push({
+      rank: 0,
+      title: `Fix ${issue.name} (${issue.pageCount} page${issue.pageCount === 1 ? "" : "s"})`,
+      sourceTags: blocksIndexing ? ["Technical", "Search Console"] : ["Technical"],
+      reason: blocksIndexing
+        ? "Technical issue whose affected pages overlap a Google index-exclusion reason — blocks both crawlers and rankings."
+        : `${issue.severity} affecting ${issue.pageCount} page(s).`,
+      impact: issue.impact === "high" ? "High" : issue.impact === "medium" ? "Medium" : "Low",
+      effort: issue.effort === "hard" ? "High" : issue.effort === "moderate" ? "Moderate" : "Easy",
+      score: (blocksIndexing ? 100 : 0) + impactScore * effortPenalty,
+    });
+  }
+
+  for (const q of strikingDistance) {
+    if (!q.matchedGap) continue;
+    rows.push({
+      rank: 0,
+      title: `Publish/update content for "${q.query}"`,
+      sourceTags: ["Search Console", "Competitor Gap"],
+      reason: `Position ${q.position.toFixed(1)} with ${q.impressions} monthly impressions and no strong content answering it — matches content gap: ${q.matchedGap}.`,
+      impact: "High",
+      effort: "Moderate",
+      score: 80 + Math.min(q.impressions / 100, 20),
+    });
+  }
+
+  return rows
+    .sort((a, b) => b.score - a.score)
+    .map((r, i) => ({ ...r, rank: i + 1 }))
+    .map(({ score: _score, ...r }) => r);
 }

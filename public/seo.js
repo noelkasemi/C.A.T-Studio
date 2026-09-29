@@ -35,6 +35,92 @@ const SEO_TITLES_DEFAULT_SHOW = 6;
 const SEO_KEYWORDS_DEFAULT_SHOW = 5;
 const SEO_AEO_DEFAULT_SHOW = 6;
 
+// Generic "show first N, click for more" toggle for every other list on this
+// page — titles/keywords/AEO above have their own bespoke version (a
+// dedicated HTML button element per list); this one keeps state in a plain
+// object keyed by list name instead, so a new truncated list doesn't need
+// its own button markup added to index.html.
+const seoMoreState = {};
+function seoTruncated(items, key, limit) {
+  const expanded = seoMoreState[key];
+  const shown = expanded ? items : items.slice(0, limit);
+  const remaining = items.length - limit;
+  const moreBtnHtml =
+    !expanded && remaining > 0
+      ? `<button type="button" class="seo-link-btn seo-show-more-btn" data-more-key="${key}">+${remaining} more</button>`
+      : "";
+  return { shown, moreBtnHtml };
+}
+/** Call once after setting a container's innerHTML that may contain a seoTruncated() button — wires it to expand and re-render. */
+function seoWireMoreButtons(container, rerender) {
+  container.querySelectorAll("[data-more-key]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      seoMoreState[btn.dataset.moreKey] = true;
+      rerender();
+    });
+  });
+}
+
+// Generic (!) info tooltip, same .dash-info-btn / .dash-tooltip pattern
+// already used on the Profile/Dashboard/Clients pages — this page didn't
+// have it wired up yet.
+const SEO_TOOLTIP_COPY = {
+  "titles": "Suggested titles are grounded in real top-performing content for this exact topic, not generated from thin air — pick one to carry through keyword research, AEO, and the brief.",
+  "keywords": "Every keyword Ubersuggest returns for this topic, minus zero-volume terms. Not pre-filtered by difficulty — sort by volume or difficulty yourself to judge the tradeoff.",
+  "aeo": "Real questions AI assistants (ChatGPT, Perplexity, etc.) get asked about this topic. Writing the article to directly answer these is what AEO (answer-engine optimization) means in practice.",
+  "competitor-snapshot": "The real top-10 Google results for this exact phrase right now — not an estimate. Used to gauge what you're actually competing against before writing.",
+  "health-score": "Ubersuggest's overall technical health score for the last completed crawl, 0-100. Green ≥90, gold 70-89, terracotta below 70.",
+  "traffic-value": "Ubersuggest's estimate of this site's organic traffic value. Shows — when Ubersuggest's plan doesn't return this figure, rather than guessing.",
+  "indexed-pages": "How many of this site's known pages Google has actually indexed, from Search Console's URL Inspection API — a truer signal than a crawler simply finding a page.",
+  "crawl-issues": "Everything Ubersuggest's crawler flagged on the last run, grouped by severity. Click a row to see why it matters and which pages are affected.",
+  "page-speed": "A single synthetic Lighthouse test run against one URL — a snapshot, not real-user data. See Field below for what actual visitors experience.",
+  "core-web-vitals": "Google's three ranking-relevant speed metrics (LCP, CLS, INP) from that same single Lighthouse run.",
+  "field-vitals": "Real Chrome users' actual experience on this site over the last 28 days, from Google's Chrome UX Report — the metric Google's ranking systems actually use, unlike the single-test Lab view.",
+  "search-performance": "Real clicks, impressions, and ranking position from Google Search Console — not estimated. Compare against the prior period of equal length.",
+  "top-queries": "Every query this site got real impressions for in the selected window, sorted however you click a column header.",
+  "striking-distance": "Queries ranking positions 4-20 with real impressions but a click-through rate below what's typical for that position — these move fastest with a content update to an existing page, not a whole new article.",
+  "index-coverage": "Indexed vs. excluded page counts from Google's URL Inspection API, with the real reason Google gives for each excluded page.",
+  "competitive-standing": "How this site compares to realistic peer competitors on domain authority, traffic, and keyword overlap — not aspirational giants, sites actually worth competing against.",
+  "competitor-audit": "Claude reads a competitor's site directly and compares content quality, topical authority, and AEO surface against ours — click a competitor above to run it.",
+  "fix-list": "Every technical issue and content opportunity above, merged into one ranked list — a first-pass weighting of impact vs. effort, not a guarantee of order.",
+};
+// Bound directly per-button (not via document delegation) to match the
+// existing profile.js/clients.js pattern — dashboard.js's own generic
+// .dash-info-btn handler calls stopPropagation(), which would otherwise
+// prevent a document-level delegated listener from ever seeing the click.
+let seoOpenTooltip = null;
+document.querySelectorAll("[data-seo-tooltip]").forEach((btn) => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (seoOpenTooltip) {
+      seoOpenTooltip.remove();
+      seoOpenTooltip = null;
+      if (btn.dataset.wasOpen) {
+        delete btn.dataset.wasOpen;
+        return;
+      }
+    }
+    const tip = document.createElement("div");
+    tip.className = "dash-tooltip";
+    tip.textContent = SEO_TOOLTIP_COPY[btn.dataset.seoTooltip] || "";
+    document.body.appendChild(tip);
+    const rect = btn.getBoundingClientRect();
+    tip.style.top = `${rect.bottom + window.scrollY + 8}px`;
+    tip.style.left = `${Math.min(rect.left, window.innerWidth - 280)}px`;
+    seoOpenTooltip = tip;
+    btn.dataset.wasOpen = "true";
+    setTimeout(() => {
+      delete btn.dataset.wasOpen;
+    }, 0);
+  });
+});
+document.addEventListener("click", () => {
+  if (seoOpenTooltip) {
+    seoOpenTooltip.remove();
+    seoOpenTooltip = null;
+  }
+});
+
 let seoState = {
   topic: "",
   titles: [],
@@ -445,7 +531,8 @@ function renderSeoCompetitors() {
     </div>`;
   }
 
-  const tableRows = (data.top10 || [])
+  const { shown, moreBtnHtml } = seoTruncated(data.top10 || [], "competitor-snapshot", 5);
+  const tableRows = shown
     .map(
       (r) => `<div class="dash-table-row seo-competitor-table-row">
         <div class="dash-table-subject">${seoEscapeHtml(r.domain || "")}</div>
@@ -461,7 +548,9 @@ function renderSeoCompetitors() {
         <span>Domain</span><span>Pos</span><span>Authority</span>
       </div>
       ${tableRows}
-    </div>`;
+    </div>
+    ${moreBtnHtml}`;
+  seoWireMoreButtons(seoEls.competitorsBody, renderSeoCompetitors);
 }
 
 // --- Section 6: article brief (pure synthesis) ---
@@ -625,7 +714,7 @@ const auditEls = {
   healthStatusLabel: document.getElementById("seo-audit-health-status-label"),
   kpiTraffic: document.getElementById("seo-audit-kpi-traffic"),
   kpiErrors: document.getElementById("seo-audit-kpi-errors"),
-  kpiWarnings: document.getElementById("seo-audit-kpi-warnings"),
+  gscPill: document.getElementById("seo-audit-gsc-pill"),
   indexedValue: document.getElementById("seo-audit-kpi-indexed-value"),
   indexedNote: document.getElementById("seo-audit-kpi-indexed-note"),
 
@@ -639,7 +728,6 @@ const auditEls = {
 
   pagespeedCard: document.getElementById("seo-audit-pagespeed-card"),
   pagespeedRow: document.getElementById("seo-audit-pagespeed-row"),
-  vitalsCard: document.getElementById("seo-audit-vitals-card"),
   vitalsRow: document.getElementById("seo-audit-vitals-row"),
   vitalsToggleBtns: document.querySelectorAll("[data-vitals-view]"),
   labVitalsBody: document.getElementById("seo-audit-lab-vitals-body"),
@@ -692,12 +780,13 @@ function healthRingSvg(score) {
   const band = healthScoreBand(score);
   const color = band === "good" ? "var(--dash-good)" : band === "moderate" ? "var(--dash-positive)" : "var(--dash-negative)";
   const label = band === "good" ? "Excellent" : band === "moderate" ? "Good" : "Needs work";
-  const r = 26;
+  const r = 20;
   const circumference = 2 * Math.PI * r;
   const offset = circumference * (1 - Math.max(0, Math.min(100, score)) / 100);
   return {
+    band,
     label,
-    svg: `<svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--dash-card-border)" stroke-width="5"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" transform="rotate(-90 32 32)"/></svg>`,
+    svg: `<svg viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="${r}" fill="none" stroke="var(--dash-card-border)" stroke-width="4.5"/><circle cx="24" cy="24" r="${r}" fill="none" stroke="${color}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" transform="rotate(-90 24 24)"/></svg>`,
   };
 }
 
@@ -833,31 +922,33 @@ function seoAuditRenderResults(payload) {
   auditEls.overview.hidden = false;
   if (payload.healthScore != null) {
     const score = Math.round(payload.healthScore);
-    auditEls.kpiHealth.textContent = `${score}/100`;
+    auditEls.kpiHealth.innerHTML = `${score}<span>/100</span>`;
     const ring = healthRingSvg(score);
     auditEls.healthFace.innerHTML = ring.svg;
     auditEls.healthFace.hidden = false;
     auditEls.healthStatusLabel.textContent = ring.label;
+    auditEls.healthStatusLabel.dataset.band = ring.band;
   } else {
     auditEls.kpiHealth.textContent = "—";
     auditEls.healthFace.hidden = true;
     auditEls.healthStatusLabel.textContent = "";
   }
+  document.getElementById("seo-audit-kpi-traffic-note").hidden = payload.trafficValue != null;
+  auditState.trafficValue = payload.trafficValue ?? null;
   auditEls.kpiTraffic.textContent = payload.trafficValue != null ? `$${Number(payload.trafficValue).toLocaleString()}` : "—";
   auditEls.kpiErrors.textContent = payload.errors ?? "—";
-  auditEls.kpiErrors.style.color = payload.errors > 0 ? "var(--dash-negative)" : "";
-  auditEls.kpiWarnings.textContent = payload.warnings ?? "—";
+  auditEls.kpiErrors.classList.toggle("is-error", payload.errors > 0);
 
   auditState.issues = payload.issues || [];
   auditState.healthScore = payload.healthScore ?? null;
   auditState.issueExplanations = {};
   auditState.expandedIssues = new Set();
   auditState.gapResults = {};
+  auditState.striking = null;
   auditEls.technicalCard.hidden = false;
   renderSeoAuditIssues();
 
   auditEls.pagespeedCard.hidden = false;
-  auditEls.vitalsCard.hidden = false;
   loadSeoAuditVitals();
 
   loadSeoAuditIndexCoverage();
@@ -880,7 +971,7 @@ function donutSvg(indexed, total) {
   const pct = total > 0 ? indexed / total : 0;
   const r = 42, circumference = 2 * Math.PI * r;
   const offset = circumference * (1 - pct);
-  return `<svg viewBox="0 0 100 100" width="100" height="100"><circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--dash-card-border)" stroke-width="10"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--dash-accent)" stroke-width="10" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" transform="rotate(-90 50 50)"/></svg>`;
+  return `<svg viewBox="0 0 100 100" width="88" height="88"><circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--dash-card-border)" stroke-width="10"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--dash-accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" transform="rotate(-90 50 50)"/></svg>`;
 }
 
 function renderIndexCoverageSection(payload) {
@@ -901,16 +992,25 @@ function renderIndexCoverageSection(payload) {
     payload.uninspected > 0 && !payload.runState.running && !payload.runState.throttled
       ? `<p class="seo-audit-empty-note">${payload.uninspected} page${payload.uninspected === 1 ? "" : "s"} not yet checked</p>`
       : "";
+  const { shown, moreBtnHtml } = seoTruncated(payload.exclusionReasons, "index-coverage-reasons", 5);
   el.innerHTML = `
-    <div class="seo-index-donut">${donutSvg(payload.indexed, payload.total)}<div><strong>${payload.indexed}</strong> Indexed <strong>${payload.excluded}</strong> Excluded</div></div>
+    <div class="seo-index-donut">${donutSvg(payload.indexed, payload.total)}<div class="sa-idx-num"><strong>${payload.indexed}</strong><span>Indexed</span></div><div class="sa-idx-num is-excluded"><strong>${payload.excluded}</strong><span>Excluded</span></div></div>
     ${progressLine}
     ${uninspectedNote}
     <div class="seo-index-reasons">
-      ${payload.exclusionReasons.map((r) => `<div class="seo-audit-vitals-row"><span>${seoEscapeHtml(r.reason)}</span><span>${r.count} page${r.count === 1 ? "" : "s"}</span></div>`).join("")}
+      <div class="sa-label">Exclusion reasons</div>
+      ${shown.map((r) => {
+        // Only cross-reference when the counts genuinely line up with a duplicate crawl issue.
+        const dup = /duplicate/i.test(r.reason) ? auditState.issues.find((i) => /duplicate/i.test(i.issue) && i.pageCount === r.count) : null;
+        return `<div class="sa-reason${dup ? " is-linked" : ""}"><div class="sa-reason-row"><span>${seoEscapeHtml(r.reason)}</span><span>${r.count} page${r.count === 1 ? "" : "s"}</span></div>${dup ? `<div class="sa-reason-note">↳ same ${r.count} pages flagged under ${seoEscapeHtml(dup.issue)} above</div>` : ""}</div>`;
+      }).join("")}
+      ${moreBtnHtml}
     </div>`;
+  seoWireMoreButtons(el, () => renderIndexCoverageSection(payload));
 }
 
 let auditIndexCoveragePolling = false;
+let auditIndexAutoStarted = false;
 
 async function loadSeoAuditIndexCoverage() {
   let payload;
@@ -927,6 +1027,11 @@ async function loadSeoAuditIndexCoverage() {
     auditEls.indexedNote.textContent = payload.reason === "not_connected" ? "Connect Search Console to see this" : "Not available";
     renderIndexCoverageSection(payload);
     return payload;
+  }
+  // Nothing inspected yet (first visit, or the crawl-time refresh never ran): start it now.
+  if (payload.uninspected > 0 && !payload.runState.running && !payload.runState.throttled && !auditIndexAutoStarted) {
+    auditIndexAutoStarted = true;
+    fetch("/api/seo/gsc/index-coverage/refresh", { method: "POST" }).then(() => setTimeout(loadSeoAuditIndexCoverage, 1500)).catch(() => {});
   }
   auditEls.indexedValue.textContent = `${payload.indexed} / ${payload.total}`;
   if (payload.runState.running) {
@@ -992,19 +1097,26 @@ function seoAuditEffortForIssue(issue) {
 }
 
 function renderSeoAuditIssues() {
+  const counts = { all: auditState.issues.length, errors: auditState.issues.filter((i) => i.severity === "error").length, warnings: auditState.issues.filter((i) => i.severity === "warning").length };
+  auditEls.issueFilterBtns.forEach((btn) => {
+    const label = btn.dataset.issueFilter === "all" ? "All" : btn.dataset.issueFilter === "errors" ? "Errors" : "Warnings";
+    btn.textContent = `${label} · ${counts[btn.dataset.issueFilter]}`;
+  });
   const sorted = sortedAuditIssues();
   auditEls.issuesEmpty.hidden = sorted.length > 0;
-  auditEls.issuesList.innerHTML = sorted
-    .map((issue, i) => {
+  const { shown, moreBtnHtml } = seoTruncated(sorted, "audit-issues", 5);
+  auditEls.issuesList.innerHTML = shown
+    .map((issue) => {
       const isExpanded = auditState.expandedIssues.has(issue.id);
       const explanation = auditState.issueExplanations[issue.id];
-      return `<div class="seo-audit-issue-row severity-${issue.severity}${isExpanded ? " is-expanded" : ""}" data-issue-index="${i}">
+      return `<div class="seo-audit-issue-row severity-${issue.severity}${isExpanded ? " is-expanded" : ""}" data-issue-id="${seoEscapeHtml(issue.id)}">
         <button type="button" class="seo-audit-issue-summary">
-          <span class="seo-audit-issue-chevron">›</span>
+          <span class="sa-dot severity-${issue.severity}"></span>
           <span class="seo-audit-issue-name">${seoEscapeHtml(issue.issue)}</span>
           <span class="seo-audit-issue-count">${issue.pageCount} page${issue.pageCount === 1 ? "" : "s"}</span>
           <span class="seo-audit-severity-tag severity-${issue.severity}">${seoEscapeHtml(issue.severity)}</span>
           <span class="seo-audit-effort-tag">${seoAuditEffortForIssue(issue)}</span>
+          <span class="seo-audit-issue-chevron">⌄</span>
         </button>
         <div class="seo-audit-issue-detail" ${isExpanded ? "" : "hidden"}>
           ${
@@ -1017,13 +1129,13 @@ function renderSeoAuditIssues() {
         </div>
       </div>`;
     })
-    .join("");
+    .join("") + moreBtnHtml;
 
   auditEls.issuesList.querySelectorAll(".seo-audit-issue-row").forEach((row) => {
-    const idx = Number(row.dataset.issueIndex);
-    const issue = sorted[idx];
+    const issue = sorted.find((i) => i.id === row.dataset.issueId);
     row.querySelector(".seo-audit-issue-summary").addEventListener("click", () => toggleSeoAuditIssue(issue));
   });
+  seoWireMoreButtons(auditEls.issuesList, renderSeoAuditIssues);
 }
 
 async function toggleSeoAuditIssue(issue) {
@@ -1054,33 +1166,16 @@ async function toggleSeoAuditIssue(issue) {
   }
 }
 
-document.querySelectorAll("[data-audit-sort]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const field = btn.dataset.auditSort;
-    if (auditState.issueSort.field === field) {
-      auditState.issueSort.dir = auditState.issueSort.dir === "asc" ? "desc" : "asc";
-    } else {
-      auditState.issueSort = { field, dir: "desc" };
-    }
-    document.querySelectorAll("[data-audit-sort]").forEach((b) => {
-      const isActive = b.dataset.auditSort === auditState.issueSort.field;
-      b.classList.toggle("is-active", isActive);
-      b.querySelector(".seo-sort-arrow").textContent = isActive ? (auditState.issueSort.dir === "asc" ? "↑" : "↓") : "↕";
-    });
-    renderSeoAuditIssues();
-  });
-});
-
 // --- Page Speed + Core Web Vitals ---
 
-function metricCellHtml(key, value) {
+function metricCellHtml(key, value, device) {
   const t = METRIC_THRESHOLDS[key];
   const band = metricBand(key, value);
-  const bandClass = band ? ` is-${band}` : "";
-  return `<div class="seo-audit-vital-cell${bandClass}" title="${seoEscapeHtml(t.tip)}">
-    <div class="seo-audit-vital-label">${seoEscapeHtml(t.label)}</div>
+  const short = t.label.match(/\((\w+)\)/)?.[1] ?? key.toUpperCase();
+  return `<div class="seo-audit-vital-cell${band ? ` is-${band}` : ""}" title="${seoEscapeHtml(t.tip)}">
+    <div class="seo-audit-vital-label">${short} (${device})</div>
     <div class="seo-audit-vital-value">${value != null ? `${value}${t.unit}` : "—"}</div>
-    ${band ? `<div class="seo-audit-vital-band">${band === "good" ? "Good" : band === "moderate" ? "Needs improvement" : "Poor"}</div>` : ""}
+    <div class="seo-audit-vital-band">${band ? (band === "good" ? "Good" : band === "moderate" ? "Needs improvement" : "Poor") : "Not measured"}</div>
   </div>`;
 }
 
@@ -1096,7 +1191,7 @@ function pagespeedDeviceCard(label, metrics) {
 
 async function loadSeoAuditVitals() {
   auditEls.pagespeedRow.innerHTML = `<p class="seo-empty-text">Loading page speed…</p>`;
-  auditEls.vitalsRow.innerHTML = `<p class="seo-empty-text">Loading Core Web Vitals…</p>`;
+  auditEls.vitalsRow.innerHTML = "";
   try {
     const payload = await seoFetchJson("/api/seo/site-audit/pagespeed");
     if (payload.degraded || !payload.devices) {
@@ -1112,14 +1207,7 @@ async function loadSeoAuditVitals() {
     auditEls.vitalsRow.innerHTML = ["Desktop", "Mobile"]
       .map((label) => {
         const m = label === "Desktop" ? desktop : mobile;
-        return `<div class="seo-audit-vitals-group">
-          <div class="seo-audit-vitals-group-title">${label}</div>
-          <div class="seo-audit-vitals-cells">
-            ${metricCellHtml("lcp", m?.lcp)}
-            ${metricCellHtml("cls", m?.cls)}
-            ${metricCellHtml("inp", null)}
-          </div>
-        </div>`;
+        return metricCellHtml("lcp", m?.lcp, label) + metricCellHtml("cls", m?.cls, label) + metricCellHtml("inp", null, label);
       })
       .join("");
   } catch (err) {
@@ -1180,7 +1268,6 @@ auditEls.vitalsToggleBtns.forEach((btn) => {
     const view = btn.dataset.vitalsView;
     auditEls.vitalsToggleBtns.forEach((b) => b.classList.toggle("is-active", b === btn));
     auditEls.labVitalsBody.hidden = view !== "lab";
-    auditEls.vitalsCard.hidden = view !== "lab";
     auditEls.fieldVitalsBody.hidden = view !== "field";
     if (view === "field" && !auditFieldVitalsLoaded) {
       auditFieldVitalsLoaded = true;
@@ -1191,16 +1278,42 @@ auditEls.vitalsToggleBtns.forEach((btn) => {
 
 // --- Search Performance (GSC Search Analytics) ---
 
-function deltaLabel(value, invert = false, suffix = "") {
-  if (value === null || value === undefined) return `<span class="is-neutral">—</span>`;
-  const good = invert ? value < 0 : value > 0;
-  const sign = value > 0 ? "+" : "";
-  return `<span class="${good ? "is-good" : value === 0 ? "is-neutral" : "is-poor"}">${sign}${value.toFixed(1)}${suffix}</span>`;
+function deltaLabel(value, invert = false, suffix = "", decimals = 1) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return `<span class="is-neutral">—</span>`;
+  const rounded = Number(value.toFixed(decimals));
+  const good = invert ? rounded < 0 : rounded > 0;
+  const arrow = rounded > 0 ? "↑" : rounded < 0 ? "↓" : "";
+  return `<span class="${good ? "is-good" : rounded === 0 ? "is-neutral" : "is-poor"}">${arrow} ${Math.abs(rounded).toFixed(decimals)}${suffix}</span>`;
 }
 
-function trendPolyline(points, key, width, height) {
+/** Percent change vs the prior period; null when there is no prior baseline to compare against. */
+function pctChange(cur, prior) {
+  return prior > 0 ? ((cur - prior) / prior) * 100 : null;
+}
+
+function fmtShortDate(iso) {
+  return new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/** Round a max up to a tidy axis ceiling (1/2/5 x 10^k) so 4 gridline steps land on round numbers. */
+function niceMax(max) {
+  if (max <= 0) return 4;
+  const step = max / 4;
+  const pow = 10 ** Math.floor(Math.log10(step));
+  const n = step / pow;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow * 4;
+}
+
+function fmtAxis(n) {
+  return n >= 1000 ? `${+(n / 1000).toFixed(1)}K` : String(+n.toFixed(1));
+}
+
+// Estimated value of organic clicks if they had been bought as ads. No real CPC data is
+// wired in, so this uses one flat assumed CPC: an analytical estimate, not a measured figure.
+const SEO_ASSUMED_CPC = 4;
+
+function trendPolyline(points, key, width, height, max) {
   if (points.length === 0) return "";
-  const max = Math.max(...points.map((p) => p[key]), 1);
   const step = width / Math.max(points.length - 1, 1);
   return points.map((p, i) => `${(i * step).toFixed(1)},${(height - (p[key] / max) * height).toFixed(1)}`).join(" ");
 }
@@ -1215,6 +1328,7 @@ async function loadSeoAuditSearchPerformance(range) {
   // response we need to render as an empty state, not an error.
   const res = await fetch(`/api/seo/gsc/search-performance?range=${range}`);
   const payload = await res.json();
+  auditEls.gscPill.hidden = !payload.ok;
   const el = auditEls.searchPerf;
   el.querySelector(".seo-audit-empty-note")?.remove();
   if (!payload.ok) {
@@ -1222,21 +1336,45 @@ async function loadSeoAuditSearchPerformance(range) {
     return null;
   }
   el.querySelector('[data-field="clicks"]').textContent = payload.totals.clicks.toLocaleString();
-  el.querySelector('[data-field="clicks-delta"]').innerHTML = deltaLabel(payload.deltas.clicks);
+  const prior = payload.priorTotals;
+  el.querySelector('[data-field="clicks-delta"]').innerHTML = deltaLabel(pctChange(payload.totals.clicks, prior.clicks), false, "%");
   el.querySelector('[data-field="impressions"]').textContent = payload.totals.impressions.toLocaleString();
-  el.querySelector('[data-field="impressions-delta"]').innerHTML = deltaLabel(payload.deltas.impressions);
+  el.querySelector('[data-field="impressions-delta"]').innerHTML = deltaLabel(pctChange(payload.totals.impressions, prior.impressions), false, "%");
   el.querySelector('[data-field="ctr"]').textContent = payload.totals.ctr === null ? "—" : `${(payload.totals.ctr * 100).toFixed(1)}%`;
   // deltas.ctr is a raw fraction (e.g. 0.012 for +1.2pp) — multiply by 100
   // before formatting, else .toFixed(1) rounds every real change to "0.0".
-  el.querySelector('[data-field="ctr-delta"]').innerHTML = deltaLabel(payload.deltas.ctr === null ? null : payload.deltas.ctr * 100, false, "pp");
+  el.querySelector('[data-field="ctr-delta"]').innerHTML = deltaLabel(payload.deltas.ctr === null ? null : payload.deltas.ctr * 100, false, "pt", 2);
   el.querySelector('[data-field="position"]').textContent = payload.totals.position === null ? "—" : payload.totals.position.toFixed(1);
   // Avg Position: a NEGATIVE delta means position improved (moved toward #1)
   // — invert=true is what makes deltaLabel render that as good/green.
   el.querySelector('[data-field="position-delta"]').innerHTML = deltaLabel(payload.deltas.position, true);
 
+  const w = payload.window, pw = payload.priorWindow;
+  document.getElementById("seo-audit-perf-dates").textContent = `${fmtShortDate(w.startDate)} – ${fmtShortDate(w.endDate)}, ${w.endDate.slice(0, 4)} · compared with ${fmtShortDate(pw.startDate)} – ${fmtShortDate(pw.endDate)} · latest final data from Google`;
+
+  // Traffic value KPI: normalise whatever window is showing to a 28-day month of clicks.
+  if (auditState.trafficValue == null) {
+    const days = payload.trend.length || 28;
+    const est = Math.round(((payload.totals.clicks / days) * 28 * SEO_ASSUMED_CPC) / 10) * 10;
+    auditEls.kpiTraffic.textContent = `$${est.toLocaleString()}`;
+    const note = document.getElementById("seo-audit-kpi-traffic-note");
+    note.hidden = false;
+    note.textContent = `Est. per month · clicks × $${SEO_ASSUMED_CPC} assumed CPC`;
+  }
+
+  const maxImpr = niceMax(Math.max(...payload.trend.map((p) => p.impressions), 0));
+  const maxClicks = niceMax(Math.max(...payload.trend.map((p) => p.clicks), 0));
   const width = 700, height = 160;
-  el.querySelector(".seo-perf-chart-impr").setAttribute("points", trendPolyline(payload.trend, "impressions", width, height));
-  el.querySelector(".seo-perf-chart-clicks").setAttribute("points", trendPolyline(payload.trend, "clicks", width, height));
+  el.querySelector(".seo-perf-chart-impr").setAttribute("points", trendPolyline(payload.trend, "impressions", width, height, maxImpr));
+  el.querySelector(".seo-perf-chart-clicks").setAttribute("points", trendPolyline(payload.trend, "clicks", width, height, maxClicks));
+  document.getElementById("seo-audit-grid").innerHTML = [0, 1, 2, 3, 4].map((i) => `<line x1="0" x2="${width}" y1="${(i * height) / 4}" y2="${(i * height) / 4}" class="sa-gridline"/>`).join("");
+  const ticks = (max) => [4, 3, 2, 1, 0].map((i) => `<span>${fmtAxis((max * i) / 4)}</span>`).join("");
+  document.getElementById("seo-audit-y-left").innerHTML = ticks(maxClicks);
+  document.getElementById("seo-audit-y-right").innerHTML = ticks(maxImpr);
+  const n = payload.trend.length;
+  const labelCount = Math.min(7, n);
+  const idxs = n > 1 ? [...new Set(Array.from({ length: labelCount }, (_, k) => Math.round((k * (n - 1)) / (labelCount - 1))))] : n === 1 ? [0] : [];
+  document.getElementById("seo-audit-x-axis").innerHTML = idxs.map((i) => `<span>${fmtShortDate(payload.trend[i].date)}</span>`).join("");
 
   lastSearchPerfQueries = payload.queries;
   renderSeoAuditTopQueries(payload.queries);
@@ -1247,23 +1385,36 @@ async function loadSeoAuditSearchPerformance(range) {
 let queriesSortField = "clicks";
 function renderSeoAuditTopQueries(queries) {
   const sorted = [...queries].sort((a, b) => (queriesSortField === "position" ? a.position - b.position : b[queriesSortField] - a[queriesSortField]));
-  auditEls.topQueriesBody.innerHTML = sorted
-    .slice(0, 50)
-    .map((q) => `<tr><td>${seoEscapeHtml(q.query)}</td><td class="dash-table-num">${q.clicks}</td><td class="dash-table-num">${q.impressions.toLocaleString()}</td><td class="dash-table-num">${(q.ctr * 100).toFixed(1)}%</td><td class="dash-table-num">${q.position.toFixed(1)}</td></tr>`)
+  const { shown, moreBtnHtml } = seoTruncated(sorted, "top-queries", 7);
+  const rows = shown
+    .map((q) => `<tr><td>${seoEscapeHtml(q.query)}</td><td>${q.clicks}</td><td>${q.impressions.toLocaleString()}</td><td>${(q.ctr * 100).toFixed(1)}%</td><td>${q.position.toFixed(1)}</td></tr>`)
     .join("");
+  // A <button> can't be a direct <tbody> child — wrap it in its own full-width row.
+  const moreRow = moreBtnHtml ? `<tr class="sa-more-row"><td colspan="5">${moreBtnHtml.replace(/\+(\d+) more/, "+$1 more queries")}</td></tr>` : "";
+  auditEls.topQueriesBody.innerHTML = rows + moreRow;
+  seoWireMoreButtons(auditEls.topQueriesBody, () => renderSeoAuditTopQueries(queries));
 }
 
+// Rows come from the fix-list endpoint (28d only) when loaded — it adds the matched content gap and
+// estimated extra clicks; otherwise fall back to the same position band derived from the query list.
 function renderSeoAuditStrikingDistance(queryRows) {
-  // Position/CTR band filtering happens server-side (getStrikingDistance in
-  // gscSiteAudit.ts, already built); this render-only view re-derives the
-  // same position-band display purely for the Search Performance section's
-  // own list (top 10 by impressions in the 4-20 band) — the richer
-  // matchedGap-linked version renders in the Fix List section (a later
-  // task), which calls the fix-list endpoint that already has that data.
-  const striking = queryRows.filter((q) => q.position >= 4 && q.position <= 20).sort((a, b) => b.impressions - a.impressions).slice(0, 10);
-  auditEls.strikingDistanceBody.innerHTML = striking
-    .map((q) => `<div class="seo-striking-row"><strong>${seoEscapeHtml(q.query)}</strong><span>pos ${q.position.toFixed(1)}</span><span>${q.impressions.toLocaleString()} impr.</span><span>${(q.ctr * 100).toFixed(1)}% CTR</span></div>`)
-    .join("");
+  const enriched = searchPerfRange === "28d" ? auditState.striking : null;
+  const striking = enriched ?? queryRows.filter((q) => q.position >= 4 && q.position <= 20).sort((a, b) => b.impressions - a.impressions);
+  const { shown, moreBtnHtml } = seoTruncated(striking, "striking-distance", 5);
+  auditEls.strikingDistanceBody.innerHTML =
+    (shown.length === 0 ? `<p class="seo-audit-empty-note">No striking-distance queries in this window.</p>` : "") +
+    shown
+      .map(
+        (q) => `<div class="sa-strike">
+          <div class="sa-strike-main">
+            <span class="sa-strike-query">${seoEscapeHtml(q.query)}</span>
+            <span class="sa-strike-stats"><span>pos ${q.position.toFixed(1)}</span><span class="is-impr">${q.impressions.toLocaleString()} impr.</span><span class="is-ctr">${(q.ctr * 100).toFixed(1)}% CTR</span>${q.extraClicks > 0 ? `<span class="is-gain">+${q.extraClicks.toLocaleString()} clicks/mo</span>` : ""}</span>
+          </div>
+          ${q.matchedGap ? `<div class="sa-strike-gap">↳ matches content gap: ${seoEscapeHtml(q.matchedGap)}</div>` : ""}
+        </div>`,
+      )
+      .join("") + moreBtnHtml;
+  seoWireMoreButtons(auditEls.strikingDistanceBody, () => renderSeoAuditStrikingDistance(queryRows));
 }
 
 auditEls.rangeToggleBtns.forEach((btn) => {
@@ -1276,7 +1427,10 @@ auditEls.rangeToggleBtns.forEach((btn) => {
 document.querySelectorAll(".seo-perf-sortable").forEach((th) => {
   th.addEventListener("click", () => {
     queriesSortField = th.dataset.sortField;
-    document.querySelectorAll(".seo-perf-sortable").forEach((h) => h.classList.toggle("is-active", h === th));
+    document.querySelectorAll(".seo-perf-sortable").forEach((h) => {
+      h.classList.toggle("is-active", h === th);
+      h.querySelector(".sa-arrow").textContent = h === th ? (h.dataset.sortField === "position" ? "↑" : "↓") : "↕";
+    });
     renderSeoAuditTopQueries(lastSearchPerfQueries);
   });
 });
@@ -1305,10 +1459,10 @@ function seoAuditCompetitorRow(c) {
       ${c.isFallback ? `<span class="seo-audit-fallback-label">${seoEscapeHtml(c.fallbackNote || "Claude's own research, not verified Ubersuggest data")}</span>` : ""}
       ${clickable ? '<span class="seo-audit-analyze-hint">Click to run competitor audit →</span>' : ""}
     </div>
-    <span class="dash-table-num">${c.domainAuthority ?? "—"}${c.domainAuthority != null ? daBar(c.domainAuthority) : ""}</span>
+    <span class="dash-table-num sa-da">${c.domainAuthority != null ? daBar(c.domainAuthority) : ""}${c.domainAuthority ?? "—"}</span>
     <span class="dash-table-num">${c.organicTraffic != null ? c.organicTraffic.toLocaleString() : "—"}</span>
     <span class="dash-table-num">${c.commonKeywords ?? "—"}</span>
-    <span class="dash-table-num">${c.gapKeywords ?? "—"}</span>
+    <span class="dash-table-num">${c.gapKeywords || "—"}</span>
   </div>`;
 }
 
@@ -1317,16 +1471,18 @@ function renderSeoAuditCompetitors() {
   auditState.competitors.forEach((c) => groups[c.group]?.push(c));
 
   const order = ["partner", "realistic", "reference", "unverified", "other"];
-  const head = `<div class="dash-table-head seo-audit-competitor-row"><span>Domain</span><span>DA</span><span>Traffic</span><span>Common kw</span><span>Gap kw</span></div>`;
+  const head = `<div class="dash-table-head seo-audit-competitor-row"><span>Domain</span><span>DA</span><span>Traffic</span><span>Common KW</span><span>Gap KW</span></div>`;
 
   auditEls.competitorsBody.innerHTML = order
     .filter((g) => groups[g].length > 0)
-    .map(
-      (g) => `<div class="seo-audit-competitor-group">
+    .map((g) => {
+      const { shown, moreBtnHtml } = seoTruncated(groups[g], `competitors-${g}`, 5);
+      return `<div class="seo-audit-competitor-group">
         <div class="seo-audit-competitor-group-title">${seoAuditGroupLabel(g)}</div>
-        <div class="dash-table">${head}${groups[g].map(seoAuditCompetitorRow).join("")}</div>
-      </div>`,
-    )
+        <div class="dash-table">${head}${shown.map(seoAuditCompetitorRow).join("")}</div>
+        ${moreBtnHtml}
+      </div>`;
+    })
     .join("");
 
   auditEls.competitorsBody.querySelectorAll(".seo-audit-competitor-row[data-domain]").forEach((row) => {
@@ -1334,6 +1490,7 @@ function renderSeoAuditCompetitors() {
     const stats = auditState.competitors.find((c) => c.domain === domain) || null;
     row.addEventListener("click", () => loadSeoAuditGapAnalysis(domain, stats));
   });
+  seoWireMoreButtons(auditEls.competitorsBody, renderSeoAuditCompetitors);
 }
 
 async function loadSeoAuditCompetitors() {
@@ -1385,11 +1542,13 @@ auditEls.addCompetitorBtn.addEventListener("click", async () => {
 
 // --- Competitor audit: Claude reads both sites and compares them directly ---
 
-function seoAuditGapList(label, items, icon) {
+function seoAuditGapList(label, items, icon, key) {
   if (!items || items.length === 0) return `<div class="seo-audit-gap-list"><div class="seo-audit-gap-list-title">${label}</div><p class="seo-empty-text">None found.</p></div>`;
+  const { shown, moreBtnHtml } = seoTruncated(items, key, 5);
   return `<div class="seo-audit-gap-list">
     <div class="seo-audit-gap-list-title">${label}</div>
-    <ul class="seo-audit-gap-ul">${items.map((s) => `<li>${icon ? `<span class="seo-gap-icon-wrap">${icon}</span>` : ""}${seoEscapeHtml(s)}</li>`).join("")}</ul>
+    <ul class="seo-audit-gap-ul">${shown.map((s) => `<li>${icon ? `<span class="seo-gap-icon-wrap">${icon}</span>` : ""}${seoEscapeHtml(s)}</li>`).join("")}</ul>
+    ${moreBtnHtml}
   </div>`;
 }
 
@@ -1434,8 +1593,8 @@ function renderSeoAuditGaps() {
         ${blockedWarning}
         ${a.summary ? `<p class="seo-audit-gap-summary">${seoEscapeHtml(a.summary)}</p>` : ""}
         <div class="seo-audit-gap-columns">
-          ${seoAuditGapList("Their strengths", a.strengths, SEO_CHECK_ICON)}
-          ${seoAuditGapList("Their weaknesses", a.weaknesses, SEO_X_ICON)}
+          ${seoAuditGapList("Their strengths", a.strengths, SEO_CHECK_ICON, `gap-strengths-${domain}`)}
+          ${seoAuditGapList("Their weaknesses", a.weaknesses, SEO_X_ICON, `gap-weaknesses-${domain}`)}
         </div>
         <div class="seo-audit-gap-columns">
           <div class="seo-audit-gap-list">
@@ -1451,7 +1610,10 @@ function renderSeoAuditGaps() {
           <div class="seo-audit-gap-list-title">Content gaps &amp; opportunities for us</div>
           ${
             a.gaps && a.gaps.length > 0
-              ? `<ul class="seo-audit-gap-ul">${a.gaps.map((g) => `<li><strong>${seoEscapeHtml(g.topic)}</strong> — ${seoEscapeHtml(g.opportunity)}</li>`).join("")}</ul>`
+              ? (() => {
+                  const { shown, moreBtnHtml } = seoTruncated(a.gaps, `gap-content-${domain}`, 5);
+                  return `<ul class="seo-audit-gap-ul">${shown.map((g) => `<li><strong>${seoEscapeHtml(g.topic)}</strong> — ${seoEscapeHtml(g.opportunity)}</li>`).join("")}</ul>${moreBtnHtml}`;
+                })()
               : '<p class="seo-empty-text">None found.</p>'
           }
         </div>
@@ -1460,6 +1622,7 @@ function renderSeoAuditGaps() {
     })
     .join("");
 
+  seoWireMoreButtons(auditEls.gapBody, renderSeoAuditGaps);
   auditEls.gapBody.querySelectorAll(".seo-audit-alt-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const domain = btn.dataset.altDomain;
@@ -1525,17 +1688,33 @@ async function loadSeoAuditFixList() {
   // rank is duplicated across the boundary — re-number sequentially before
   // rendering so the displayed list never shows two "#1" rows.
   const renumbered = payload.fixList.map((row, i) => ({ ...row, rank: i + 1 }));
-  auditEls.fixListBody.innerHTML = renumbered
+  auditState.striking = payload.strikingDistance ?? null;
+  if (auditState.striking) renderSeoAuditStrikingDistance(lastSearchPerfQueries);
+  renderFixListFrom(renumbered);
+}
+
+function fixTagClass(tag) {
+  return /technical/i.test(tag) ? "is-tech" : /search console/i.test(tag) ? "is-gsc" : "is-gap";
+}
+
+function renderFixListFrom(renumbered) {
+  const { shown, moreBtnHtml } = seoTruncated(renumbered, "fix-list", 5);
+  auditEls.fixListBody.innerHTML = shown
     .map(
-      (r) => `<div class="seo-fix-row">
-        <span class="seo-fix-rank">${r.rank}</span>
-        <div class="seo-fix-body">
-          <strong>${seoEscapeHtml(r.title)}</strong>
-          <div class="seo-fix-tags">${r.sourceTags.map((t) => `<span class="dash-badge dash-badge-accent">${seoEscapeHtml(t)}</span>`).join("")}</div>
+      (r) => `<div class="sa-fix">
+        <span class="sa-fix-rank">${r.rank}</span>
+        <div class="sa-fix-body">
+          <div class="sa-fix-title"><strong>${seoEscapeHtml(r.title)}</strong>${r.sourceTags.map((t) => `<span class="sa-tag ${fixTagClass(t)}">${seoEscapeHtml(t)}</span>`).join("")}</div>
           <p>${seoEscapeHtml(r.reason)}</p>
         </div>
-        <div class="seo-fix-labels"><span>${seoEscapeHtml(r.impact)} impact</span><span>${seoEscapeHtml(r.effort)} effort</span></div>
+        <div class="sa-fix-labels"><span class="is-impact-${seoEscapeHtml(String(r.impact).toLowerCase())}">${seoEscapeHtml(r.impact)} impact</span><span>${seoEscapeHtml(r.effort)} effort</span></div>
       </div>`,
     )
-    .join("");
+    .join("") + moreBtnHtml;
+  seoWireMoreButtons(auditEls.fixListBody, () => renderFixListFrom(renumbered));
 }
+
+// Section chips: smooth-scroll to a card (a still-hidden section just doesn't move the page).
+document.querySelectorAll("[data-sa-target]").forEach((chip) => {
+  chip.addEventListener("click", () => document.getElementById(chip.dataset.saTarget)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+});

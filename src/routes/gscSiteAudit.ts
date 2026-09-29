@@ -107,6 +107,7 @@ gscSiteAuditRouter.get("/api/seo/gsc/fix-list", async (req, res) => {
     const striking = getStrikingDistance(perf.queries, contentGaps);
     res.json({
       ok: true,
+      strikingDistance: striking,
       fixList: computeFixList(
         issuesWithOverlap.filter((r) => r.overlaps).map((r) => r.issue),
         coverage,

@@ -219,10 +219,14 @@ export async function getSiteAuditAllPages(domain: string): Promise<string[]> {
       callMcpToolOnce<any>(toolName, directCallInstruction(toolName, `pass domain "${domain}".`), 60_000),
     );
     const raw = parsed?.result ?? parsed ?? {};
-    const rows: any[] = raw.pages ?? raw.urls ?? raw.breakdown ?? [];
+    // Live tool shape: { data: [{ url, title, status_code }], total }. Only 200s are worth
+    // inspecting for index status (redirects are always "excluded"), and tracking-param
+    // variants (?utm_source=…) are the same page as their clean URL.
+    const rows: any[] = raw.data ?? raw.pages ?? raw.urls ?? raw.breakdown ?? [];
     return rows
+      .filter((r) => typeof r === "string" || r?.status_code == null || String(r.status_code) === "200")
       .map((r) => (typeof r === "string" ? r : r?.url ?? r?.page ?? ""))
-      .filter((u: string) => u);
+      .filter((u: string) => u && !/[?&]utm_/i.test(u));
   } catch (err) {
     handleQuotaOrRethrow(err);
   }

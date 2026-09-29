@@ -15,18 +15,17 @@ function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** [startDate, endDate] for the selected window, ending yesterday — GSC data always lags a couple of days, "today" is never complete. */
-function currentWindow(days: number): { startDate: string; endDate: string } {
-  const end = new Date();
-  end.setUTCDate(end.getUTCDate() - 2);
+/** [startDate, endDate] for the selected window, ending on the latest day GSC has final data for (same cutoff the GSC UI uses). */
+function currentWindow(days: number, latest: string): { startDate: string; endDate: string } {
+  const end = new Date(latest);
   const start = new Date(end);
   start.setUTCDate(start.getUTCDate() - (days - 1));
   return { startDate: isoDate(start), endDate: isoDate(end) };
 }
 
 /** The equal-length window immediately before currentWindow, for period-over-period deltas. */
-function priorWindow(days: number): { startDate: string; endDate: string } {
-  const cur = currentWindow(days);
+function priorWindow(days: number, latest: string): { startDate: string; endDate: string } {
+  const cur = currentWindow(days, latest);
   const end = new Date(cur.startDate);
   end.setUTCDate(end.getUTCDate() - 1);
   const start = new Date(end);
@@ -54,6 +53,10 @@ function summarize(rows: GscSearchAnalyticsRow[]): { clicks: number; impressions
 export type SearchPerformanceQueryRow = { query: string; clicks: number; impressions: number; ctr: number; position: number };
 
 export type SearchPerformanceResult = {
+  /** Exact date ranges the numbers cover, so the UI can show them and they can be checked against GSC. */
+  window: { startDate: string; endDate: string };
+  priorWindow: { startDate: string; endDate: string };
+  priorTotals: { clicks: number; impressions: number; ctr: number | null; position: number | null };
   totals: { clicks: number; impressions: number; ctr: number | null; position: number | null };
   /** Signed deltas, current minus prior — NOT yet sign-flipped for display; position's "negative is good" mapping is a render concern, applied where this is consumed. Null when either side's ctr/position is null (no valid comparison). */
   deltas: { clicks: number; impressions: number; ctr: number | null; position: number | null };
@@ -71,8 +74,15 @@ export async function getSearchPerformance(
   range: "7d" | "28d" | "90d",
 ): Promise<SearchPerformanceResult> {
   const days = RANGE_DAYS[range];
-  const cur = currentWindow(days);
-  const prior = priorWindow(days);
+  // Probe the last ~10 days by date: the newest date returned is the latest day with final data.
+  const probeStart = new Date();
+  probeStart.setUTCDate(probeStart.getUTCDate() - 10);
+  const probe = await queryGscSearchAnalytics(accessToken, siteUrl, { startDate: isoDate(probeStart), endDate: isoDate(new Date()), dimensions: ["date"], rowLimit: 20 });
+  const fallback = new Date();
+  fallback.setUTCDate(fallback.getUTCDate() - 3);
+  const latest = probe.map((r) => r.keys?.[0] ?? "").filter(Boolean).sort().pop() ?? isoDate(fallback);
+  const cur = currentWindow(days, latest);
+  const prior = priorWindow(days, latest);
 
   // Current-period totals must come from the same uncapped, dimensionless
   // fetch as the prior period's — the dimensions:["query"] fetch below both
@@ -89,6 +99,9 @@ export async function getSearchPerformance(
   const priorTotals = summarize(priorRows);
 
   return {
+    window: cur,
+    priorWindow: prior,
+    priorTotals,
     totals: curTotals,
     deltas: {
       clicks: curTotals.clicks - priorTotals.clicks,
@@ -131,7 +144,7 @@ function fuzzyMatchScore(a: string, b: string): number {
 
 const MATCH_THRESHOLD = 0.34; // roughly "at least a third of the significant words overlap" — tuned to avoid single-common-word false positives, adjust if real data shows it's too loose/tight.
 
-export type StrikingDistanceRow = SearchPerformanceQueryRow & { matchedGap?: string };
+export type StrikingDistanceRow = SearchPerformanceQueryRow & { matchedGap?: string; extraClicks: number };
 
 export function getStrikingDistance(queryRows: SearchPerformanceQueryRow[], contentGaps: string[]): StrikingDistanceRow[] {
   return queryRows
@@ -147,7 +160,9 @@ export function getStrikingDistance(queryRows: SearchPerformanceQueryRow[], cont
           bestGap = gap;
         }
       }
-      return { ...r, matchedGap: bestScore >= MATCH_THRESHOLD ? bestGap : undefined };
+      // Clicks gained over the window if CTR rose to the typical floor for this position.
+      const extraClicks = Math.max(0, Math.round((typicalCtrFloor(r.position) - r.ctr) * r.impressions));
+      return { ...r, matchedGap: bestScore >= MATCH_THRESHOLD ? bestGap : undefined, extraClicks };
     });
 }
 

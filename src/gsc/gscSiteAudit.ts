@@ -34,7 +34,7 @@ function priorWindow(days: number): { startDate: string; endDate: string } {
   return { startDate: isoDate(start), endDate: isoDate(end) };
 }
 
-function summarize(rows: GscSearchAnalyticsRow[]): { clicks: number; impressions: number; ctr: number; position: number } {
+function summarize(rows: GscSearchAnalyticsRow[]): { clicks: number; impressions: number; ctr: number | null; position: number | null } {
   const clicks = rows.reduce((s, r) => s + (r.clicks ?? 0), 0);
   const impressions = rows.reduce((s, r) => s + (r.impressions ?? 0), 0);
   // Impression-weighted average position, not a naive row average — a query
@@ -44,20 +44,26 @@ function summarize(rows: GscSearchAnalyticsRow[]): { clicks: number; impressions
   return {
     clicks,
     impressions,
-    ctr: impressions > 0 ? clicks / impressions : 0,
-    position: impressions > 0 ? weightedPositionSum / impressions : 0,
+    // No impressions means no valid CTR/position to report — null (not a
+    // fabricated 0), so a delta against this period is also null downstream.
+    ctr: impressions > 0 ? clicks / impressions : null,
+    position: impressions > 0 ? weightedPositionSum / impressions : null,
   };
 }
 
 export type SearchPerformanceQueryRow = { query: string; clicks: number; impressions: number; ctr: number; position: number };
 
 export type SearchPerformanceResult = {
-  totals: { clicks: number; impressions: number; ctr: number; position: number };
-  /** Signed deltas, current minus prior — NOT yet sign-flipped for display; position's "negative is good" mapping is a render concern, applied where this is consumed. */
-  deltas: { clicks: number; impressions: number; ctr: number; position: number };
+  totals: { clicks: number; impressions: number; ctr: number | null; position: number | null };
+  /** Signed deltas, current minus prior — NOT yet sign-flipped for display; position's "negative is good" mapping is a render concern, applied where this is consumed. Null when either side's ctr/position is null (no valid comparison). */
+  deltas: { clicks: number; impressions: number; ctr: number | null; position: number | null };
   trend: Array<{ date: string; clicks: number; impressions: number }>;
   queries: SearchPerformanceQueryRow[];
 };
+
+function nullableDelta(cur: number | null, prior: number | null): number | null {
+  return cur === null || prior === null ? null : cur - prior;
+}
 
 export async function getSearchPerformance(
   accessToken: string,
@@ -68,13 +74,18 @@ export async function getSearchPerformance(
   const cur = currentWindow(days);
   const prior = priorWindow(days);
 
-  const [byDate, byQuery, priorRows] = await Promise.all([
+  // Current-period totals must come from the same uncapped, dimensionless
+  // fetch as the prior period's — the dimensions:["query"] fetch below both
+  // caps at rowLimit and drops some anonymized queries, so using it for
+  // totals would undercount the current period relative to the prior one.
+  const [curTotalsRows, byDate, byQuery, priorRows] = await Promise.all([
+    queryGscSearchAnalytics(accessToken, siteUrl, { ...cur, dimensions: [] }),
     queryGscSearchAnalytics(accessToken, siteUrl, { ...cur, dimensions: ["date"], rowLimit: days }),
     queryGscSearchAnalytics(accessToken, siteUrl, { ...cur, dimensions: ["query"], rowLimit: 250 }),
     queryGscSearchAnalytics(accessToken, siteUrl, { ...prior, dimensions: [] }),
   ]);
 
-  const curTotals = summarize(byQuery);
+  const curTotals = summarize(curTotalsRows);
   const priorTotals = summarize(priorRows);
 
   return {
@@ -82,8 +93,8 @@ export async function getSearchPerformance(
     deltas: {
       clicks: curTotals.clicks - priorTotals.clicks,
       impressions: curTotals.impressions - priorTotals.impressions,
-      ctr: curTotals.ctr - priorTotals.ctr,
-      position: curTotals.position - priorTotals.position,
+      ctr: nullableDelta(curTotals.ctr, priorTotals.ctr),
+      position: nullableDelta(curTotals.position, priorTotals.position),
     },
     trend: byDate.map((r) => ({ date: r.keys?.[0] ?? "", clicks: r.clicks ?? 0, impressions: r.impressions ?? 0 })),
     queries: byQuery
@@ -154,6 +165,8 @@ const INSPECT_DELAY_MS = 150; // keeps well under the ~600/min per-property limi
 export type IndexCoverageResult = {
   indexed: number;
   excluded: number;
+  /** Known URLs with no cache entry yet — never inspected, not "excluded". Distinct from total so the UI doesn't imply indexed+excluded covers every known URL when it doesn't. */
+  uninspected: number;
   total: number;
   exclusionReasons: Array<{ reason: string; count: number; urls: string[] }>;
   runState: ReturnType<typeof getIndexRunState>;
@@ -167,10 +180,14 @@ function isStale(inspectedAt: string): boolean {
 export function getIndexCoverage(client: Client, knownUrls: string[]): IndexCoverageResult {
   const cache = client.gscIndexInspectionCache?.results ?? {};
   let indexed = 0;
+  let uninspected = 0;
   const exclusionMap = new Map<string, string[]>();
   for (const url of knownUrls) {
     const entry = cache[url];
-    if (!entry) continue;
+    if (!entry) {
+      uninspected++;
+      continue;
+    }
     if (entry.verdict === "indexed") indexed++;
     else {
       const reason = entry.reason ?? "Unknown reason";
@@ -181,6 +198,7 @@ export function getIndexCoverage(client: Client, knownUrls: string[]): IndexCove
   return {
     indexed,
     excluded,
+    uninspected,
     total: knownUrls.length,
     exclusionReasons: [...exclusionMap.entries()].map(([reason, urls]) => ({ reason, count: urls.length, urls })),
     runState: getIndexRunState(client.id),

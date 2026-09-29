@@ -7,8 +7,8 @@
 
 export type CruxMetricBuckets = { good: number; needsImprovement: number; poor: number };
 export type CruxReport = {
-  desktop: { lcp: CruxMetricBuckets; cls: CruxMetricBuckets; inp: CruxMetricBuckets } | null;
-  mobile: { lcp: CruxMetricBuckets; cls: CruxMetricBuckets; inp: CruxMetricBuckets } | null;
+  desktop: { lcp: CruxMetricBuckets | null; cls: CruxMetricBuckets | null; inp: CruxMetricBuckets | null } | null;
+  mobile: { lcp: CruxMetricBuckets | null; cls: CruxMetricBuckets | null; inp: CruxMetricBuckets | null } | null;
 };
 
 function toBuckets(histogram: Array<{ start?: number; end?: number; density?: number }> | undefined): CruxMetricBuckets | null {
@@ -38,7 +38,11 @@ async function queryFormFactor(origin: string, formFactor: "DESKTOP" | "PHONE", 
   const cls = toBuckets(metrics.cumulative_layout_shift?.histogram);
   const inp = toBuckets(metrics.interaction_to_next_paint?.histogram);
   if (!lcp && !cls && !inp) return null;
-  return { lcp: lcp ?? { good: 0, needsImprovement: 0, poor: 0 }, cls: cls ?? { good: 0, needsImprovement: 0, poor: 0 }, inp: inp ?? { good: 0, needsImprovement: 0, poor: 0 } };
+  // A metric whose histogram is entirely absent (e.g. INP on a smaller site)
+  // stays null — it's "not enough data", not a fake all-zero bucket. Only a
+  // single missing bucket WITHIN an already-present histogram gets 0-filled,
+  // in toBuckets above.
+  return { lcp, cls, inp };
 }
 
 export async function queryCrux(origin: string): Promise<CruxReport | null> {

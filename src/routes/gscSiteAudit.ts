@@ -103,7 +103,7 @@ gscSiteAuditRouter.get("/api/seo/gsc/fix-list", async (req, res) => {
     // Content-gap keywords come from the existing competitor-audit endpoint's
     // gap results — reading them from req.query lets the frontend pass along
     // whatever it already has loaded rather than this route re-deriving them.
-    const contentGaps = typeof req.query.contentGaps === "string" ? req.query.contentGaps.split(",").filter(Boolean) : [];
+    const contentGaps = typeof req.query.contentGaps === "string" ? req.query.contentGaps.split("|||").filter(Boolean) : [];
     const striking = getStrikingDistance(perf.queries, contentGaps);
     res.json({
       ok: true,
@@ -119,7 +119,7 @@ gscSiteAuditRouter.get("/api/seo/gsc/fix-list", async (req, res) => {
         // empty coverage set (no excluded URLs = no compounding boost).
         computeFixList(
           issuesWithOverlap.filter((r) => !r.overlaps).map((r) => r.issue),
-          { indexed: 0, excluded: 0, total: 0, exclusionReasons: [], runState: coverage.runState },
+          { indexed: 0, excluded: 0, uninspected: 0, total: 0, exclusionReasons: [], runState: coverage.runState },
           [],
           0,
         ),

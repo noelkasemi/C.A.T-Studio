@@ -894,9 +894,17 @@ function renderIndexCoverageSection(payload) {
     : payload.runState.throttled
       ? `<p class="seo-audit-progress-note is-paused">Paused — Google's inspection limit reached, ${payload.runState.checked}/${payload.runState.total} checked, resumes after quota resets</p>`
       : "";
+  // Uninspected pages (no cache entry yet) are neither indexed nor excluded —
+  // when there are some and nothing is currently running/throttled, say so
+  // rather than implying indexed+excluded is the whole picture.
+  const uninspectedNote =
+    payload.uninspected > 0 && !payload.runState.running && !payload.runState.throttled
+      ? `<p class="seo-audit-empty-note">${payload.uninspected} page${payload.uninspected === 1 ? "" : "s"} not yet checked</p>`
+      : "";
   el.innerHTML = `
     <div class="seo-index-donut">${donutSvg(payload.indexed, payload.total)}<div><strong>${payload.indexed}</strong> Indexed <strong>${payload.excluded}</strong> Excluded</div></div>
     ${progressLine}
+    ${uninspectedNote}
     <div class="seo-index-reasons">
       ${payload.exclusionReasons.map((r) => `<div class="seo-audit-vitals-row"><span>${seoEscapeHtml(r.reason)}</span><span>${r.count} page${r.count === 1 ? "" : "s"}</span></div>`).join("")}
     </div>`;
@@ -905,7 +913,15 @@ function renderIndexCoverageSection(payload) {
 let auditIndexCoveragePolling = false;
 
 async function loadSeoAuditIndexCoverage() {
-  const payload = await seoFetchJson("/api/seo/gsc/index-coverage");
+  let payload;
+  try {
+    payload = await seoFetchJson("/api/seo/gsc/index-coverage");
+  } catch (err) {
+    auditEls.indexedValue.textContent = "—";
+    auditEls.indexedNote.textContent = "Couldn't load — try again";
+    auditEls.indexCoverage.innerHTML = `<p class="seo-audit-empty-note">Couldn't load index coverage — try again.</p>`;
+    return null;
+  }
   if (!payload.ok) {
     auditEls.indexedValue.textContent = "—";
     auditEls.indexedNote.textContent = payload.reason === "not_connected" ? "Connect Search Console to see this" : "Not available";
@@ -917,6 +933,8 @@ async function loadSeoAuditIndexCoverage() {
     auditEls.indexedNote.textContent = `Inspecting… ${payload.runState.checked}/${payload.runState.total} checked`;
   } else if (payload.runState.throttled) {
     auditEls.indexedNote.textContent = `Paused — Google's inspection limit reached, ${payload.runState.checked}/${payload.runState.total} checked, resumes after quota resets`;
+  } else if (payload.uninspected > 0) {
+    auditEls.indexedNote.textContent = `${payload.excluded} excluded, ${payload.uninspected} not yet checked`;
   } else {
     auditEls.indexedNote.textContent = `${payload.excluded} excluded by Google — see below`;
   }
@@ -1134,8 +1152,14 @@ function stackedBarRow(label, buckets) {
 let auditFieldVitalsLoaded = false;
 
 async function loadSeoAuditFieldVitals() {
-  const payload = await seoFetchJson("/api/seo/gsc/vitals-field");
   const container = auditEls.fieldVitalsBody;
+  let payload;
+  try {
+    payload = await seoFetchJson("/api/seo/gsc/vitals-field");
+  } catch (err) {
+    container.innerHTML = `<p class="seo-audit-empty-note">Couldn't load field vitals — try again.</p>`;
+    return;
+  }
   if (!payload.ok || !payload.data) {
     container.innerHTML = `<p class="seo-audit-empty-note">${payload.reason === "not_connected" ? "Connect Search Console to see real-user data here." : "No Chrome-user data available yet for this site — this is common for smaller sites without enough traffic history."}</p>`;
     return;
@@ -1167,10 +1191,11 @@ auditEls.vitalsToggleBtns.forEach((btn) => {
 
 // --- Search Performance (GSC Search Analytics) ---
 
-function deltaLabel(value, invert = false) {
+function deltaLabel(value, invert = false, suffix = "") {
+  if (value === null || value === undefined) return `<span class="is-neutral">—</span>`;
   const good = invert ? value < 0 : value > 0;
   const sign = value > 0 ? "+" : "";
-  return `<span class="${good ? "is-good" : value === 0 ? "is-neutral" : "is-poor"}">${sign}${value.toFixed(1)}</span>`;
+  return `<span class="${good ? "is-good" : value === 0 ? "is-neutral" : "is-poor"}">${sign}${value.toFixed(1)}${suffix}</span>`;
 }
 
 function trendPolyline(points, key, width, height) {
@@ -1200,9 +1225,11 @@ async function loadSeoAuditSearchPerformance(range) {
   el.querySelector('[data-field="clicks-delta"]').innerHTML = deltaLabel(payload.deltas.clicks);
   el.querySelector('[data-field="impressions"]').textContent = payload.totals.impressions.toLocaleString();
   el.querySelector('[data-field="impressions-delta"]').innerHTML = deltaLabel(payload.deltas.impressions);
-  el.querySelector('[data-field="ctr"]').textContent = `${(payload.totals.ctr * 100).toFixed(1)}%`;
-  el.querySelector('[data-field="ctr-delta"]').innerHTML = deltaLabel(payload.deltas.ctr);
-  el.querySelector('[data-field="position"]').textContent = payload.totals.position.toFixed(1);
+  el.querySelector('[data-field="ctr"]').textContent = payload.totals.ctr === null ? "—" : `${(payload.totals.ctr * 100).toFixed(1)}%`;
+  // deltas.ctr is a raw fraction (e.g. 0.012 for +1.2pp) — multiply by 100
+  // before formatting, else .toFixed(1) rounds every real change to "0.0".
+  el.querySelector('[data-field="ctr-delta"]').innerHTML = deltaLabel(payload.deltas.ctr === null ? null : payload.deltas.ctr * 100, false, "pp");
+  el.querySelector('[data-field="position"]').textContent = payload.totals.position === null ? "—" : payload.totals.position.toFixed(1);
   // Avg Position: a NEGATIVE delta means position improved (moved toward #1)
   // — invert=true is what makes deltaLabel render that as good/green.
   el.querySelector('[data-field="position-delta"]').innerHTML = deltaLabel(payload.deltas.position, true);
@@ -1471,6 +1498,7 @@ async function loadSeoAuditGapAnalysis(domain, competitorStats) {
     auditState.gapResults[domain] = { loading: false, error: err.message };
   }
   renderSeoAuditGaps();
+  loadSeoAuditFixList();
 }
 
 // --- Fix List: ranked, actionable items combining crawl issues, striking-distance
@@ -1482,7 +1510,13 @@ async function loadSeoAuditFixList() {
     .filter((g) => !g.loading && !g.error && g.analysis)
     .flatMap((g) => g.analysis.gaps ?? [])
     .map((g) => g.topic ?? g);
-  const payload = await seoFetchJson(`/api/seo/gsc/fix-list?contentGaps=${encodeURIComponent(gapKeywords.join(","))}`);
+  let payload;
+  try {
+    payload = await seoFetchJson(`/api/seo/gsc/fix-list?contentGaps=${encodeURIComponent(gapKeywords.join("|||"))}`);
+  } catch (err) {
+    auditEls.fixListBody.innerHTML = `<p class="seo-audit-empty-note">Couldn't load the fix list — try again.</p>`;
+    return;
+  }
   if (!payload.ok) {
     auditEls.fixListBody.innerHTML = `<p class="seo-audit-empty-note">Fix list needs Search Console connected to compute.</p>`;
     return;

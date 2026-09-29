@@ -2,7 +2,8 @@ import { Router } from "express";
 import { getActiveClient } from "../clients/clientStore.js";
 import { getValidGscAccessTokenById } from "../gsc/gscOAuth.js";
 import { getSearchPerformance, getStrikingDistance, getCruxFieldData, getIndexCoverage, startIndexCoverageRefresh, computeFixList } from "../gsc/gscSiteAudit.js";
-import { getSiteAuditAllPages } from "../seo/siteAuditCli.js";
+import { getSiteAuditAllPages, getSiteAuditIssuePages } from "../seo/siteAuditCli.js";
+import { getLastAuditIssues } from "../seo/siteAuditState.js";
 
 export const gscSiteAuditRouter = Router();
 
@@ -82,19 +83,48 @@ gscSiteAuditRouter.get("/api/seo/gsc/fix-list", async (req, res) => {
     if (!ctx.ok) return res.json({ ok: false, reason: "not_connected" });
     const range = String(req.query.range ?? "28d");
     const knownUrls = await getSiteAuditAllPages(normalizeDomain(ctx.client.website ?? ""));
+    const issues = getLastAuditIssues();
     const [perf, coverage] = await Promise.all([
       getSearchPerformance(ctx.accessToken, ctx.siteUrl, (VALID_RANGES.has(range) ? range : "28d") as "7d" | "28d" | "90d"),
       Promise.resolve(getIndexCoverage(ctx.client, knownUrls)),
     ]);
+    const excludedUrls = new Set(coverage.exclusionReasons.flatMap((r) => r.urls));
+    // Real overlap check: for each issue, fetch its affected pages and see if
+    // any land in the excluded set — replaces computeFixList's coarse
+    // "any exclusion exists at all" heuristic with the actual per-issue match
+    // the spec calls for.
+    const issuesWithOverlap = await Promise.all(
+      issues.map(async (issue) => {
+        const pages = await getSiteAuditIssuePages(normalizeDomain(ctx.client.website ?? ""), issue.id);
+        const overlaps = pages.some((p) => excludedUrls.has(p));
+        return { issue, overlaps };
+      }),
+    );
     // Content-gap keywords come from the existing competitor-audit endpoint's
     // gap results — reading them from req.query lets the frontend pass along
     // whatever it already has loaded rather than this route re-deriving them.
     const contentGaps = typeof req.query.contentGaps === "string" ? req.query.contentGaps.split(",").filter(Boolean) : [];
     const striking = getStrikingDistance(perf.queries, contentGaps);
-    // Placeholder empty issues array intentionally used here — a later task
-    // wires this to the real last-crawl issues list and real per-issue
-    // index-exclusion URL overlap; this task ships a working baseline first.
-    res.json({ ok: true, fixList: computeFixList([], coverage, striking, contentGaps.length) });
+    res.json({
+      ok: true,
+      fixList: computeFixList(
+        issuesWithOverlap.filter((r) => r.overlaps).map((r) => r.issue),
+        coverage,
+        striking,
+        contentGaps.length,
+      ).concat(
+        // non-overlapping issues still need to appear in the list at lower
+        // priority — computeFixList's blocksIndexing heuristic is per-array,
+        // so issues that don't overlap are scored via a second pass with an
+        // empty coverage set (no excluded URLs = no compounding boost).
+        computeFixList(
+          issuesWithOverlap.filter((r) => !r.overlaps).map((r) => r.issue),
+          { indexed: 0, excluded: 0, total: 0, exclusionReasons: [], runState: coverage.runState },
+          [],
+          0,
+        ),
+      ),
+    });
   } catch (err) {
     console.error("[gsc fix-list]", err);
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });

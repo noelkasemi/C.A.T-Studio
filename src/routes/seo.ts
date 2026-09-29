@@ -26,7 +26,7 @@ import {
   getDomainKeywords,
   type SiteAuditReport,
 } from "../seo/siteAuditCli.js";
-import { getLastSiteAuditRun, recordSiteAuditRun, isPartnerDomain } from "../seo/siteAuditState.js";
+import { getLastSiteAuditRun, recordSiteAuditRun, recordLastAuditIssues, isPartnerDomain } from "../seo/siteAuditState.js";
 import { getActiveClient } from "../clients/clientStore.js";
 
 export const seoRouter = Router();
@@ -612,6 +612,7 @@ async function buildSiteAuditPayload(report: SiteAuditReport) {
     traffic = null;
   }
   recordSiteAuditRun();
+  recordLastAuditIssues(report.issues);
   return {
     ok: true,
     done: true,

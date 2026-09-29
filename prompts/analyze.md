@@ -1,5 +1,5 @@
-You are analyzing one specific Thrive Retirement Insights email,
-explaining why it performed the way it did, not rewriting it.
+You are analyzing one specific {{client_name}} email, explaining why it
+performed the way it did, not rewriting it.
 
 EMAIL BEING ANALYZED
 Subject: {{subject}}

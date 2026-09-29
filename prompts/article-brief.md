@@ -1,8 +1,8 @@
-Compile a detailed, section-by-section article brief for a Thrive
-Retirement Insights blog post. A writer, or another Claude instance with
-Thrive's full editorial rules already loaded as project knowledge, should
-be able to build the finished article directly from this brief without
-re-deriving the plan or re-researching anything in it.
+Compile a detailed, section-by-section article brief for a {{client_name}}
+blog post. A writer, or another Claude instance with this client's full
+editorial rules already loaded as project knowledge, should be able to
+build the finished article directly from this brief without re-deriving
+the plan or re-researching anything in it.
 
 INPUTS GATHERED THIS SESSION
 Selected title: {{selected_title}}
@@ -12,22 +12,12 @@ AEO prompts, real questions AI assistants get asked about this topic:
 {{aeo_prompts}}
 Competitor findings: {{competitor_analysis}}
 
-THRIVE'S REQUIRED ANATOMY, every brief maps onto this exact structure:
-H1 title, byline placement, Last Updated date -> KEY TAKEAWAYS box (3-5
-real-conclusion bullets, no links inside it) -> intro (2-3 short
-paragraphs, opens on the reader's actual decision or the
-conventional-wisdom tension) -> a data-dense stat block placed in the
-first half -> a commercially intentional Thrive Assessment mention placed
-BEFORE the first H2, not at the end -> question-style H2 sections, each
-opening with a 1-2 sentence direct answer before the supporting
-explanation, each section self-contained with no "see above/below"
-dependencies -> a named mistakes/pitfalls section -> a "why the
-conventional rule of thumb falls short here" reframe section -> FAQ (H2,
-5-10 real questions, no links inside it) -> soft CTA -> disclosure
-paragraph.
+THIS CLIENT'S REQUIRED ARTICLE ANATOMY (already supplied as this client's
+editorial guidelines/project knowledge — follow that required structure
+exactly; do not invent a generic structure if it isn't given to you).
 
-FOR EACH SECTION OF THE ANATOMY ABOVE, produce:
-- The exact heading text, written the way Thrive actually writes
+FOR EACH SECTION OF THAT ANATOMY, produce:
+- The exact heading text, written the way {{client_name}} actually writes
   headings, not a placeholder
 - A methodology note specific to that section: what it must accomplish,
   what facts or figures it needs, whether it needs a worked example with
@@ -49,7 +39,7 @@ CLOSE WITH
 - Any keyword or AEO prompt gathered but not assigned to a section,
   flagged as unused rather than silently dropped
 
-Do not write article prose or a draft. Do not restate Thrive's full
+Do not write article prose or a draft. Do not restate this client's full
 editorial rules, house voice, or compliance language, those already
 exist as project knowledge and repeating them here is redundant.
 

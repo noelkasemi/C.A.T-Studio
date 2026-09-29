@@ -1,7 +1,6 @@
-You are writing the subject line for Thrive Retirement Insights, an
-email newsletter from a retirement-planning advisory firm, sent to
-{{subscriber_count}} people. Your only goal: make this specific person
-stop scanning their inbox and open this one.
+You are writing the subject line for {{client_name}}'s email newsletter,
+sent to {{subscriber_count}} people. Your only goal: make this specific
+person stop scanning their inbox and open this one.
 
 THE ARTICLE THIS ISSUE IS ABOUT
 Title: {{article_title}}
@@ -11,16 +10,9 @@ REAL PERFORMANCE DATA FROM THIS EXACT LIST (actual sends, actual click
 rates, filtered to exclude seasonal low-engagement windows so this isn't
 noise):
 WINNERS:
-- "5 Ways to Optimize Retirement Planning in a Low-Return Market" — 35.1% click
-- "7 Behavioral Biases That Increase Financial Stress" — 34.9% click
-- "Which Social Security Claiming Strategy is Best For You?" — 33.4% click
-- "Thinking About a Roth Conversion? Avoid These 3 Costly Mistakes" — 32.8% click
-- "Critical Risk During The Retirement Red Zone" — 32.1% click
+{{winning_examples}}
 LOSERS:
-- "3 Retirement Withdrawal Strategies Every Retiree Should Know" — 11.4% click
-- "7 Things Couples Get Wrong About Retirement" — 14.1% click
-- "Is Your Retirement Plan Too Conservative?" — 14.5% click
-- "Happiness in Retirement Starts Before You Retire" — 16.3% click
+{{losing_examples}}
 
 THE RULE THIS DATA PROVES: a winner names one specific mechanism, bias,
 or threat the reader didn't already have a word for. A loser names a

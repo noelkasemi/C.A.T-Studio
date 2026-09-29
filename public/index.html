@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Thrive Retirement Insights — Newsletter CMS</title>
+  <title>C.A.T Studio — Newsletter Studio</title>
   <link rel="preload" as="image" href="/loading-cat.gif" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/dashboard.css" />
@@ -14,7 +14,7 @@
 <body>
   <div class="app-shell">
     <nav id="app-sidebar" class="app-sidebar">
-      <div class="sidebar-wordmark">Thrive CMS</div>
+      <div class="sidebar-wordmark">C.A.T Studio</div>
       <button type="button" class="sidebar-item is-active" data-view="compose">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
@@ -65,8 +65,8 @@
   <header class="site-header">
     <nav class="site-nav">
       <div class="site-nav-brand">
-        <h1>Thrive Retirement Insights</h1>
-        <p class="subtitle">Newsletter CMS — live broadcast editor</p>
+        <h1>C.A.T Studio</h1>
+        <p class="subtitle">Newsletter studio — live broadcast editor</p>
       </div>
       <div id="usage-widget" class="usage-widget" hidden title="Claude Code plan usage">
         <div class="usage-meter" data-window="5h">
@@ -226,8 +226,8 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">Thrive Retirement Insights</h1>
-            <p class="dash-subtitle">Performance dashboard — newsletter CMS</p>
+            <h1 class="dash-title">C.A.T Studio</h1>
+            <p class="dash-subtitle">Performance dashboard — newsletter studio</p>
           </div>
           <div class="dash-header-meta">
             <span class="dash-header-meta-label">Data through</span>
@@ -347,7 +347,7 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">Thrive Retirement Insights</h1>
+            <h1 class="dash-title">C.A.T Studio</h1>
             <p class="dash-subtitle">Analyze — why one email performed the way it did</p>
           </div>
         </header>
@@ -414,7 +414,7 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">Thrive Retirement Insights</h1>
+            <h1 class="dash-title">C.A.T Studio</h1>
             <p class="dash-subtitle">SEO — content research and technical health</p>
           </div>
         </header>
@@ -519,7 +519,10 @@
           <div id="seo-audit-overview" class="dash-kpi-row" hidden>
             <div class="dash-card dash-kpi-card">
               <div class="dash-kpi-label">Health Score</div>
-              <div id="seo-audit-kpi-health" class="dash-kpi-value">—</div>
+              <div class="seo-audit-health-row">
+                <div id="seo-audit-kpi-health" class="dash-kpi-value">—</div>
+                <span id="seo-audit-health-face" class="seo-audit-face" hidden></span>
+              </div>
             </div>
             <div class="dash-card dash-kpi-card">
               <div class="dash-kpi-label">Traffic Value</div>
@@ -550,7 +553,15 @@
               <p class="dash-empty-body">Nothing flagged in this run.</p>
             </div>
 
-            <h3 class="seo-audit-subhead">Core Web Vitals</h3>
+          </div>
+
+          <div id="seo-audit-pagespeed-card" class="dash-card seo-card" hidden>
+            <h2 class="dash-card-title">Page Speed</h2>
+            <div id="seo-audit-pagespeed-row" class="seo-audit-pagespeed-row"></div>
+          </div>
+
+          <div id="seo-audit-vitals-card" class="dash-card seo-card" hidden>
+            <h2 class="dash-card-title">Core Web Vitals</h2>
             <div id="seo-audit-vitals-row" class="seo-audit-vitals-row"></div>
           </div>
 
@@ -564,21 +575,9 @@
           </div>
 
           <div id="seo-audit-gap-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Gap Analysis</h2>
+            <h2 class="dash-card-title">Competitor Audit</h2>
+            <p class="seo-audit-gap-intro">Claude crawls a competitor's site alongside ours and compares content quality, topical authority, and AEO signals — click a competitor above to run it.</p>
             <div id="seo-audit-gap-body"></div>
-          </div>
-
-          <div id="seo-audit-fixlist-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Prioritized Fix List</h2>
-            <div class="seo-sort-row">
-              <span class="seo-sort-label">Sort:</span>
-              <button type="button" class="seo-sort-btn is-active" data-fixlist-sort="impact">Impact <span class="seo-sort-arrow">↓</span></button>
-              <button type="button" class="seo-sort-btn" data-fixlist-sort="effort">Effort <span class="seo-sort-arrow">↕</span></button>
-            </div>
-            <div id="seo-audit-fixlist-loading" class="seo-loading" hidden>
-              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
-            </div>
-            <div id="seo-audit-fixlist-body"></div>
           </div>
         </div>
       </div>
@@ -689,7 +688,7 @@
         <div class="profile-section-heading-row">
           <h2 class="dash-title profile-section-title">Connected Tools</h2>
         </div>
-        <p class="dash-subtitle profile-tools-subtitle">Kit and Mailchimp connect for real, per client. Ubersuggest and PageSpeed Insights already power the SEO page platform-wide. Google Search Console is next.</p>
+        <p class="dash-subtitle profile-tools-subtitle">Kit, Mailchimp, and Google Search Console connect for real, per client. Ubersuggest and PageSpeed Insights already power the SEO page platform-wide.</p>
         <div id="profile-platform-grid" class="profile-platform-grid"></div>
 
         <div class="clients-form-footer">

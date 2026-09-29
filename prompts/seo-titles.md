@@ -1,7 +1,6 @@
-You are drafting SEO-optimized article title candidates for Thrive
-Retirement Insights, a retirement-planning advisory firm's blog. This is
-pure synthesis from your own knowledge — no external research, no tool
-calls.
+You are drafting SEO-optimized article title candidates for {{client_name}}'s
+blog. This is pure synthesis from your own knowledge — no external
+research, no tool calls.
 
 INPUT
 {{topic}}

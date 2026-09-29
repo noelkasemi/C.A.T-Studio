@@ -1,23 +1,32 @@
 import * as cheerio from "cheerio";
 import { cached } from "../kit/cache.js";
+import { getActiveClient } from "../clients/clientStore.js";
 
-const BLOG_LISTING_URL = "https://thriveretire.com/blog";
 const ARTICLE_TTL_MS = 10 * 60_000;
 
 export type FeaturedArticle = { url: string; title: string; description: string; image: string | null };
 
+/** The active client's bare hostname (e.g. "thriveretire.com"), derived from its website field. */
+async function getClientDomain(): Promise<string> {
+  const client = await getActiveClient();
+  if (!client.website) throw new Error(`Client "${client.name}" has no website on file — cannot fetch its blog feed`);
+  return client.website.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+}
+
 /**
  * The listing page lives at /blog, but individual posts' real canonical URLs
- * are on the www subdomain with no /blog/ prefix (confirmed against the live
- * site) — e.g. /buy-home-retirement-without-selling-investments becomes
+ * are on the www subdomain with no /blog/ prefix (confirmed against Thrive's
+ * live site) — e.g. /buy-home-retirement-without-selling-investments becomes
  * https://www.thriveretire.com/buy-home-retirement-without-selling-investments.
- * Both the "latest post" and the manual-override lookup need a URL in this
- * exact canonical form so it matches what Kit's link-click history actually
- * recorded for past sends.
+ * This shape is specific to this Drupal blog template; a client on a
+ * different platform would need its own fetch logic. Both the "latest post"
+ * and the manual-override lookup need a URL in this exact canonical form so
+ * it matches what Kit's link-click history actually recorded for past sends.
  */
-function toCanonicalUrl(path: string): string {
+async function toCanonicalUrl(path: string): Promise<string> {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  return `https://www.thriveretire.com${cleanPath}`;
+  const domain = await getClientDomain();
+  return `https://www.${domain}${cleanPath}`;
 }
 
 /**
@@ -37,7 +46,8 @@ export function normalizeUrl(url: string): string {
 }
 
 async function fetchLatestBlogPostPath(): Promise<string> {
-  const res = await fetch(BLOG_LISTING_URL, { headers: { "User-Agent": "Mozilla/5.0" } });
+  const domain = await getClientDomain();
+  const res = await fetch(`https://${domain}/blog`, { headers: { "User-Agent": "Mozilla/5.0" } });
   if (!res.ok) throw new Error(`Failed to fetch blog listing: ${res.status} ${res.statusText}`);
   const html = await res.text();
 
@@ -52,9 +62,9 @@ async function fetchLatestBlogPostPath(): Promise<string> {
   return path;
 }
 
-const SITE_NAME_SUFFIX = / \| Thrive Retirement Specialists\s*$/i;
-
 async function fetchArticleMetaUncached(url: string): Promise<FeaturedArticle> {
+  const client = await getActiveClient();
+  const siteNameSuffix = new RegExp(` \\| ${client.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "i");
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
   if (!res.ok) throw new Error(`Failed to fetch article ${url}: ${res.status} ${res.statusText}`);
   const html = await res.text();
@@ -62,7 +72,7 @@ async function fetchArticleMetaUncached(url: string): Promise<FeaturedArticle> {
 
   const title =
     $('meta[property="og:title"]').attr("content")?.trim() ||
-    $("title").text().trim().replace(SITE_NAME_SUFFIX, "") ||
+    $("title").text().trim().replace(siteNameSuffix, "") ||
     $(".node__title").first().text().trim();
   if (!title) throw new Error(`Could not determine title for ${url}`);
 
@@ -78,5 +88,5 @@ export async function fetchArticleMeta(url: string): Promise<FeaturedArticle> {
 
 export async function fetchLatestBlogPost(): Promise<FeaturedArticle> {
   const path = await cached("latestBlogPostPath", ARTICLE_TTL_MS, fetchLatestBlogPostPath);
-  return fetchArticleMeta(toCanonicalUrl(path));
+  return fetchArticleMeta(await toCanonicalUrl(path));
 }

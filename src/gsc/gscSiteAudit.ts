@@ -3,6 +3,7 @@
 // primitive layer and keeps GSC concerns out of routes/seo.ts, mirroring how
 // siteAuditCli.ts sits between Ubersuggest's raw calls and the route layer.
 import { queryGscSearchAnalytics, type GscSearchAnalyticsRow } from "./gscApiClient.js";
+import { queryCrux } from "./cruxApiClient.js";
 
 const RANGE_DAYS: Record<"7d" | "28d" | "90d", number> = { "7d": 7, "28d": 28, "90d": 90 };
 
@@ -133,4 +134,12 @@ export function getStrikingDistance(queryRows: SearchPerformanceQueryRow[], cont
       }
       return { ...r, matchedGap: bestScore >= MATCH_THRESHOLD ? bestGap : undefined };
     });
+}
+
+export type CruxFieldData = { desktop: NonNullable<Awaited<ReturnType<typeof queryCrux>>>["desktop"]; mobile: NonNullable<Awaited<ReturnType<typeof queryCrux>>>["mobile"] } | null;
+
+export async function getCruxFieldData(origin: string): Promise<CruxFieldData> {
+  const report = await queryCrux(origin);
+  if (!report) return null;
+  return { desktop: report.desktop, mobile: report.mobile };
 }

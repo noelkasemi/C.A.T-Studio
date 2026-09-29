@@ -197,6 +197,37 @@ export async function getSiteAuditIssuePages(domain: string, issueId: string): P
   }
 }
 
+const MOCK_ALL_PAGES = ["/", "/blog/retirement-red-zone", "/blog/costly-mistakes", "/about"];
+
+/**
+ * Every URL the last completed crawl discovered — unlike getSiteAuditIssuePages
+ * (one issue's affected pages), this is the full site map, used as the set of
+ * URLs getIndexCoverage inspects via Google's URL Inspection API. Cached like
+ * the other read-only site_audit_* calls; a fresh page list only matters after
+ * a new crawl, not on every Index Coverage tab open.
+ *
+ * Shape not yet confirmed against a live call — parse defensively (several
+ * plausible key names) and adjust once actually exercised, the same way
+ * site_audit_results' real `{result: {breakdown: [...]}}` shape was confirmed
+ * against the live tool above.
+ */
+export async function getSiteAuditAllPages(domain: string): Promise<string[]> {
+  if (MOCK_MODE) return MOCK_ALL_PAGES;
+  const toolName = `${UBERSUGGEST_TOOL_PREFIX}site_audit_pages`;
+  try {
+    const parsed = await cachedUbersuggestCall(toolName, { domain }, () =>
+      callMcpToolOnce<any>(toolName, directCallInstruction(toolName, `pass domain "${domain}".`), 60_000),
+    );
+    const raw = parsed?.result ?? parsed ?? {};
+    const rows: any[] = raw.pages ?? raw.urls ?? raw.breakdown ?? [];
+    return rows
+      .map((r) => (typeof r === "string" ? r : r?.url ?? r?.page ?? ""))
+      .filter((u: string) => u);
+  } catch (err) {
+    handleQuotaOrRethrow(err);
+  }
+}
+
 export type PageSpeedResult = {
   lcp?: number;
   cls?: number;

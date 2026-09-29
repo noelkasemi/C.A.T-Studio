@@ -70,7 +70,7 @@ async function seoFetchJson(url, options) {
     const snippet = rawText.trim().slice(0, 200);
     throw new Error(`Server returned a non-JSON response (HTTP ${res.status})${snippet ? `: ${snippet}` : " (empty body)"}`);
   }
-  if (!res.ok || !payload.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(payload.error || `Request failed (${res.status})`);
   return payload;
 }
 

@@ -622,11 +622,15 @@ const auditEls = {
   overview: document.getElementById("seo-audit-overview"),
   kpiHealth: document.getElementById("seo-audit-kpi-health"),
   healthFace: document.getElementById("seo-audit-health-face"),
+  healthStatusLabel: document.getElementById("seo-audit-health-status-label"),
   kpiTraffic: document.getElementById("seo-audit-kpi-traffic"),
   kpiErrors: document.getElementById("seo-audit-kpi-errors"),
   kpiWarnings: document.getElementById("seo-audit-kpi-warnings"),
+  indexedValue: document.getElementById("seo-audit-kpi-indexed-value"),
+  indexedNote: document.getElementById("seo-audit-kpi-indexed-note"),
 
   technicalCard: document.getElementById("seo-audit-technical-card"),
+  issueFilterBtns: document.querySelectorAll("[data-issue-filter]"),
   issuesList: document.getElementById("seo-audit-issues-list"),
   issuesEmpty: document.getElementById("seo-audit-issues-empty"),
 
@@ -634,6 +638,9 @@ const auditEls = {
   pagespeedRow: document.getElementById("seo-audit-pagespeed-row"),
   vitalsCard: document.getElementById("seo-audit-vitals-card"),
   vitalsRow: document.getElementById("seo-audit-vitals-row"),
+  vitalsToggleBtns: document.querySelectorAll("[data-vitals-view]"),
+  labVitalsBody: document.getElementById("seo-audit-lab-vitals-body"),
+  fieldVitalsBody: document.getElementById("seo-audit-field-vitals-body"),
 
   competitiveCard: document.getElementById("seo-audit-competitive-card"),
   competitorsBody: document.getElementById("seo-audit-competitors-body"),
@@ -668,13 +675,20 @@ function healthScoreBand(score) {
   return "poor";
 }
 
-// Faces built as inline SVG (not emoji, per request) — a small stroked circle with a
-// mouth/eyes path that flips per band, colored to match.
-const FACE_SVG = {
-  good: `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.6"/><circle cx="8.5" cy="10" r="1.1" fill="currentColor"/><circle cx="15.5" cy="10" r="1.1" fill="currentColor"/><path d="M7.5 14C8.5 16 10 17 12 17C14 17 15.5 16 16.5 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-  moderate: `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.6"/><circle cx="8.5" cy="10" r="1.1" fill="currentColor"/><circle cx="15.5" cy="10" r="1.1" fill="currentColor"/><path d="M8 15.5H16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-  poor: `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.6"/><circle cx="8.5" cy="10" r="1.1" fill="currentColor"/><circle cx="15.5" cy="10" r="1.1" fill="currentColor"/><path d="M7.5 16.5C8.5 14.5 10 13.5 12 13.5C14 13.5 15.5 14.5 16.5 16.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-};
+// Health score ring: a progress circle colored by band, replacing the old
+// face-emoji-style SVG (no emoji or face glyphs, per design system rules).
+function healthRingSvg(score) {
+  const band = healthScoreBand(score);
+  const color = band === "good" ? "var(--dash-good)" : band === "moderate" ? "var(--dash-positive)" : "var(--dash-negative)";
+  const label = band === "good" ? "Excellent" : band === "moderate" ? "Good" : "Needs work";
+  const r = 26;
+  const circumference = 2 * Math.PI * r;
+  const offset = circumference * (1 - Math.max(0, Math.min(100, score)) / 100);
+  return {
+    label,
+    svg: `<svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--dash-card-border)" stroke-width="5"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" transform="rotate(-90 32 32)"/></svg>`,
+  };
+}
 
 let auditState = {
   issues: [],
@@ -748,6 +762,7 @@ async function seoAuditRunClick() {
   auditEls.runBtn.textContent = "Starting…";
   seoAuditShowProgress();
   seoAuditUpdateProgressBar(null, null);
+  fetch("/api/seo/gsc/index-coverage/refresh", { method: "POST" }).catch(() => {}); // fire-and-forget
 
   try {
     const start = await seoFetchJson("/api/seo/site-audit", { method: "POST" });
@@ -807,15 +822,15 @@ function seoAuditRenderResults(payload) {
   auditEls.overview.hidden = false;
   if (payload.healthScore != null) {
     const score = Math.round(payload.healthScore);
-    const band = healthScoreBand(score);
     auditEls.kpiHealth.textContent = `${score}/100`;
-    auditEls.healthFace.innerHTML = FACE_SVG[band];
-    auditEls.healthFace.className = `seo-audit-face is-${band}`;
+    const ring = healthRingSvg(score);
+    auditEls.healthFace.innerHTML = ring.svg;
     auditEls.healthFace.hidden = false;
-    auditEls.healthFace.title = { good: "Good", moderate: "Needs improvement", poor: "Poor" }[band];
+    auditEls.healthStatusLabel.textContent = ring.label;
   } else {
     auditEls.kpiHealth.textContent = "—";
     auditEls.healthFace.hidden = true;
+    auditEls.healthStatusLabel.textContent = "";
   }
   auditEls.kpiTraffic.textContent = payload.trafficValue != null ? `$${Number(payload.trafficValue).toLocaleString()}` : "—";
   auditEls.kpiErrors.textContent = payload.errors ?? "—";
@@ -834,8 +849,42 @@ function seoAuditRenderResults(payload) {
   auditEls.vitalsCard.hidden = false;
   loadSeoAuditVitals();
 
+  loadSeoAuditIndexCoverage();
+
   auditEls.competitiveCard.hidden = false;
   loadSeoAuditCompetitors();
+}
+
+// --- GSC index coverage KPI card, polled while an inspection run is in progress ---
+
+let auditIndexCoveragePolling = false;
+
+async function loadSeoAuditIndexCoverage() {
+  const payload = await seoFetchJson("/api/seo/gsc/index-coverage");
+  if (!payload.ok) {
+    auditEls.indexedValue.textContent = "—";
+    auditEls.indexedNote.textContent = payload.reason === "not_connected" ? "Connect Search Console to see this" : "Not available";
+    return payload;
+  }
+  auditEls.indexedValue.textContent = `${payload.indexed} / ${payload.total}`;
+  if (payload.runState.running) {
+    auditEls.indexedNote.textContent = `Inspecting… ${payload.runState.checked}/${payload.runState.total} checked`;
+  } else if (payload.runState.throttled) {
+    auditEls.indexedNote.textContent = `Paused — Google's inspection limit reached, ${payload.runState.checked}/${payload.runState.total} checked, resumes after quota resets`;
+  } else {
+    auditEls.indexedNote.textContent = `${payload.excluded} excluded by Google — see below`;
+  }
+
+  // Poll while Google's still inspecting pages, guarded so a re-render (e.g. tab
+  // switch) never stacks a second concurrent polling loop.
+  if (payload.runState.running && !auditIndexCoveragePolling) {
+    auditIndexCoveragePolling = true;
+    setTimeout(() => {
+      auditIndexCoveragePolling = false;
+      loadSeoAuditIndexCoverage();
+    }, 8000);
+  }
+  return payload;
 }
 
 auditEls.runBtn.addEventListener("click", seoAuditRunClick);
@@ -845,13 +894,27 @@ auditEls.runBtn.addEventListener("click", seoAuditRunClick);
 function sortedAuditIssues() {
   const { field, dir } = auditState.issueSort;
   const severityRank = { error: 0, warning: 1 };
-  return [...auditState.issues].sort((a, b) => {
+  const filtered = auditState.issues.filter(
+    (i) => auditIssueFilter === "all" || (auditIssueFilter === "errors" && i.severity === "error") || (auditIssueFilter === "warnings" && i.severity === "warning"),
+  );
+  return [...filtered].sort((a, b) => {
     let diff;
     if (field === "pageCount") diff = a.pageCount - b.pageCount;
     else diff = (severityRank[a.severity] ?? 2) - (severityRank[b.severity] ?? 2);
     return dir === "asc" ? diff : -diff;
   });
 }
+
+let auditIssueFilter = "all";
+function seoAuditApplyIssueFilter(filter) {
+  auditIssueFilter = filter;
+  auditEls.issueFilterBtns.forEach((btn) => btn.classList.toggle("is-active", btn.dataset.issueFilter === filter));
+  renderSeoAuditIssues();
+}
+
+auditEls.issueFilterBtns.forEach((btn) => {
+  btn.addEventListener("click", () => seoAuditApplyIssueFilter(btn.dataset.issueFilter));
+});
 
 function seoAuditEffortForIssue(issue) {
   // The real API does return a per-issue difficulty ("easy"/"moderate"/"hard") —
@@ -999,6 +1062,60 @@ async function loadSeoAuditVitals() {
     auditEls.vitalsRow.innerHTML = msg;
   }
 }
+
+// --- Site Speed Field/Lab toggle: Lab = existing PageSpeed grid, Field = GSC CrUX data ---
+
+// Note: uses "field-" prefixed classes, not the existing .seo-audit-vitals-row
+// (that one's a 2-col grid for the Lab cells — a flex row here would collide with it).
+function stackedBarRow(label, buckets) {
+  if (!buckets) return `<div class="seo-audit-field-vitals-row"><span class="seo-audit-vitals-label">${label}</span><span class="seo-audit-vitals-value">Not enough data yet</span></div>`;
+  const total = buckets.good + buckets.needsImprovement + buckets.poor || 1;
+  const pct = (n) => `${((n / total) * 100).toFixed(0)}%`;
+  return `
+    <div class="seo-audit-field-vitals-row">
+      <span class="seo-audit-vitals-label">${label}</span>
+      <div class="seo-cwv-bar">
+        <div class="seo-cwv-bar-seg is-good" style="width:${pct(buckets.good)}"></div>
+        <div class="seo-cwv-bar-seg is-moderate" style="width:${pct(buckets.needsImprovement)}"></div>
+        <div class="seo-cwv-bar-seg is-poor" style="width:${pct(buckets.poor)}"></div>
+      </div>
+      <span class="seo-audit-vitals-value">${pct(buckets.good)} good</span>
+    </div>`;
+}
+
+let auditFieldVitalsLoaded = false;
+
+async function loadSeoAuditFieldVitals() {
+  const payload = await seoFetchJson("/api/seo/gsc/vitals-field");
+  const container = auditEls.fieldVitalsBody;
+  if (!payload.ok || !payload.data) {
+    container.innerHTML = `<p class="seo-audit-empty-note">${payload.reason === "not_connected" ? "Connect Search Console to see real-user data here." : "No Chrome-user data available yet for this site — this is common for smaller sites without enough traffic history."}</p>`;
+    return;
+  }
+  container.innerHTML = `
+    <h4>Desktop</h4>
+    ${stackedBarRow("LCP", payload.data.desktop?.lcp)}
+    ${stackedBarRow("CLS", payload.data.desktop?.cls)}
+    ${stackedBarRow("INP", payload.data.desktop?.inp)}
+    <h4>Mobile</h4>
+    ${stackedBarRow("LCP", payload.data.mobile?.lcp)}
+    ${stackedBarRow("CLS", payload.data.mobile?.cls)}
+    ${stackedBarRow("INP", payload.data.mobile?.inp)}`;
+}
+
+auditEls.vitalsToggleBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const view = btn.dataset.vitalsView;
+    auditEls.vitalsToggleBtns.forEach((b) => b.classList.toggle("is-active", b === btn));
+    auditEls.labVitalsBody.hidden = view !== "lab";
+    auditEls.vitalsCard.hidden = view !== "lab";
+    auditEls.fieldVitalsBody.hidden = view !== "field";
+    if (view === "field" && !auditFieldVitalsLoaded) {
+      auditFieldVitalsLoaded = true;
+      loadSeoAuditFieldVitals();
+    }
+  });
+});
 
 // --- Competitive standing ---
 

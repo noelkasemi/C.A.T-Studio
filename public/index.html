@@ -523,6 +523,7 @@
                 <div id="seo-audit-kpi-health" class="dash-kpi-value">—</div>
                 <span id="seo-audit-health-face" class="seo-audit-face" hidden></span>
               </div>
+              <div id="seo-audit-health-status-label" class="seo-audit-health-status-label"></div>
             </div>
             <div class="dash-card dash-kpi-card">
               <div class="dash-kpi-label">Traffic Value</div>
@@ -536,12 +537,22 @@
               <div class="dash-kpi-label">Warnings</div>
               <div id="seo-audit-kpi-warnings" class="dash-kpi-value">—</div>
             </div>
+            <div class="dash-card dash-kpi-card">
+              <div class="dash-kpi-label">Indexed Pages</div>
+              <div id="seo-audit-kpi-indexed-value" class="dash-kpi-value">—</div>
+              <div id="seo-audit-kpi-indexed-note" class="seo-audit-kpi-note"></div>
+            </div>
           </div>
 
           <div id="seo-audit-technical-card" class="dash-card seo-card" hidden>
             <h2 class="dash-card-title">Technical Health</h2>
 
             <h3 class="seo-audit-subhead">Crawl Issues</h3>
+            <div class="dash-growth-filters">
+              <button type="button" class="dash-filter-btn is-active" data-issue-filter="all">All</button>
+              <button type="button" class="dash-filter-btn" data-issue-filter="errors">Errors</button>
+              <button type="button" class="dash-filter-btn" data-issue-filter="warnings">Warnings</button>
+            </div>
             <div class="seo-sort-row">
               <span class="seo-sort-label">Sort:</span>
               <button type="button" class="seo-sort-btn is-active" data-audit-sort="pageCount">Page count <span class="seo-sort-arrow">↓</span></button>
@@ -556,8 +567,15 @@
           </div>
 
           <div id="seo-audit-pagespeed-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Page Speed</h2>
-            <div id="seo-audit-pagespeed-row" class="seo-audit-pagespeed-row"></div>
+            <h2 class="dash-card-title">Site Speed</h2>
+            <div class="dash-window-toggle">
+              <button type="button" class="dash-toggle-btn is-active" data-vitals-view="lab">Lab (PageSpeed)</button>
+              <button type="button" class="dash-toggle-btn" data-vitals-view="field">Field (Search Console)</button>
+            </div>
+            <div id="seo-audit-lab-vitals-body">
+              <div id="seo-audit-pagespeed-row" class="seo-audit-pagespeed-row"></div>
+            </div>
+            <div id="seo-audit-field-vitals-body" hidden></div>
           </div>
 
           <div id="seo-audit-vitals-card" class="dash-card seo-card" hidden>

@@ -629,6 +629,9 @@ const auditEls = {
   indexedValue: document.getElementById("seo-audit-kpi-indexed-value"),
   indexedNote: document.getElementById("seo-audit-kpi-indexed-note"),
 
+  indexCoverageCard: document.getElementById("seo-audit-index-coverage-card"),
+  indexCoverage: document.getElementById("seo-audit-index-coverage-body"),
+
   technicalCard: document.getElementById("seo-audit-technical-card"),
   issueFilterBtns: document.querySelectorAll("[data-issue-filter]"),
   issuesList: document.getElementById("seo-audit-issues-list"),
@@ -654,6 +657,9 @@ const auditEls = {
 
   gapCard: document.getElementById("seo-audit-gap-card"),
   gapBody: document.getElementById("seo-audit-gap-body"),
+
+  fixListCard: document.getElementById("seo-audit-fix-list-card"),
+  fixListBody: document.getElementById("seo-audit-fix-list-body"),
 };
 
 // Google's official CWV thresholds: good <= first number, poor > second number, otherwise
@@ -859,11 +865,42 @@ function seoAuditRenderResults(payload) {
   auditEls.searchPerf.hidden = false;
   loadSeoAuditSearchPerformance(searchPerfRange);
 
+  auditEls.indexCoverageCard.hidden = false;
+
   auditEls.competitiveCard.hidden = false;
-  loadSeoAuditCompetitors();
+  loadSeoAuditCompetitors().then(() => {
+    auditEls.fixListCard.hidden = false;
+    loadSeoAuditFixList();
+  });
 }
 
-// --- GSC index coverage KPI card, polled while an inspection run is in progress ---
+// --- GSC index coverage: KPI card + full section, sharing one fetch/poll loop ---
+
+function donutSvg(indexed, total) {
+  const pct = total > 0 ? indexed / total : 0;
+  const r = 42, circumference = 2 * Math.PI * r;
+  const offset = circumference * (1 - pct);
+  return `<svg viewBox="0 0 100 100" width="100" height="100"><circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--dash-card-border)" stroke-width="10"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--dash-accent)" stroke-width="10" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" transform="rotate(-90 50 50)"/></svg>`;
+}
+
+function renderIndexCoverageSection(payload) {
+  const el = auditEls.indexCoverage;
+  if (!payload.ok) {
+    el.innerHTML = `<p class="seo-audit-empty-note">${payload.reason === "not_connected" ? "Connect Search Console to see index coverage." : "Not available yet."}</p>`;
+    return;
+  }
+  const progressLine = payload.runState.running
+    ? `<p class="seo-audit-progress-note">Inspecting… ${payload.runState.checked}/${payload.runState.total} checked</p>`
+    : payload.runState.throttled
+      ? `<p class="seo-audit-progress-note is-paused">Paused — Google's inspection limit reached, ${payload.runState.checked}/${payload.runState.total} checked, resumes after quota resets</p>`
+      : "";
+  el.innerHTML = `
+    <div class="seo-index-donut">${donutSvg(payload.indexed, payload.total)}<div><strong>${payload.indexed}</strong> Indexed <strong>${payload.excluded}</strong> Excluded</div></div>
+    ${progressLine}
+    <div class="seo-index-reasons">
+      ${payload.exclusionReasons.map((r) => `<div class="seo-audit-vitals-row"><span>${seoEscapeHtml(r.reason)}</span><span>${r.count} page${r.count === 1 ? "" : "s"}</span></div>`).join("")}
+    </div>`;
+}
 
 let auditIndexCoveragePolling = false;
 
@@ -872,6 +909,7 @@ async function loadSeoAuditIndexCoverage() {
   if (!payload.ok) {
     auditEls.indexedValue.textContent = "—";
     auditEls.indexedNote.textContent = payload.reason === "not_connected" ? "Connect Search Console to see this" : "Not available";
+    renderIndexCoverageSection(payload);
     return payload;
   }
   auditEls.indexedValue.textContent = `${payload.indexed} / ${payload.total}`;
@@ -882,9 +920,11 @@ async function loadSeoAuditIndexCoverage() {
   } else {
     auditEls.indexedNote.textContent = `${payload.excluded} excluded by Google — see below`;
   }
+  renderIndexCoverageSection(payload);
 
   // Poll while Google's still inspecting pages, guarded so a re-render (e.g. tab
-  // switch) never stacks a second concurrent polling loop.
+  // switch) never stacks a second concurrent polling loop. Drives both the KPI
+  // card and the full Index Coverage section off the same fetch/poll cycle.
   if (payload.runState.running && !auditIndexCoveragePolling) {
     auditIndexCoveragePolling = true;
     setTimeout(() => {
@@ -1216,6 +1256,13 @@ document.querySelectorAll(".seo-perf-sortable").forEach((th) => {
 
 // --- Competitive standing ---
 
+function daBar(da) {
+  return `<div class="seo-da-bar"><div class="seo-da-bar-fill" style="width:${Math.min(100, da)}%"></div></div>`;
+}
+
+const SEO_CHECK_ICON = `<svg class="seo-gap-icon is-check" viewBox="0 0 16 16" width="14" height="14"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const SEO_X_ICON = `<svg class="seo-gap-icon is-x" viewBox="0 0 16 16" width="14" height="14"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+
 function seoAuditGroupLabel(group) {
   return { partner: "Partner (not a competitor)", realistic: "Realistic peers", reference: "Reference sites (not realistic near-term targets)", unverified: "Manually added", other: "Other" }[group] || group;
 }
@@ -1231,7 +1278,7 @@ function seoAuditCompetitorRow(c) {
       ${c.isFallback ? `<span class="seo-audit-fallback-label">${seoEscapeHtml(c.fallbackNote || "Claude's own research, not verified Ubersuggest data")}</span>` : ""}
       ${clickable ? '<span class="seo-audit-analyze-hint">Click to run competitor audit →</span>' : ""}
     </div>
-    <span class="dash-table-num">${c.domainAuthority ?? "—"}</span>
+    <span class="dash-table-num">${c.domainAuthority ?? "—"}${c.domainAuthority != null ? daBar(c.domainAuthority) : ""}</span>
     <span class="dash-table-num">${c.organicTraffic != null ? c.organicTraffic.toLocaleString() : "—"}</span>
     <span class="dash-table-num">${c.commonKeywords ?? "—"}</span>
     <span class="dash-table-num">${c.gapKeywords ?? "—"}</span>
@@ -1311,11 +1358,11 @@ auditEls.addCompetitorBtn.addEventListener("click", async () => {
 
 // --- Competitor audit: Claude reads both sites and compares them directly ---
 
-function seoAuditGapList(label, items) {
+function seoAuditGapList(label, items, icon) {
   if (!items || items.length === 0) return `<div class="seo-audit-gap-list"><div class="seo-audit-gap-list-title">${label}</div><p class="seo-empty-text">None found.</p></div>`;
   return `<div class="seo-audit-gap-list">
     <div class="seo-audit-gap-list-title">${label}</div>
-    <ul class="seo-audit-gap-ul">${items.map((s) => `<li>${seoEscapeHtml(s)}</li>`).join("")}</ul>
+    <ul class="seo-audit-gap-ul">${items.map((s) => `<li>${icon ? `<span class="seo-gap-icon-wrap">${icon}</span>` : ""}${seoEscapeHtml(s)}</li>`).join("")}</ul>
   </div>`;
 }
 
@@ -1360,8 +1407,8 @@ function renderSeoAuditGaps() {
         ${blockedWarning}
         ${a.summary ? `<p class="seo-audit-gap-summary">${seoEscapeHtml(a.summary)}</p>` : ""}
         <div class="seo-audit-gap-columns">
-          ${seoAuditGapList("Their strengths", a.strengths)}
-          ${seoAuditGapList("Their weaknesses", a.weaknesses)}
+          ${seoAuditGapList("Their strengths", a.strengths, SEO_CHECK_ICON)}
+          ${seoAuditGapList("Their weaknesses", a.weaknesses, SEO_X_ICON)}
         </div>
         <div class="seo-audit-gap-columns">
           <div class="seo-audit-gap-list">
@@ -1424,4 +1471,37 @@ async function loadSeoAuditGapAnalysis(domain, competitorStats) {
     auditState.gapResults[domain] = { loading: false, error: err.message };
   }
   renderSeoAuditGaps();
+}
+
+// --- Fix List: ranked, actionable items combining crawl issues, striking-distance
+// queries, and competitor content gaps (server-side); rank must be re-numbered
+// client-side because the backend concatenates two independently-ranked lists. ---
+
+async function loadSeoAuditFixList() {
+  const gapKeywords = Object.values(auditState.gapResults)
+    .filter((g) => !g.loading && !g.error && g.analysis)
+    .flatMap((g) => g.analysis.gaps ?? [])
+    .map((g) => g.topic ?? g);
+  const payload = await seoFetchJson(`/api/seo/gsc/fix-list?contentGaps=${encodeURIComponent(gapKeywords.join(","))}`);
+  if (!payload.ok) {
+    auditEls.fixListBody.innerHTML = `<p class="seo-audit-empty-note">Fix list needs Search Console connected to compute.</p>`;
+    return;
+  }
+  // IMPORTANT: the backend concatenates two independently-ranked lists, so
+  // rank is duplicated across the boundary — re-number sequentially before
+  // rendering so the displayed list never shows two "#1" rows.
+  const renumbered = payload.fixList.map((row, i) => ({ ...row, rank: i + 1 }));
+  auditEls.fixListBody.innerHTML = renumbered
+    .map(
+      (r) => `<div class="seo-fix-row">
+        <span class="seo-fix-rank">${r.rank}</span>
+        <div class="seo-fix-body">
+          <strong>${seoEscapeHtml(r.title)}</strong>
+          <div class="seo-fix-tags">${r.sourceTags.map((t) => `<span class="dash-badge dash-badge-accent">${seoEscapeHtml(t)}</span>`).join("")}</div>
+          <p>${seoEscapeHtml(r.reason)}</p>
+        </div>
+        <div class="seo-fix-labels"><span>${seoEscapeHtml(r.impact)} impact</span><span>${seoEscapeHtml(r.effort)} effort</span></div>
+      </div>`,
+    )
+    .join("");
 }

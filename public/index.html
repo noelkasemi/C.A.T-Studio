@@ -583,6 +583,60 @@
             <div id="seo-audit-vitals-row" class="seo-audit-vitals-row"></div>
           </div>
 
+          <div id="seo-audit-search-perf-card" class="dash-card seo-card" hidden>
+            <h2 class="dash-card-title">Search Performance</h2>
+            <div class="dash-window-toggle">
+              <button type="button" class="dash-toggle-btn" data-range="7d">7d</button>
+              <button type="button" class="dash-toggle-btn is-active" data-range="28d">28d</button>
+              <button type="button" class="dash-toggle-btn" data-range="90d">90d</button>
+            </div>
+
+            <div class="dash-kpi-row">
+              <div class="dash-card dash-kpi-card">
+                <div class="dash-kpi-label">Clicks</div>
+                <div class="dash-kpi-value" data-field="clicks">—</div>
+                <div class="seo-perf-delta" data-field="clicks-delta"></div>
+              </div>
+              <div class="dash-card dash-kpi-card">
+                <div class="dash-kpi-label">Impressions</div>
+                <div class="dash-kpi-value" data-field="impressions">—</div>
+                <div class="seo-perf-delta" data-field="impressions-delta"></div>
+              </div>
+              <div class="dash-card dash-kpi-card">
+                <div class="dash-kpi-label">Avg CTR</div>
+                <div class="dash-kpi-value" data-field="ctr">—</div>
+                <div class="seo-perf-delta" data-field="ctr-delta"></div>
+              </div>
+              <div class="dash-card dash-kpi-card">
+                <div class="dash-kpi-label">Avg Position</div>
+                <div class="dash-kpi-value" data-field="position">—</div>
+                <div class="seo-perf-delta" data-field="position-delta"></div>
+              </div>
+            </div>
+
+            <svg class="seo-perf-chart" viewBox="0 0 700 160" preserveAspectRatio="none">
+              <polyline class="seo-perf-chart-impr" points="" />
+              <polyline class="seo-perf-chart-clicks" points="" />
+            </svg>
+
+            <h3 class="seo-audit-subhead">Top Queries</h3>
+            <table class="seo-perf-queries-table">
+              <thead>
+                <tr>
+                  <th>Query</th>
+                  <th class="seo-perf-sortable" data-sort-field="clicks">Clicks</th>
+                  <th class="seo-perf-sortable" data-sort-field="impressions">Impressions</th>
+                  <th class="seo-perf-sortable" data-sort-field="ctr">CTR</th>
+                  <th class="seo-perf-sortable" data-sort-field="position">Position</th>
+                </tr>
+              </thead>
+              <tbody id="seo-audit-top-queries-body"></tbody>
+            </table>
+
+            <h3 class="seo-audit-subhead">Striking Distance (positions 4-20)</h3>
+            <div id="seo-audit-striking-distance-body"></div>
+          </div>
+
           <div id="seo-audit-competitive-card" class="dash-card seo-card" hidden>
             <h2 class="dash-card-title">Competitive Standing</h2>
             <div id="seo-audit-competitors-body"></div>

@@ -642,6 +642,11 @@ const auditEls = {
   labVitalsBody: document.getElementById("seo-audit-lab-vitals-body"),
   fieldVitalsBody: document.getElementById("seo-audit-field-vitals-body"),
 
+  searchPerf: document.getElementById("seo-audit-search-perf-card"),
+  rangeToggleBtns: document.querySelectorAll("[data-range]"),
+  topQueriesBody: document.getElementById("seo-audit-top-queries-body"),
+  strikingDistanceBody: document.getElementById("seo-audit-striking-distance-body"),
+
   competitiveCard: document.getElementById("seo-audit-competitive-card"),
   competitorsBody: document.getElementById("seo-audit-competitors-body"),
   addCompetitorInput: document.getElementById("seo-audit-add-competitor-input"),
@@ -850,6 +855,9 @@ function seoAuditRenderResults(payload) {
   loadSeoAuditVitals();
 
   loadSeoAuditIndexCoverage();
+
+  auditEls.searchPerf.hidden = false;
+  loadSeoAuditSearchPerformance(searchPerfRange);
 
   auditEls.competitiveCard.hidden = false;
   loadSeoAuditCompetitors();
@@ -1114,6 +1122,95 @@ auditEls.vitalsToggleBtns.forEach((btn) => {
       auditFieldVitalsLoaded = true;
       loadSeoAuditFieldVitals();
     }
+  });
+});
+
+// --- Search Performance (GSC Search Analytics) ---
+
+function deltaLabel(value, invert = false) {
+  const good = invert ? value < 0 : value > 0;
+  const sign = value > 0 ? "+" : "";
+  return `<span class="${good ? "is-good" : value === 0 ? "is-neutral" : "is-poor"}">${sign}${value.toFixed(1)}</span>`;
+}
+
+function trendPolyline(points, key, width, height) {
+  if (points.length === 0) return "";
+  const max = Math.max(...points.map((p) => p[key]), 1);
+  const step = width / Math.max(points.length - 1, 1);
+  return points.map((p, i) => `${(i * step).toFixed(1)},${(height - (p[key] / max) * height).toFixed(1)}`).join(" ");
+}
+
+let lastSearchPerfQueries = [];
+let searchPerfRange = "28d";
+
+async function loadSeoAuditSearchPerformance(range) {
+  searchPerfRange = range;
+  // Not using seoFetchJson here: it throws whenever payload.ok is false, but
+  // this endpoint's {ok:false, reason:"not_connected"} is a normal HTTP 200
+  // response we need to render as an empty state, not an error.
+  const res = await fetch(`/api/seo/gsc/search-performance?range=${range}`);
+  const payload = await res.json();
+  const el = auditEls.searchPerf;
+  el.querySelector(".seo-audit-empty-note")?.remove();
+  if (!payload.ok) {
+    el.insertAdjacentHTML("beforeend", `<p class="seo-audit-empty-note">${payload.reason === "not_connected" ? "Connect Search Console to see real search performance here." : "Search performance data isn't available yet."}</p>`);
+    return null;
+  }
+  el.querySelector('[data-field="clicks"]').textContent = payload.totals.clicks.toLocaleString();
+  el.querySelector('[data-field="clicks-delta"]').innerHTML = deltaLabel(payload.deltas.clicks);
+  el.querySelector('[data-field="impressions"]').textContent = payload.totals.impressions.toLocaleString();
+  el.querySelector('[data-field="impressions-delta"]').innerHTML = deltaLabel(payload.deltas.impressions);
+  el.querySelector('[data-field="ctr"]').textContent = `${(payload.totals.ctr * 100).toFixed(1)}%`;
+  el.querySelector('[data-field="ctr-delta"]').innerHTML = deltaLabel(payload.deltas.ctr);
+  el.querySelector('[data-field="position"]').textContent = payload.totals.position.toFixed(1);
+  // Avg Position: a NEGATIVE delta means position improved (moved toward #1)
+  // — invert=true is what makes deltaLabel render that as good/green.
+  el.querySelector('[data-field="position-delta"]').innerHTML = deltaLabel(payload.deltas.position, true);
+
+  const width = 700, height = 160;
+  el.querySelector(".seo-perf-chart-impr").setAttribute("points", trendPolyline(payload.trend, "impressions", width, height));
+  el.querySelector(".seo-perf-chart-clicks").setAttribute("points", trendPolyline(payload.trend, "clicks", width, height));
+
+  lastSearchPerfQueries = payload.queries;
+  renderSeoAuditTopQueries(payload.queries);
+  renderSeoAuditStrikingDistance(payload.queries);
+  return payload;
+}
+
+let queriesSortField = "clicks";
+function renderSeoAuditTopQueries(queries) {
+  const sorted = [...queries].sort((a, b) => (queriesSortField === "position" ? a.position - b.position : b[queriesSortField] - a[queriesSortField]));
+  auditEls.topQueriesBody.innerHTML = sorted
+    .slice(0, 50)
+    .map((q) => `<tr><td>${seoEscapeHtml(q.query)}</td><td class="dash-table-num">${q.clicks}</td><td class="dash-table-num">${q.impressions.toLocaleString()}</td><td class="dash-table-num">${(q.ctr * 100).toFixed(1)}%</td><td class="dash-table-num">${q.position.toFixed(1)}</td></tr>`)
+    .join("");
+}
+
+function renderSeoAuditStrikingDistance(queryRows) {
+  // Position/CTR band filtering happens server-side (getStrikingDistance in
+  // gscSiteAudit.ts, already built); this render-only view re-derives the
+  // same position-band display purely for the Search Performance section's
+  // own list (top 10 by impressions in the 4-20 band) — the richer
+  // matchedGap-linked version renders in the Fix List section (a later
+  // task), which calls the fix-list endpoint that already has that data.
+  const striking = queryRows.filter((q) => q.position >= 4 && q.position <= 20).sort((a, b) => b.impressions - a.impressions).slice(0, 10);
+  auditEls.strikingDistanceBody.innerHTML = striking
+    .map((q) => `<div class="seo-striking-row"><strong>${seoEscapeHtml(q.query)}</strong><span>pos ${q.position.toFixed(1)}</span><span>${q.impressions.toLocaleString()} impr.</span><span>${(q.ctr * 100).toFixed(1)}% CTR</span></div>`)
+    .join("");
+}
+
+auditEls.rangeToggleBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    auditEls.rangeToggleBtns.forEach((b) => b.classList.toggle("is-active", b === btn));
+    loadSeoAuditSearchPerformance(btn.dataset.range);
+  });
+});
+
+document.querySelectorAll(".seo-perf-sortable").forEach((th) => {
+  th.addEventListener("click", () => {
+    queriesSortField = th.dataset.sortField;
+    document.querySelectorAll(".seo-perf-sortable").forEach((h) => h.classList.toggle("is-active", h === th));
+    renderSeoAuditTopQueries(lastSearchPerfQueries);
   });
 });
 

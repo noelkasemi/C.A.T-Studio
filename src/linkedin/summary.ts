@@ -1,0 +1,213 @@
+import { addDays, daysBetween } from "./dates.js";
+import type { Accepter, ClientLinkedin, Day, ImportRecord, PagePost, PageDay, Person, PersonData, PersonPost } from "./types.js";
+
+export type Range = "7d" | "28d" | "90d" | "all";
+export type Kpi = { value: number | null; prior: number | null };
+
+export type PersonSummary = {
+  id: string;
+  name: string;
+  hasData: boolean;
+  from: string | null;
+  to: string | null;
+  kpis: { followers: Kpi; newFollowers: Kpi; impressions: Kpi; engagements: Kpi; membersReached: Kpi; sent: Kpi; accepted: Kpi; acceptanceRate: Kpi };
+  followerSeries: Array<{ date: string; total: number | null; added: number }>;
+  reachSeries: Array<{ date: string; impressions: number; engagements: number }>;
+  outreach: {
+    mode: "daily" | "weekly" | "none";
+    daily: Array<{ date: string; sent: number; accepted: number }>;
+    batches: Array<{ weekStart: string; sent: number; accepted: number; rate: number | null; accepters: Accepter[] }>;
+    topTitles: Array<{ title: string; count: number }>;
+  };
+  topPosts: { byEngagements: PersonPost[]; byImpressions: PersonPost[] };
+  demographics: { asOf: string; categories: Array<{ category: string; rows: Array<{ value: string; pct: number }> }> } | null;
+};
+
+export type PageSummary = {
+  hasData: boolean;
+  from: string | null;
+  to: string | null;
+  kpis: { impressions: Kpi; uniqueImpressions: Kpi; clicks: Kpi; reactions: Kpi; comments: Kpi; reposts: Kpi; engagementRate: Kpi };
+  series: Array<{ date: string; impressions: number; uniqueImpressions: number; clicks: number; reactions: number; comments: number; reposts: number }>;
+  posts: PagePost[];
+  best: PagePost | null;
+};
+
+export type LinkedinSummary = { range: Range; people: Person[]; profile: Record<string, PersonSummary>; page: PageSummary; imports: ImportRecord[]; hasAnyData: boolean };
+
+type Window = { from: Day; to: Day; priorFrom: Day | null; priorTo: Day | null };
+
+/** The window ends at the latest data date (exports lag), not today; the prior window is adjacent and equal length. */
+export function windowFor(dates: string[], range: Range): Window | null {
+  if (dates.length === 0) return null;
+  const sorted = [...dates].sort();
+  const to = sorted[sorted.length - 1];
+  if (range === "all") return { from: sorted[0], to, priorFrom: null, priorTo: null };
+  const days = range === "7d" ? 7 : range === "28d" ? 28 : 90;
+  const from = addDays(to, -(days - 1));
+  const priorTo = addDays(from, -1);
+  return { from, to, priorFrom: addDays(priorTo, -(days - 1)), priorTo };
+}
+
+const inRange = (d: string, from: Day | null, to: Day | null) => from !== null && to !== null && d >= from && d <= to;
+const keysIn = (rec: Record<string, unknown>, from: Day | null, to: Day | null) => Object.keys(rec).filter((d) => inRange(d, from, to)).sort();
+
+/** Follower totals per day, derived from the nearest known snapshot ± the new-follower counts between; null where the path has gaps. */
+export function reconstructFollowers(totals: Record<string, number>, added: Record<string, number>, from: Day, to: Day): Array<{ date: string; total: number | null }> {
+  const snaps = Object.keys(totals).sort();
+  const out: Array<{ date: string; total: number | null }> = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    if (d in totals) {
+      out.push({ date: d, total: totals[d] });
+      continue;
+    }
+    let best: string | null = null;
+    for (const s of snaps) if (best === null || Math.abs(daysBetween(d, s)) < Math.abs(daysBetween(d, best))) best = s;
+    if (best === null) {
+      out.push({ date: d, total: null });
+      continue;
+    }
+    // Walk the days between the snapshot and d; every one needs a new-follower count, or the value would be invented.
+    let total = totals[best];
+    let covered = true;
+    if (best > d) {
+      for (let x = addDays(d, 1); x <= best; x = addDays(x, 1)) {
+        if (!(x in added)) { covered = false; break; }
+        total -= added[x];
+      }
+    } else {
+      for (let x = addDays(best, 1); x <= d; x = addDays(x, 1)) {
+        if (!(x in added)) { covered = false; break; }
+        total += added[x];
+      }
+    }
+    out.push({ date: d, total: covered ? total : null });
+  }
+  return out;
+}
+
+const sum = <T>(rec: Record<string, T>, from: Day | null, to: Day | null, pick: (v: T) => number): number =>
+  keysIn(rec, from, to).reduce((a, d) => a + pick(rec[d]), 0);
+
+const kpi = (value: number | null, prior: number | null): Kpi => ({ value, prior });
+const rate = (accepted: number, sent: number): number | null => (sent > 0 ? accepted / sent : null);
+const titleOf = (t: string): string => t.split(/\||,| at | - /i)[0].trim();
+
+export function buildPersonSummary(p: Person, d: PersonData, range: Range): PersonSummary {
+  const dates = [
+    ...Object.keys(d.daily), ...Object.keys(d.newFollowers), ...Object.keys(d.followerTotals),
+    ...Object.keys(d.outreachDaily), ...Object.keys(d.outreachBatches),
+  ];
+  const w = windowFor(dates, range);
+  const empty: PersonSummary = {
+    id: p.id, name: p.name, hasData: false, from: null, to: null,
+    kpis: { followers: kpi(null, null), newFollowers: kpi(null, null), impressions: kpi(null, null), engagements: kpi(null, null), membersReached: kpi(null, null), sent: kpi(null, null), accepted: kpi(null, null), acceptanceRate: kpi(null, null) },
+    followerSeries: [], reachSeries: [],
+    outreach: { mode: "none", daily: [], batches: [], topTitles: [] },
+    topPosts: { byEngagements: [], byImpressions: [] },
+    demographics: null,
+  };
+  const hasAnything = dates.length > 0 || Object.keys(d.posts).length > 0 || d.demographics.length > 0 || d.discovery.length > 0;
+  if (!w) {
+    return hasAnything ? { ...empty, hasData: true, ...postsAndDemo(d) } : empty;
+  }
+  const { from, to, priorFrom, priorTo } = w;
+
+  const hasDaily = Object.keys(d.daily).length > 0;
+  const sumDaily = (f: Day | null, t: Day | null, pick: (v: { impressions: number; engagements: number }) => number) => (hasDaily ? sum(d.daily, f, t, pick) : null);
+  const hasNew = Object.keys(d.newFollowers).length > 0;
+
+  const totalsAt = (day: Day | null): number | null => (day ? reconstructFollowers(d.followerTotals, d.newFollowers, day, day)[0].total : null);
+  const followerSeries = reconstructFollowers(d.followerTotals, d.newFollowers, from, to).map((x) => ({ ...x, added: d.newFollowers[x.date] ?? 0 }));
+
+  const dailyIn = keysIn(d.outreachDaily, from, to);
+  const batchesIn = keysIn(d.outreachBatches, from, to);
+  const mode: "daily" | "weekly" | "none" = dailyIn.length ? "daily" : batchesIn.length ? "weekly" : "none";
+  const outreachSum = (f: Day | null, t: Day | null, which: "sent" | "accepted"): number | null =>
+    mode === "daily" ? sum(d.outreachDaily, f, t, (v) => v[which]) : mode === "weekly" ? sum(d.outreachBatches, f, t, (v) => v[which]) : null;
+  const sent = outreachSum(from, to, "sent"), accepted = outreachSum(from, to, "accepted");
+  const sentP = outreachSum(priorFrom, priorTo, "sent"), acceptedP = outreachSum(priorFrom, priorTo, "accepted");
+
+  const disc = d.discovery.filter((x) => x.to >= from && x.to <= to).sort((a, b) => (a.to < b.to ? 1 : -1))[0];
+
+  const titleCounts = new Map<string, number>();
+  for (const k of batchesIn) for (const a of d.outreachBatches[k].accepters) {
+    const t = titleOf(a.title);
+    if (t) titleCounts.set(t, (titleCounts.get(t) ?? 0) + 1);
+  }
+
+  return {
+    id: p.id, name: p.name, hasData: true, from, to,
+    kpis: {
+      followers: kpi(totalsAt(to), totalsAt(priorTo)),
+      newFollowers: kpi(hasNew ? sum(d.newFollowers, from, to, (v) => v) : null, hasNew ? sum(d.newFollowers, priorFrom, priorTo, (v) => v) : null),
+      impressions: kpi(sumDaily(from, to, (v) => v.impressions), sumDaily(priorFrom, priorTo, (v) => v.impressions)),
+      engagements: kpi(sumDaily(from, to, (v) => v.engagements), sumDaily(priorFrom, priorTo, (v) => v.engagements)),
+      membersReached: kpi(disc ? disc.membersReached : null, null),
+      sent: kpi(sent, sentP),
+      accepted: kpi(accepted, acceptedP),
+      acceptanceRate: kpi(sent === null ? null : rate(accepted ?? 0, sent), sentP === null ? null : rate(acceptedP ?? 0, sentP)),
+    },
+    followerSeries,
+    reachSeries: keysIn(d.daily, from, to).map((k) => ({ date: k, ...d.daily[k] })),
+    outreach: {
+      mode,
+      daily: dailyIn.map((k) => ({ date: k, ...d.outreachDaily[k] })),
+      batches: batchesIn.reverse().map((k) => ({ ...d.outreachBatches[k], rate: rate(d.outreachBatches[k].accepted, d.outreachBatches[k].sent) })),
+      topTitles: [...titleCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([title, count]) => ({ title, count })),
+    },
+    ...postsAndDemo(d),
+  };
+}
+
+function postsAndDemo(d: PersonData): Pick<PersonSummary, "topPosts" | "demographics"> {
+  const posts = Object.values(d.posts);
+  const top = (key: "engagements" | "impressions") => posts.filter((x) => x[key] !== undefined).sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0)).slice(0, 8);
+  const snap = [...d.demographics].sort((a, b) => (a.asOf < b.asOf ? 1 : -1))[0];
+  let demographics: PersonSummary["demographics"] = null;
+  if (snap) {
+    const groups = new Map<string, Array<{ value: string; pct: number }>>();
+    for (const r of snap.rows) {
+      if (!groups.has(r.category)) groups.set(r.category, []);
+      groups.get(r.category)!.push({ value: r.value, pct: r.pct });
+    }
+    demographics = { asOf: snap.asOf, categories: [...groups].map(([category, rows]) => ({ category, rows: rows.sort((a, b) => b.pct - a.pct).slice(0, 8) })) };
+  }
+  return { topPosts: { byEngagements: top("engagements"), byImpressions: top("impressions") }, demographics };
+}
+
+export function buildPageSummary(page: ClientLinkedin["page"], range: Range): PageSummary {
+  const dates = Object.keys(page.daily);
+  const posts = Object.values(page.posts).sort((a, b) => (b.impressions ?? -1) - (a.impressions ?? -1));
+  const best = posts.find((x) => x.impressions !== null) ?? null;
+  const w = windowFor(dates, range);
+  const nullKpi = kpi(null, null);
+  if (!w) {
+    return { hasData: posts.length > 0, from: null, to: null, kpis: { impressions: nullKpi, uniqueImpressions: nullKpi, clicks: nullKpi, reactions: nullKpi, comments: nullKpi, reposts: nullKpi, engagementRate: nullKpi }, series: [], posts, best };
+  }
+  const s = (f: Day | null, t: Day | null, pick: (v: PageDay) => number) => sum(page.daily, f, t, pick);
+  const both = (pick: (v: PageDay) => number) => kpi(s(w.from, w.to, pick), w.priorFrom ? s(w.priorFrom, w.priorTo, pick) : null);
+  const weighted = (f: Day | null, t: Day | null): number | null => {
+    const days = keysIn(page.daily, f, t).map((k) => page.daily[k]).filter((v) => v.engagementRate !== null);
+    const imp = days.reduce((a, v) => a + v.impressionsTotal, 0);
+    return imp > 0 ? days.reduce((a, v) => a + (v.engagementRate as number) * v.impressionsTotal, 0) / imp : null;
+  };
+  return {
+    hasData: true, from: w.from, to: w.to,
+    kpis: {
+      impressions: both((v) => v.impressionsTotal), uniqueImpressions: both((v) => v.uniqueImpressions), clicks: both((v) => v.clicks),
+      reactions: both((v) => v.reactions), comments: both((v) => v.comments), reposts: both((v) => v.reposts),
+      engagementRate: kpi(weighted(w.from, w.to), w.priorFrom ? weighted(w.priorFrom, w.priorTo) : null),
+    },
+    series: keysIn(page.daily, w.from, w.to).map((k) => ({ date: k, impressions: page.daily[k].impressionsTotal, uniqueImpressions: page.daily[k].uniqueImpressions, clicks: page.daily[k].clicks, reactions: page.daily[k].reactions, comments: page.daily[k].comments, reposts: page.daily[k].reposts })),
+    posts, best,
+  };
+}
+
+export function buildSummary(cd: ClientLinkedin, range: Range): LinkedinSummary {
+  const emptyPd = (): PersonData => ({ daily: {}, newFollowers: {}, followerTotals: {}, discovery: [], posts: {}, demographics: [], outreachDaily: {}, outreachBatches: {} });
+  const profile: Record<string, PersonSummary> = {};
+  for (const p of cd.people) profile[p.id] = buildPersonSummary(p, cd.persons[p.id] ?? emptyPd(), range);
+  const page = buildPageSummary(cd.page, range);
+  return { range, people: cd.people, profile, page, imports: cd.imports.slice(0, 20), hasAnyData: page.hasData || Object.values(profile).some((x) => x.hasData) };
+}

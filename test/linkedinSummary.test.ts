@@ -1,0 +1,71 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildSummary, reconstructFollowers, windowFor } from "../src/linkedin/summary.js";
+import { emptyClient, emptyPerson } from "../src/linkedin/store.js";
+
+test("windowFor: ends at the latest data date; prior is adjacent and equal length", () => {
+  const w = windowFor(["2026-09-01", "2026-09-30"], "7d")!;
+  assert.deepEqual([w.from, w.to, w.priorFrom, w.priorTo], ["2026-09-24", "2026-09-30", "2026-09-17", "2026-09-23"]);
+  assert.equal(windowFor(["2026-09-01", "2026-09-30"], "all")!.priorFrom, null);
+  assert.equal(windowFor([], "28d"), null);
+});
+
+test("reconstructFollowers: derives from the nearest snapshot, null outside coverage", () => {
+  const r = reconstructFollowers({ "2026-09-05": 100 }, { "2026-09-04": 2, "2026-09-05": 3, "2026-09-06": 4 }, "2026-09-03", "2026-09-07");
+  const t = Object.fromEntries(r.map((x) => [x.date, x.total]));
+  assert.equal(t["2026-09-05"], 100);
+  assert.equal(t["2026-09-04"], 97);
+  assert.equal(t["2026-09-06"], 104);
+  assert.equal(t["2026-09-07"], null); // no new-follower data for 9/7: never invented
+  assert.equal(reconstructFollowers({}, { "2026-09-04": 2 }, "2026-09-03", "2026-09-04")[0].total, null);
+});
+
+test("buildSummary: KPIs, null rates for zero sends, weekly-mode fallback", () => {
+  const cd = emptyClient([{ id: "john", name: "John", aliases: ["John"] }]);
+  const pd = (cd.persons["john"] = emptyPerson());
+  pd.daily = { "2026-09-29": { impressions: 10, engagements: 1 }, "2026-09-30": { impressions: 20, engagements: 2 }, "2026-09-25": { impressions: 5, engagements: 0 } };
+  pd.outreachBatches = { "2026-09-28": { weekStart: "2026-09-28", sent: 200, accepted: 14, accepters: [{ name: "A", url: "", title: "Owner | Acme" }, { name: "B", url: "", title: "Owner, Foo" }] } };
+  const s = buildSummary(cd, "7d").profile["john"];
+  assert.equal(s.kpis.impressions.value, 35);
+  assert.equal(s.kpis.impressions.prior, 0);
+  assert.equal(s.outreach.mode, "weekly");
+  assert.equal(s.kpis.sent.value, 200);
+  assert.equal(s.kpis.acceptanceRate.value, 0.07);
+  assert.deepEqual(s.outreach.topTitles, [{ title: "Owner", count: 2 }]);
+  const empty = buildSummary(emptyClient([{ id: "x", name: "X", aliases: [] }]), "28d").profile["x"];
+  assert.equal(empty.hasData, false);
+  assert.equal(empty.kpis.acceptanceRate.value, null);
+  assert.equal(empty.kpis.impressions.value, null);
+});
+
+test("buildSummary: zero sends gives a null rate, not NaN", () => {
+  const cd = emptyClient([{ id: "p", name: "P", aliases: [] }]);
+  cd.persons["p"] = { ...emptyPerson(), outreachDaily: { "2026-09-01": { sent: 0, accepted: 0 } } };
+  const k = buildSummary(cd, "28d").profile["p"].kpis;
+  assert.equal(k.sent.value, 0);
+  assert.equal(k.acceptanceRate.value, null);
+});
+
+test("buildSummary: demographics grouped and sorted; top posts ranked", () => {
+  const cd = emptyClient([{ id: "p", name: "P", aliases: [] }]);
+  const pd = (cd.persons["p"] = emptyPerson());
+  pd.demographics = [{ asOf: "2026-09-30", from: "2026-09-03", to: "2026-09-30", rows: [{ category: "Company", value: "A", pct: 1 }, { category: "Location", value: "X", pct: 3 }, { category: "Company", value: "B", pct: 5 }] }];
+  pd.posts = { a: { url: "a", publishedAt: null, engagements: 1, impressions: 50, asOf: "2026-09-30" }, b: { url: "b", publishedAt: null, engagements: 9, asOf: "2026-09-30" } };
+  const s = buildSummary(cd, "all").profile["p"];
+  assert.deepEqual(s.demographics!.categories.map((c) => c.category), ["Company", "Location"]);
+  assert.deepEqual(s.demographics!.categories[0].rows.map((r) => r.value), ["B", "A"]);
+  assert.deepEqual(s.topPosts.byEngagements.map((p) => p.url), ["b", "a"]);
+  assert.deepEqual(s.topPosts.byImpressions.map((p) => p.url), ["a"]);
+});
+
+test("buildSummary: page KPIs and best post", () => {
+  const cd = emptyClient([]);
+  cd.page.daily = { "2026-09-01": { impressionsTotal: 10, impressionsOrganic: 10, uniqueImpressions: 5, clicks: 1, reactions: 0, comments: 0, reposts: 0, engagementRate: 0.1 } };
+  const post = (link: string, impressions: number) => ({ link, title: link, type: "Organic", postedBy: "", createdAt: null, audience: "", impressions, views: null, clicks: null, ctr: null, likes: null, comments: null, reposts: null, follows: null, engagementRate: null, contentType: "" });
+  cd.page.posts = { a: post("a", 5), b: post("b", 50) };
+  const p = buildSummary(cd, "all").page;
+  assert.equal(p.kpis.impressions.value, 10);
+  assert.equal(p.best?.link, "b");
+  assert.equal(p.hasData, true);
+  assert.equal(buildSummary(emptyClient([]), "all").page.hasData, false);
+});

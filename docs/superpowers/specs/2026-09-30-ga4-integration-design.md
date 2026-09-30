@@ -7,7 +7,7 @@ Show post-click results (sessions, engagement, key events) for each newsletter n
 - Per-client connection with its own `ga4Connection` + tokens, separate connect button; GSC untouched. Property picker. `ga4` added to the existing `POST /api/clients/:id/disconnect` handler map.
 - Reuses `GSC_OAUTH_CLIENT_ID` / `GSC_OAUTH_CLIENT_SECRET`; redirect URI `https://localhost:3000/api/ga4/callback`; scope `analytics.readonly` (+ `userinfo.email`, `openid`). Google Cloud side is done (Data API + Admin API enabled).
 - App is in Google "Testing" mode → refresh tokens expire ~7 days → explicit expired/reconnect UX everywhere GA4 data appears. No silent zeros or blanks.
-- Custom UTM tags from our tool: `utm_source=newsletter&utm_medium=email&utm_campaign=<stable per-broadcast slug>`. **Findings must be shown and approved before publish behavior changes** (see UTM findings).
+- Custom UTM tags from our tool were requested; findings show the platforms already embed the send id in `utm_campaign`, so I recommend not adding tags to link HTML (see UTM findings). **Nothing about publish behavior changes until you approve.**
 - Before writing any campaign-matching logic, list real `utm_campaign` values from a connected client's GA4.
 
 ## Existing code this builds on
@@ -51,20 +51,21 @@ Session-scoped dimensions are used on purpose (not first-user), so a returning v
 ## Campaign discovery (required first, before any join code)
 Temporary dev route `GET /api/ga4/campaigns?clientId=&days=90` returns raw `sessionCampaignName / source / medium / sessions` rows for a connected client. We run it for Thrive and Troncoso and **you review the real values**. The join rule is written from that output. This route stays as a small diagnostics endpoint (it is also the fallback for showing unmatched campaigns).
 
-## UTM tagging — findings so far and open questions
-What the code does today (verified in source):
-- `publish.ts` injects field values and URLs into the template HTML and calls `createDraft`. Nothing adds or rewrites `utm_*` on links. The only `utm_` reference in the repo is `siteAuditCli.ts`, which *ignores* utm URLs.
-- Mailchimp draft creation (`mailchimpApiClient.createCampaignDraft`) sends no `settings.tracking` block, so campaign-level Google Analytics tagging is whatever the account default is. Kit draft creation likewise sets nothing.
+## UTM tagging — findings (from your GA4 reports and the Mailchimp settings screen)
+Both platforms already tag every send, and **both embed the platform's own send id in `utm_campaign`**, so an exact join needs no tagging from us:
 
-Not verifiable from code — must be tested against the real platforms before deciding (I will do these and report, without changing publish behavior):
-1. What each platform's auto-tagging actually appends, and to what: Mailchimp's Google Analytics link tracking / Kit's UTM setting — parameter names and the `utm_campaign` value (campaign title? id? subject?).
-2. Whether the platform **skips, overwrites, or duplicates** links that already carry `utm_*` (double-tag/conflict check). Method: create a draft in each client's platform with a pre-tagged link and an untagged link, send a test email to the agency inbox, and inspect the final click-through URLs.
-3. Whether `settings.tracking` on Mailchimp drafts can set the campaign value through the API (so both tagging layers agree instead of one winning).
+| Client / platform | Real `utm_campaign` values seen | Join key |
+|---|---|---|
+| Troncoso / Mailchimp (Google Analytics link tracking is on) | `c2b35e1cf2-EMAIL_CAMPAIGN_26_08_2026`, `834a310895-EMAIL_CAMPAIGN_Shindleman_8_26_2026` | leading 10-hex prefix = the Mailchimp campaign id (matches the API id format; to be confirmed in discovery) |
+| Thrive / Kit | `Thrive Retirement Insights: How to Buy a Home Without Selling Your Investments - 23280873` | trailing number = the Kit broadcast id (to be confirmed in discovery) |
 
-Decision options once findings are in (you choose):
-- **A. Our tags win:** append our params in the draft HTML; if the platform overwrites, set the platform's campaign value to the same slug or disable its auto-tagging for our drafts.
-- **B. Platform tags win:** we add nothing and read whatever the platform generates from GA4, matching by the discovered pattern.
-Regardless of A/B, if we tag: slug = `<client-slug>-<yyyymmdd>-<subject-slug>` (+ `-<variantId>` for variants), generated at publish, and stored in a local map `broadcastId → utm_campaign` (in `data/`) so the join is exact and unaffected by later edits on the platform. Historical sends (no map entry) use the pattern found in discovery.
+- The Mailchimp settings screen shows the title part defaults to `EMAIL_CAMPAIGN_<creation timestamp>` (e.g. `EMAIL_CAMPAIGN_2026_09_29_03_16`) — the draft's creation time, not the send date or subject. Ugly in GA4, but harmless for the join. Our `createCampaignDraft` sends no `tracking` block today, which is why the default applies.
+- Nothing in our code appends `utm_*`, so there is **no double-tagging today**. If we added our own tags to link HTML we would create the conflict the requirements ask us to avoid (platform tagging is enabled in Mailchimp), for no join benefit.
+
+**Recommendation (Option B+):** do not append UTM tags to link HTML. Join on the id parsed from `utm_campaign`. One optional, tiny publish change for Mailchimp only: set `tracking.google_analytics` (the "Title for email" field) at draft creation to a readable slug (`<client-slug>-<yyyymmdd>-<subject-slug>`, `-<variantId>` for variants) so GA4 shows readable names; the id prefix still leads, so the join is unaffected. Kit's tagging isn't controllable from our API calls as far as I know, so Kit stays as is. **This change is not made until you approve it.**
+If you still want our own `utm_source/medium/campaign` in link HTML (Option A), say so: the slug would be stored in a local map and verified with a test send that the platform neither overwrites nor duplicates it.
+
+Join implementation (after the discovery stop): a regex per platform (`^([0-9a-f]{10})-` for Mailchimp, `-s*(d+)$` for Kit) checked against real send ids; rows that don't parse are listed as "unmatched", not dropped. Data notes from the reports: Troncoso's email volume is tiny (1–2 sessions per send), so the UI shows small counts plainly instead of percentages that imply precision; both accounts have `(not set)` and referral-spam rows (e.g. `trafficheap.cc`), which are excluded because only parsed ids are matched.
 
 ## Where it shows and how it's used (proposal — needs your approval)
 1. **Dashboard, per selected send:** a "Post-click results" strip: sessions, engagement rate, key events, alongside opens/clicks. Also a small "kit/mailchimp clicks vs GA4 sessions" ratio, which flags likely bot/prefetch clicks.
@@ -72,12 +73,12 @@ Regardless of A/B, if we tag: slug = `<client-slug>-<yyyymmdd>-<subject-slug>` (
 3. **Later (not in this spec's first build):** feed post-click metrics into Analyze prompts; top-landing-pages list in Site Audit / article picker.
 
 ## Testing
-`node:test` fixtures, no network: slug builder; `runReport` response → normalized rows; send↔campaign join incl. unmatched and variant cases; `invalid_grant` → `expired` classification; `ga4Tokens` absent from `PublicClient`; property auto-match by host. Live OAuth verified manually with the agency Google account.
+`node:test` fixtures, no network: Mailchimp/Kit `utm_campaign` id parsing (real values above as fixtures); slug builder (if approved); `runReport` response → normalized rows; send↔campaign join incl. unmatched and variant cases; `invalid_grant` → `expired` classification; `ga4Tokens` absent from `PublicClient`; property auto-match by host. Live OAuth verified manually with the agency Google account.
 
 ## Build order (each ends with a stop for your review where noted)
 1. Shared Google OAuth helper + GA4 connect/disconnect/property picker + expired state in the profile tile. (GSC still works — regression check.)
 2. Campaign discovery route → **stop: you review real `utm_campaign` values.**
-3. UTM findings tests on Kit and Mailchimp → **stop: you choose A or B.**
+3. **Stop:** you decide on the UTM recommendation (no HTML tags + optional Mailchimp readable title) or Option A.
 4. Data functions + join + Dashboard strip with all states.
 5. GSC expired-state retrofit.
 

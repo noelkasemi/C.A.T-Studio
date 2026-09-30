@@ -84,3 +84,9 @@ Join implementation (after the discovery stop): a regex per platform (`^([0-9a-f
 
 ## Out of scope
 Analyze-prompt integration, landing-page UI, Site Audit changes, GA4 write/admin operations, any automatic sending.
+
+## Approved decisions (2026-09-30)
+- No UTM tags appended to link HTML; no change to Mailchimp titles or any publish behavior. The app must recognize the platforms' existing `utm_campaign` values (id parsed per platform) reliably.
+- Dashboard scope is open: design and build the most useful GA4 views, not only email results — e.g. newsletter post-click results, traffic-by-channel overview and trend, top landing pages/content by engagement, organic (SEO) landing pages, key-event conversions, email-vs-other-channel comparison. Surfaces: Dashboard (email), and a GA4 section alongside Site Audit for SEO/site-wide data. All states (expired, no property, no data, processing lag) handled explicitly.
+- UI must be polished, interactive (range selector, sortable tables, hover tooltips, sparklines/charts) and readable, matching the existing app styling.
+- Stops kept: connection first, then real `utm_campaign` values shown to the user before join code is finalized.

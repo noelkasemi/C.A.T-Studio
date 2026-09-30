@@ -91,7 +91,11 @@ const sum = <T>(rec: Record<string, T>, from: Day | null, to: Day | null, pick: 
 
 const kpi = (value: number | null, prior: number | null): Kpi => ({ value, prior });
 const rate = (accepted: number, sent: number): number | null => (sent > 0 ? accepted / sent : null);
-const titleOf = (t: string): string => t.split(/\||,| at | - /i)[0].trim();
+const titleOf = (t: string): string => {
+  const first = t.split(/\||,| at | - /i)[0].trim();
+  // The tracker sheet writes placeholders where LinkedIn had no title — they aren't a "who accepts" signal.
+  return /^(—|-|–|\(?role not listed\)?|n\/a|none)?$/i.test(first) ? "" : first;
+};
 
 export function buildPersonSummary(p: Person, d: PersonData, range: Range): PersonSummary {
   const dates = [

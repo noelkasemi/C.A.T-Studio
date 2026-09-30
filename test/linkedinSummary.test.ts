@@ -24,7 +24,7 @@ test("buildSummary: KPIs, null rates for zero sends, weekly-mode fallback", () =
   const cd = emptyClient([{ id: "john", name: "John", aliases: ["John"] }]);
   const pd = (cd.persons["john"] = emptyPerson());
   pd.daily = { "2026-09-29": { impressions: 10, engagements: 1 }, "2026-09-30": { impressions: 20, engagements: 2 }, "2026-09-25": { impressions: 5, engagements: 0 } };
-  pd.outreachBatches = { "2026-09-28": { weekStart: "2026-09-28", sent: 200, accepted: 14, accepters: [{ name: "A", url: "", title: "Owner | Acme" }, { name: "B", url: "", title: "Owner, Foo" }] } };
+  pd.outreachBatches = { "2026-09-28": { weekStart: "2026-09-28", sent: 200, accepted: 14, accepters: [{ name: "A", url: "", title: "Owner | Acme" }, { name: "B", url: "", title: "Owner, Foo" }, { name: "C", url: "", title: "—" }, { name: "D", url: "", title: "(role not listed)" }] } };
   const s = buildSummary(cd, "7d").profile["john"];
   assert.equal(s.kpis.impressions.value, 35);
   assert.equal(s.kpis.impressions.prior, 0);

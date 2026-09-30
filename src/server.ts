@@ -20,6 +20,7 @@ import { mailchimpOAuthRouter } from "./routes/mailchimpOAuth.js";
 import { gscOAuthRouter } from "./routes/gscOAuth.js";
 import { ga4OAuthRouter } from "./routes/ga4OAuth.js";
 import { ga4DataRouter } from "./routes/ga4Data.js";
+import { linkedinRouter } from "./routes/linkedin.js";
 import { templateManifestRouter } from "./routes/templateManifest.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +55,7 @@ app.use(mailchimpOAuthRouter);
 app.use(gscOAuthRouter);
 app.use(ga4OAuthRouter);
 app.use(ga4DataRouter);
+app.use(linkedinRouter);
 app.use(templateManifestRouter);
 
 // Safety net: guarantees every error response is valid JSON (a body-parser

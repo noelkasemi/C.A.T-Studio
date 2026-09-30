@@ -186,6 +186,14 @@
       <div class="live-preview-row">
         <div class="live-preview-main">
           <p class="preview-frame-label">Live preview</p>
+          <div id="format-toolbar" class="format-toolbar" hidden>
+            <button type="button" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+            <button type="button" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+            <button type="button" data-cmd="link" title="Link the selected text (Ctrl+K)">Link</button>
+            <button type="button" data-cmd="unlink" title="Remove link from selection">Unlink</button>
+            <button type="button" data-cmd="clean" title="Strip pasted colors/fonts from the selection (or the whole body if nothing is selected)">Clean formatting</button>
+            <span class="format-toolbar-hint">Click into the body text, select, then use these. Pasting is auto-cleaned.</span>
+          </div>
           <div class="preview-frame-wrap">
             <div id="preview-scale-wrap" class="preview-scale-wrap">
               <iframe id="broadcast-frame" title="Broadcast preview"></iframe>

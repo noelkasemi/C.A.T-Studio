@@ -172,6 +172,114 @@ function preventMultilineEdit(el) {
   });
 }
 
+// --- Rich-text editing for html body fields ---
+// Pasted Google Doc / Word content arrives with inline colors, fonts and
+// font-weight spans that override the template's own styling. Everything
+// pasted (or run through "Clean formatting") is reduced to the house markup:
+// <p> paragraphs with <p><br></p> spacers, <strong>, <em>, <a href>, <br>.
+const formatToolbarEl = document.getElementById("format-toolbar");
+let activeHtmlField = null; // the html field last focused in the preview iframe
+
+const CLEAN_BLOCK_TAGS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "UL", "OL", "TR", "TABLE", "BLOCKQUOTE"]);
+const escHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function cleanHtml(html) {
+  const root = new DOMParser().parseFromString(html, "text/html").body;
+  const paras = [];
+  let cur = "";
+  const flush = () => {
+    if (cur.replace(/<[^>]*>|&nbsp;|\s/g, "")) paras.push(cur.trim());
+    cur = "";
+  };
+  const walk = (n) => {
+    if (n.nodeType === 3) {
+      cur += escHtml(n.nodeValue.replace(/[\r\n ]+/g, " "));
+      return;
+    }
+    if (n.nodeType !== 1) return;
+    const tag = n.tagName;
+    if (tag === "BR") { cur += "<br>"; return; }
+    if (tag === "STYLE" || tag === "SCRIPT") return;
+    const st = n.style || {};
+    const weight = st.fontWeight;
+    const bold = /^H[1-6]$/.test(tag) || (tag === "B" ? !/^(normal|[1-5]00)$/.test(weight || "") : tag === "STRONG" || weight === "bold" || parseInt(weight, 10) >= 600);
+    const italic = tag === "I" || tag === "EM" || st.fontStyle === "italic";
+    const href = tag === "A" ? n.getAttribute("href") : "";
+    const isBlock = CLEAN_BLOCK_TAGS.has(tag);
+    if (isBlock) flush();
+    if (href && /^(https?:|mailto:)/i.test(href)) cur += `<a href="${escHtml(href).replace(/"/g, "&quot;")}">`;
+    if (bold) cur += "<strong>";
+    if (italic) cur += "<em>";
+    n.childNodes.forEach(walk);
+    if (italic) cur += "</em>";
+    if (bold) cur += "</strong>";
+    if (href && /^(https?:|mailto:)/i.test(href)) cur += "</a>";
+    if (isBlock) flush();
+  };
+  root.childNodes.forEach(walk);
+  flush();
+  const merge = (s) => s.replace(/<\/strong><strong>/g, "").replace(/<\/em><em>/g, "");
+  return { paras: paras.map(merge), inline: paras.length === 1 };
+}
+
+// Inserts cleaned HTML at the selection: a single paragraph goes in inline
+// (so a mid-sentence paste doesn't split the paragraph), several become
+// house-style paragraphs separated by <p><br></p> spacers.
+function insertCleaned(doc, html) {
+  const { paras, inline } = cleanHtml(html);
+  if (!paras.length) return;
+  doc.execCommand("insertHTML", false, inline ? paras[0] : paras.map((p) => `<p>${p}</p>`).join("<p><br></p>"));
+}
+
+function enableRichEdit(el) {
+  const doc = el.ownerDocument;
+  el.addEventListener("focus", () => (activeHtmlField = el));
+  el.addEventListener("paste", (e) => {
+    const html = e.clipboardData && e.clipboardData.getData("text/html");
+    if (!html) return; // plain text: default paste is already clean
+    e.preventDefault();
+    insertCleaned(doc, html);
+  });
+  el.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      applyFormat("link");
+    }
+  });
+}
+
+function applyFormat(cmd) {
+  const el = activeHtmlField;
+  if (!el) return;
+  const doc = el.ownerDocument;
+  const win = doc.defaultView;
+  el.focus();
+  doc.execCommand("styleWithCSS", false, false);
+  if (cmd === "bold" || cmd === "italic" || cmd === "unlink") return void doc.execCommand(cmd);
+  const sel = win.getSelection();
+  if (cmd === "link") {
+    if (sel.isCollapsed) return alert("Select the text you want to link first.");
+    const range = sel.getRangeAt(0).cloneRange();
+    let url = prompt("Link URL (https://…)");
+    if (!url) return;
+    if (!/^(https?:|mailto:)/i.test(url)) url = "https://" + url;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    doc.execCommand("createLink", false, url);
+  } else if (cmd === "clean") {
+    if (sel.isCollapsed || !el.contains(sel.anchorNode)) sel.selectAllChildren(el);
+    const box = doc.createElement("div");
+    box.appendChild(sel.getRangeAt(0).cloneContents());
+    insertCleaned(doc, box.innerHTML);
+  }
+}
+
+formatToolbarEl.addEventListener("mousedown", (e) => e.preventDefault()); // keep the iframe's selection
+formatToolbarEl.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-cmd]");
+  if (btn) applyFormat(btn.dataset.cmd);
+});
+
 function resizeFrame() {
   const doc = frame.contentDocument;
   if (!doc) return;
@@ -428,6 +536,8 @@ async function loadCompose() {
   if (requestId !== loadRequestId) return;
 
   const doc = frame.contentDocument;
+  let hasHtmlField = false;
+  activeHtmlField = null;
 
   for (const block of currentBlocks) {
     if (!block.selector && !block.childRange) continue; // subject/preview live outside the iframe entirely
@@ -442,6 +552,10 @@ async function loadCompose() {
 
       if (block.source === "ai-suggestable") {
         if (block.contentType !== "html") preventMultilineEdit(el);
+        else {
+          enableRichEdit(el);
+          hasHtmlField = true;
+        }
         el.contentEditable = "true";
       }
       // "body" is a whole-document rewrite action, not a per-element inline
@@ -453,6 +567,8 @@ async function loadCompose() {
       }
     }
   }
+
+  formatToolbarEl.hidden = !hasHtmlField;
 
   const fillerBlock = currentBlocks.find((b) => b.role === "filler-collection");
   fillerSelectionBtn.hidden = !fillerBlock;

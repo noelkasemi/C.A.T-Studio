@@ -161,17 +161,33 @@
     });
   }
 
+  async function disconnectPlatform(platform) {
+    if (!window.confirm(`Disconnect ${platform.label}? You can reconnect it anytime.`)) return;
+    try {
+      const data = await api(`/api/clients/${client.id}/disconnect`, "POST", { platform: platform.key });
+      client = data.client;
+      render();
+      if (window.refreshActiveClientBadge) window.refreshActiveClientBadge();
+    } catch (err) {
+      window.alert(err.message || "Could not disconnect");
+    }
+  }
+
   async function handlePlatformClick(platform) {
     // GSC is a standalone data source, not the exclusive newsletter platform —
     // no platformConnection bookkeeping to do, just go straight to its own OAuth.
     if (platform.standalone) {
-      if (client.gscConnection?.status === "connected") return; // already connected, no disconnect flow yet
+      if (client.gscConnection?.status === "connected") {
+        await disconnectPlatform(platform);
+        return;
+      }
       window.location.href = `${LIVE_OAUTH_AUTHORIZE_URL[platform.key]}?clientId=${encodeURIComponent(client.id)}`;
       return;
     }
-    // Already connected here — nothing to do from this click (there's no
-    // disconnect flow yet).
+    // Already connected here — clicking again offers to disconnect it, so a
+    // client can switch (or reconnect) without deleting/recreating itself.
     if (platformKeyFor(client.platformConnection?.platform) === platform.key && client.platformConnection.status === "connected") {
+      await disconnectPlatform(platform);
       return;
     }
     // Switching to a different platform than whatever's set invalidates the

@@ -203,3 +203,36 @@ export async function updateGscIndexInspectionCache(
   };
   await writeAll(clients);
 }
+
+/** Clears this client's Kit tokens and resets platformConnection to not_connected — the platform label is also cleared so either Kit or Mailchimp can be picked fresh afterward. */
+export async function disconnectKit(clientId: string): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.kitTokens;
+  client.platformConnection = { platform: "", status: "not_connected" };
+  await writeAll(clients);
+  return client;
+}
+
+/** Clears this client's Mailchimp token and resets platformConnection to not_connected — same reasoning as disconnectKit. */
+export async function disconnectMailchimp(clientId: string): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.mailchimpTokens;
+  client.platformConnection = { platform: "", status: "not_connected" };
+  await writeAll(clients);
+  return client;
+}
+
+/** Clears this client's GSC tokens and connection — independent of platformConnection, since GSC isn't a newsletter-sending platform. */
+export async function disconnectGsc(clientId: string): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.gscTokens;
+  client.gscConnection = { status: "not_connected" };
+  await writeAll(clients);
+  return client;
+}

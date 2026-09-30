@@ -79,7 +79,13 @@ export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): P
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== 0) {
-        reject(new Error(`claude CLI exited with code ${code}${stderr ? `\n${stderr}` : ""}`));
+        // On API errors (usage limit, overload) the CLI exits 1 with the real reason in its stdout JSON, not stderr.
+        let reason = stderr.trim();
+        try {
+          const out = JSON.parse(stdout);
+          if (typeof out?.result === "string" && out.result) reason = out.result;
+        } catch {}
+        reject(new Error(`claude CLI exited with code ${code}${reason ? `: ${reason}` : ""}`));
         return;
       }
 

@@ -88,6 +88,30 @@ export type GscIndexInspectionCache = {
   results: Record<string, { verdict: "indexed" | "excluded"; reason?: string; inspectedAt: string }>;
 };
 
+/** GA4 tokens have the same shape as GSC's — both are Google OAuth tokens. */
+export type Ga4Tokens = GscTokens;
+
+export type Ga4Property = {
+  /** Numeric property id, e.g. "123456789" (the "properties/" prefix is stripped). */
+  id: string;
+  name: string;
+  accountName: string;
+  /** Default URIs of the property's web data streams, used to auto-match the client's website. */
+  siteUris: string[];
+};
+
+/**
+ * Google Analytics 4 is an independent data source, like GSC. `status: "expired"` means
+ * Google rejected the refresh token (Testing-mode apps expire them ~weekly) — the UI shows Reconnect.
+ */
+export type Ga4Connection = {
+  status: "not_connected" | "connected" | "expired";
+  accountEmail?: string;
+  /** Every property the connected Google login can see — reference only; data reads use selectedPropertyId. */
+  properties?: Ga4Property[];
+  selectedPropertyId?: string | null;
+};
+
 export type Client = {
   id: string;
   name: string;
@@ -106,6 +130,8 @@ export type Client = {
   gscConnection?: GscConnection;
   gscTokens?: GscTokens;
   gscIndexInspectionCache?: GscIndexInspectionCache;
+  ga4Connection?: Ga4Connection;
+  ga4Tokens?: Ga4Tokens;
   /**
    * Exactly one client is active at a time — the one Compose/Dashboard/
    * Analyze/SEO currently operate against, since those pages don't yet have
@@ -115,4 +141,4 @@ export type Client = {
 };
 
 /** The shape returned to the browser — same as Client but with tokens stripped. */
-export type PublicClient = Omit<Client, "kitTokens" | "mailchimpTokens" | "gscTokens">;
+export type PublicClient = Omit<Client, "kitTokens" | "mailchimpTokens" | "gscTokens" | "ga4Tokens">;

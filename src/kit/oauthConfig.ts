@@ -1,7 +1,7 @@
 /**
  * Kit's OAuth app requires an HTTPS redirect URI even for localhost — see
- * the mkcert-based dev HTTPS setup in src/server.ts. Step 2 (Kit OAuth,
- * not yet built) registers its callback route at this same path and
+ * the mkcert-based dev HTTPS setup in src/server.ts. The Kit OAuth callback route
+ * (src/routes/kitOAuth.ts) registers at this same path and
  * should build its redirect_uri from this constant rather than a literal
  * string, so the two can't drift apart.
  */

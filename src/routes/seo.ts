@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runAgentCli } from "../agent/runAgentCli.js";
+import { runAgentCli, type RunAgentCliOptions } from "../agent/runAgentCli.js";
 import { parseJsonLoose } from "../agent/parseJsonLoose.js";
 import { fillTemplate } from "../prompts/loader.js";
 import {
@@ -32,6 +33,10 @@ import { getActiveClient } from "../clients/clientStore.js";
 
 export const seoRouter = Router();
 
+// Run from the OS temp dir, not the project root: the headless CLI auto-loads the nearest CLAUDE.md, which holds
+// one client's (Thrive's) facts and would leak into every other client's SEO output.
+const runSeoAgent = (prompt: string, options: RunAgentCliOptions = {}) => runAgentCli(prompt, { cwd: os.tmpdir(), ...options });
+
 const NO_TOOLS = ["Bash", "PowerShell", "Read", "Write", "Edit", "WebFetch", "WebSearch", "Task"];
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -46,6 +51,17 @@ async function getOwnDomain(): Promise<string> {
   return client.website.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 }
 
+const GUIDELINES_PROMPT_CAP = 8000;
+
+/** The active client's website + latest guidelines, as the {{client_website}} / {{client_guidelines}} prompt values every SEO prompt shares. */
+function clientPromptContext(client: Awaited<ReturnType<typeof getActiveClient>>): { client_website: string; client_guidelines: string } {
+  const guidelines = client.guidelines.at(-1)?.content?.trim() ?? "";
+  return {
+    client_website: client.website?.trim() || "not on file",
+    client_guidelines: guidelines ? guidelines.slice(0, GUIDELINES_PROMPT_CAP) : "No guidelines on file for this client.",
+  };
+}
+
 // --- Section 1/2: title suggestions — pure Claude synthesis, no Ubersuggest dependency ---
 seoRouter.post("/api/seo/titles", async (req, res) => {
   const { topic } = req.body ?? {};
@@ -58,8 +74,8 @@ seoRouter.post("/api/seo/titles", async (req, res) => {
       readFile(path.join(PROMPTS_DIR, "seo-titles.md"), "utf8"),
       getActiveClient(),
     ]);
-    const filled = fillTemplate(template, { topic, client_name: activeClient.name });
-    const result = await runAgentCli(filled, {
+    const filled = fillTemplate(template, { topic, client_name: activeClient.name, ...clientPromptContext(activeClient) });
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "low",
       disallowedTools: NO_TOOLS,
@@ -122,7 +138,7 @@ async function runFallbackKeywordEstimate(
       ? `Assign tiers to exactly these keywords — do not add, remove, merge, or reword any:\n${existingKeywords.map((k) => `- ${k}`).join("\n")}`
       : `Propose 20 realistic, distinct keyword phrases a reader researching this exact article would plausibly search — the same relevance judgment used for real-data filtering: every phrase must be unambiguously about this topic's actual subject, covering a spread of intent (definitional, comparison, calculation/how-to, decision-stage, advisor/brand-comparison). Then assign tiers to each one you propose.`;
   const filled = fillTemplate(template, { topic, domainContext, keywords_instruction: keywordsInstruction });
-  const result = await runAgentCli(filled, {
+  const result = await runSeoAgent(filled, {
     model: "claude-sonnet-5",
     effort: "low",
     disallowedTools: NO_TOOLS,
@@ -178,8 +194,8 @@ async function generateDomainScopedSeeds(
     excludedSeeds.length > 0
       ? `\nEXCLUDED SEEDS (already tried in a prior round — do not repeat any of these)\n${excludedSeeds.map((s) => `- ${s}`).join("\n")}`
       : "";
-  const filled = fillTemplate(template, { topic, excluded, client_name: activeClient.name });
-  const result = await runAgentCli(filled, {
+  const filled = fillTemplate(template, { topic, excluded, client_name: activeClient.name, ...clientPromptContext(activeClient) });
+  const result = await runSeoAgent(filled, {
     model: "claude-sonnet-5",
     effort: "low",
     disallowedTools: NO_TOOLS,
@@ -199,7 +215,7 @@ async function filterRelevant<T extends { keyword: string; volume?: number }>(to
   const filterTemplate = await readFile(path.join(PROMPTS_DIR, "seo-keyword-filter.md"), "utf8");
   const block = candidates.map((c) => `- ${c.keyword}${c.volume != null ? ` (raw volume: ${c.volume})` : ""}`).join("\n");
   const filled = fillTemplate(filterTemplate, { topic, domainContext, candidates: block });
-  const result = await runAgentCli(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 90_000 });
+  const result = await runSeoAgent(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 90_000 });
   const value = parseJsonLoose(result.resultText) as any;
   const kept = new Set((Array.isArray(value?.keywords) ? value.keywords : []).map((k: string) => String(k).trim().toLowerCase()));
   return candidates.filter((c) => kept.has(c.keyword.toLowerCase()));
@@ -510,7 +526,7 @@ seoRouter.post("/api/seo/competitors", async (req, res) => {
       peer_context: peerContext,
     });
 
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "low",
       disallowedTools: NO_TOOLS,
@@ -552,17 +568,72 @@ const FALLBACK_BRIEF_WARNING =
 const BRIEF_REAL_KEYWORDS = 50;
 const BRIEF_ESTIMATED_KEYWORDS = 20;
 
-// --- Section 6: article brief — pure synthesis, no new API calls ---
-seoRouter.post("/api/seo/brief", async (req, res) => {
-  const { title, primaryKeyword, keywordPool, aeoPrompts, competitorAnalysis, usedFallbackData } = req.body ?? {};
+// --- Section 6: article brief, in two steps the frontend runs back to back so it can show real
+// progress: (1) live web research, (2) brief synthesis from that research. Every rule lives in
+// prompts/_shared/seo-content-rules.md; every client-specific fact comes from the client's guidelines.
+const NO_TOOLS_ALLOW_WEB = ["Bash", "PowerShell", "Read", "Write", "Edit", "Task"]; // WebSearch + WebFetch stay on
+const RESEARCH_DOSSIER_CAP = 24_000; // chars of dossier JSON passed to the brief prompt
+
+function topKeywordsBlock(pool: any[], limit: number): string {
+  return pool
+    .filter((k) => !k.isFallback)
+    .sort((x, y) => (y.volume ?? 0) - (x.volume ?? 0))
+    .slice(0, limit)
+    .map((k) => `${k.keyword} (${k.volume})`)
+    .join(", ");
+}
+
+seoRouter.post("/api/seo/brief/research", async (req, res) => {
+  const { title, primaryKeyword, keywordPool, competitorAnalysis } = req.body ?? {};
   if (!title || typeof title !== "string") {
     res.status(400).json({ ok: false, error: "title is required" });
     return;
   }
   try {
-    const [template, activeClient] = await Promise.all([
-      readFile(path.join(PROMPTS_DIR, "article-brief.md"), "utf8"),
+    const [template, activeClient, ownDomain] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "article-research.md"), "utf8"),
       getActiveClient(),
+      getOwnDomain(),
+    ]);
+    const filled = fillTemplate(template, {
+      client_name: activeClient.name,
+      client_domain: ownDomain,
+      today: new Date().toISOString().slice(0, 10),
+      selected_title: title,
+      primary_keyword: primaryKeyword?.keyword ?? title,
+      top_keywords: topKeywordsBlock(Array.isArray(keywordPool) ? keywordPool : [], 15) || "none",
+      client_guidelines: clientPromptContext(activeClient).client_guidelines,
+      competitor_analysis: typeof competitorAnalysis === "string" && competitorAnalysis ? competitorAnalysis : "None gathered.",
+    });
+    const result = await runSeoAgent(filled, {
+      model: "claude-sonnet-5",
+      effort: "low",
+      disallowedTools: NO_TOOLS_ALLOW_WEB,
+      timeoutMs: 420_000,
+    });
+    const dossier = parseJsonLoose(result.resultText);
+    if (!dossier || typeof dossier !== "object" || Array.isArray(dossier)) {
+      throw new Error(`Research step didn't return usable data: ${String(result.resultText).slice(0, 300)}`);
+    }
+    res.json({ ok: true, dossier });
+  } catch (err) {
+    console.error("[seo/brief/research]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+seoRouter.post("/api/seo/brief", async (req, res) => {
+  const { title, primaryKeyword, keywordPool, aeoPrompts, competitorAnalysis, usedFallbackData, dossier } = req.body ?? {};
+  if (!title || typeof title !== "string") {
+    res.status(400).json({ ok: false, error: "title is required" });
+    return;
+  }
+  try {
+    const [template, contentRules, activeClient, ownDomain] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "article-brief.md"), "utf8"),
+      readFile(path.join(PROMPTS_DIR, "_shared", "seo-content-rules.md"), "utf8"),
+      getActiveClient(),
+      getOwnDomain(),
     ]);
 
     // The pool can be 150+ keywords; the brief only needs the strongest ones, and the full list makes the prompt slow enough to time out.
@@ -574,28 +645,36 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
     const keywordPoolBlock = briefPool.map((k) => `- ${formatKeywordForBrief(k)}`).join("\n");
     const primaryKeywordBlock = primaryKeyword ? formatKeywordForBrief(primaryKeyword) : "";
     const aeoPromptsBlock = Array.isArray(aeoPrompts) ? aeoPrompts.map((p: string) => `- ${p}`).join("\n") : "";
+    const dossierJson = dossier && typeof dossier === "object" ? JSON.stringify(dossier).slice(0, RESEARCH_DOSSIER_CAP) : "";
 
     const filled = fillTemplate(template, {
       client_name: activeClient.name,
+      client_domain: ownDomain,
+      client_guidelines: clientPromptContext(activeClient).client_guidelines,
+      today: new Date().toISOString().slice(0, 10),
+      content_rules: contentRules,
       selected_title: title,
       keyword_pool: keywordPoolBlock || "No supporting keywords gathered.",
       primary_keyword: primaryKeywordBlock || "None pinned.",
       aeo_prompts: aeoPromptsBlock || "No AEO prompts gathered.",
-      competitor_analysis: competitorAnalysis ?? "No competitor data gathered.",
+      competitor_analysis: typeof competitorAnalysis === "string" && competitorAnalysis ? competitorAnalysis : "No competitor data gathered.",
+      research_dossier: dossierJson || "No research gathered. Mark every fact that needs a source as NEEDS DATA; do not invent any figure or source.",
     });
 
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
-      effort: "low",
+      effort: "medium",
       disallowedTools: NO_TOOLS,
-      timeoutMs: 180_000,
+      timeoutMs: 420_000,
     });
 
     // The warning has to survive in the saved document itself, not just
     // gate the button that generated it — a brief is read later, out of
     // the context of this session, so it's prepended into the returned
     // text rather than only shown as a UI-side notice.
-    const brief = usedFallbackData === true ? FALLBACK_BRIEF_WARNING + result.resultText : result.resultText;
+    const start = result.resultText.indexOf("# Brief");
+    const text = start > 0 ? result.resultText.slice(start) : result.resultText; // the model sometimes opens with chatter before the brief
+    const brief = usedFallbackData === true ? FALLBACK_BRIEF_WARNING + text : text;
 
     res.json({ ok: true, brief });
   } catch (err) {
@@ -769,7 +848,7 @@ seoRouter.post("/api/seo/site-audit/issue-explain", async (req, res) => {
       page_count: String(pages.length),
       page_list: pageList,
     });
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "low",
       disallowedTools: NO_TOOLS,
@@ -856,7 +935,7 @@ seoRouter.post("/api/seo/site-audit/competitors", async (req, res) => {
     const essentiallyEmpty = !overview || (keywords.length < MIN_REAL_KEYWORDS && traffic < MIN_REAL_TRAFFIC);
 
     if (realDataFailed || essentiallyEmpty) {
-      const result = await runAgentCli(
+      const result = await runSeoAgent(
         `Use WebFetch to fetch https://${cleanDomain}. Assess: what this site's content focus is, whether it looks ` +
           `like a realistic content competitor for ${activeClient.name}'s blog, and a rough ` +
           `qualitative read of its authority (small/niche, mid-size, or major/institutional). Return JSON: ` +
@@ -934,7 +1013,7 @@ seoRouter.post("/api/seo/site-audit/competitor-analysis", async (req, res) => {
       competitor_domain: domain,
       competitor_stats: statsBlock,
     });
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "medium",
       disallowedTools: NO_TOOLS_ALLOW_WEBFETCH,

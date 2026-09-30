@@ -549,6 +549,9 @@ const FALLBACK_BRIEF_WARNING =
   "so some keyword volume/difficulty figures above are Claude's own qualitative estimates, not verified search data. " +
   "Recommend re-verifying volume and difficulty before using this for a real article.\n\n";
 
+const BRIEF_REAL_KEYWORDS = 50;
+const BRIEF_ESTIMATED_KEYWORDS = 20;
+
 // --- Section 6: article brief — pure synthesis, no new API calls ---
 seoRouter.post("/api/seo/brief", async (req, res) => {
   const { title, primaryKeyword, keywordPool, aeoPrompts, competitorAnalysis, usedFallbackData } = req.body ?? {};
@@ -562,7 +565,13 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
       getActiveClient(),
     ]);
 
-    const keywordPoolBlock = Array.isArray(keywordPool) ? keywordPool.map((k: any) => `- ${formatKeywordForBrief(k)}`).join("\n") : "";
+    // The pool can be 150+ keywords; the brief only needs the strongest ones, and the full list makes the prompt slow enough to time out.
+    const pool: any[] = Array.isArray(keywordPool) ? keywordPool : [];
+    const briefPool = [
+      ...pool.filter((k) => !k.isFallback).sort((x, y) => (y.volume ?? 0) - (x.volume ?? 0)).slice(0, BRIEF_REAL_KEYWORDS),
+      ...pool.filter((k) => k.isFallback).slice(0, BRIEF_ESTIMATED_KEYWORDS),
+    ];
+    const keywordPoolBlock = briefPool.map((k) => `- ${formatKeywordForBrief(k)}`).join("\n");
     const primaryKeywordBlock = primaryKeyword ? formatKeywordForBrief(primaryKeyword) : "";
     const aeoPromptsBlock = Array.isArray(aeoPrompts) ? aeoPrompts.map((p: string) => `- ${p}`).join("\n") : "";
 
@@ -579,7 +588,7 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
       model: "claude-sonnet-5",
       effort: "low",
       disallowedTools: NO_TOOLS,
-      timeoutMs: 90_000,
+      timeoutMs: 180_000,
     });
 
     // The warning has to survive in the saved document itself, not just

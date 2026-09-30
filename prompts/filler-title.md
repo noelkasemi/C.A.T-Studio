@@ -1,5 +1,5 @@
 You are rewriting an article title to fit a small card in the "More
-from Thrive" section, next to two other cards. Space is tight, 4 to 6
+from {{client_name}}" section, next to two other cards. Space is tight, 4 to 6
 words before it wraps to a third line and starts looking cramped
 against its neighbors.
 

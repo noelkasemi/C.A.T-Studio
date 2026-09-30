@@ -11,6 +11,7 @@ import {
   formatLinkClickHistory,
   fetchLastIssueId,
   fetchBroadcastCached,
+  fetchWinnersAndLosers,
 } from "../platform/platformData.js";
 import { getActiveClient } from "../clients/clientStore.js";
 import { getManifestForClient } from "../manifest/store.js";
@@ -63,16 +64,21 @@ async function gatherContext(field: SuggestField, input: any): Promise<Record<st
       // A body-of-text client (no featured-article headline) has no article
       // URL to fetch — the shared body's own current text is the only real
       // content to base a subject line on.
-      const [subscriberCount, articleContent, recent8] = await Promise.all([
+      const [subscriberCount, articleContent, recent8, winnersLosers, activeClient] = await Promise.all([
         fetchSubscriberCount(),
         articleUrl ? fetchArticleContent(articleUrl, "full") : Promise.resolve(bodyText ?? ""),
         fetchRecent8SubjectsWithRates(),
+        fetchWinnersAndLosers(),
+        getActiveClient(),
       ]);
       return {
+        client_name: activeClient.name,
         subscriber_count: String(subscriberCount),
         article_title: articleTitle ?? "",
         article_full_text_or_summary: articleContent,
         recent_8_subjects_with_rates: recent8,
+        winning_examples: winnersLosers.winners,
+        losing_examples: winnersLosers.losers,
       };
     }
 
@@ -90,8 +96,8 @@ async function gatherContext(field: SuggestField, input: any): Promise<Record<st
 
     case "filler-title": {
       const { articleUrl, articleTitle } = input;
-      const summary = await fetchArticleContent(articleUrl, "summary");
-      return { article_title: articleTitle ?? "", article_summary: summary };
+      const [summary, activeClient] = await Promise.all([fetchArticleContent(articleUrl, "summary"), getActiveClient()]);
+      return { article_title: articleTitle ?? "", article_summary: summary, client_name: activeClient.name };
     }
 
     case "filler-description": {

@@ -1,6 +1,7 @@
 import { callMcpToolOnce } from "../mcp/mcpCli.js";
 import { cachedUbersuggestCall } from "./ubersuggestCache.js";
 import { activateKeywordFallback } from "./keywordFallbackState.js";
+import { getActiveClient } from "../clients/clientStore.js";
 import {
   MOCK_MODE,
   FIXTURE_MATCH_KEYWORDS,
@@ -18,7 +19,16 @@ import {
 // it ever changes on this machine.
 export const UBERSUGGEST_TOOL_PREFIX = process.env.UBERSUGGEST_TOOL_PREFIX || "mcp__claude_ai_ubersuggest_2__";
 
-const DOMAIN = "thriveretire.com";
+const FALLBACK_DOMAIN = "example.com";
+
+/** The active client's name and bare-hostname domain, for calls (like industry_prompts) that need a brand/domain pair. */
+async function getActiveBrand(): Promise<{ name: string; domain: string }> {
+  const client = await getActiveClient();
+  const domain = client.website
+    ? client.website.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "")
+    : FALLBACK_DOMAIN;
+  return { name: client.name, domain };
+}
 
 /**
  * Told directly to select the exact tool name via ToolSearch rather than
@@ -221,7 +231,6 @@ export async function fetchKeywordOverview(keyword: string): Promise<KeywordOver
 
 export type IndustryPrompt = { prompt: string };
 
-const BRAND_NAME = "Thrive Retirement Specialists";
 const US_LOC_ID = 2840;
 
 /**
@@ -246,12 +255,13 @@ export async function fetchIndustryPrompts(subject: string, domainContext?: stri
 
   const toolName = `${UBERSUGGEST_TOOL_PREFIX}industry_prompts`;
   const scopedSubject = (domainContext ? `${subject} (${domainContext})` : subject).slice(0, INDUSTRY_PROMPTS_SUBJECT_MAX);
+  const { name: brandName, domain } = await getActiveBrand();
   const parsed = await cachedUbersuggestCall(toolName, { subject: scopedSubject }, () =>
     callMcpToolOnce<{ topics?: Array<{ prompts?: string[] }> }>(
       toolName,
       directCallInstruction(
         toolName,
-        `pass brand_name "${BRAND_NAME}", domain "${DOMAIN}", and topics as a single-entry array tracking the ` +
+        `pass brand_name "${brandName}", domain "${domain}", and topics as a single-entry array tracking the ` +
           `subject "${scopedSubject}" with language "en" and loc_id ${US_LOC_ID}.`,
       ),
       60_000,
@@ -295,7 +305,7 @@ export type DomainOverview = {
   [key: string]: unknown;
 };
 
-export async function fetchDomainOverview(domain: string = DOMAIN): Promise<DomainOverview> {
+export async function fetchDomainOverview(domain: string): Promise<DomainOverview> {
   if (MOCK_MODE) return FIXTURE_DOMAIN_OVERVIEW;
   const toolName = `${UBERSUGGEST_TOOL_PREFIX}domain_overview`;
   return cachedUbersuggestCall(toolName, { domain }, () =>

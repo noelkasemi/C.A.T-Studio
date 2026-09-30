@@ -197,21 +197,81 @@ export async function getSiteAuditIssuePages(domain: string, issueId: string): P
   }
 }
 
-export type PageSpeedResult = {
-  lcp?: number;
-  cls?: number;
-  inp?: number;
-  fid?: number;
-  [key: string]: unknown;
+const MOCK_ALL_PAGES = ["/", "/blog/retirement-red-zone", "/blog/costly-mistakes", "/about"];
+
+/**
+ * Every URL the last completed crawl discovered — unlike getSiteAuditIssuePages
+ * (one issue's affected pages), this is the full site map, used as the set of
+ * URLs getIndexCoverage inspects via Google's URL Inspection API. Cached like
+ * the other read-only site_audit_* calls; a fresh page list only matters after
+ * a new crawl, not on every Index Coverage tab open.
+ *
+ * Shape not yet confirmed against a live call — parse defensively (several
+ * plausible key names) and adjust once actually exercised, the same way
+ * site_audit_results' real `{result: {breakdown: [...]}}` shape was confirmed
+ * against the live tool above.
+ */
+export async function getSiteAuditAllPages(domain: string): Promise<string[]> {
+  if (MOCK_MODE) return MOCK_ALL_PAGES;
+  const toolName = `${UBERSUGGEST_TOOL_PREFIX}site_audit_pages`;
+  try {
+    const parsed = await cachedUbersuggestCall(toolName, { domain }, () =>
+      callMcpToolOnce<any>(toolName, directCallInstruction(toolName, `pass domain "${domain}".`), 60_000),
+    );
+    const raw = parsed?.result ?? parsed ?? {};
+    // Live tool shape: { data: [{ url, title, status_code }], total }. Only 200s are worth
+    // inspecting for index status (redirects are always "excluded"), and tracking-param
+    // variants (?utm_source=…) are the same page as their clean URL.
+    const rows: any[] = raw.data ?? raw.pages ?? raw.urls ?? raw.breakdown ?? [];
+    return rows
+      .filter((r) => typeof r === "string" || r?.status_code == null || String(r.status_code) === "200")
+      .map((r) => (typeof r === "string" ? r : r?.url ?? r?.page ?? ""))
+      .filter((u: string) => u && !/[?&]utm_/i.test(u));
+  } catch (err) {
+    handleQuotaOrRethrow(err);
+  }
+}
+
+// Confirmed live: the real pagespeed_audit tool takes a bare domain (not a
+// url) and returns `{done, report: {DESKTOP: {...}, MOBILE: {...}}}` — no
+// top-level `result` wrapper this time, unlike site_audit. Each device has
+// `field_data` (real-user CrUX verdicts: "FAST"/"AVERAGE"/"SLOW" per metric,
+// no numeric value) and `lab_metrics` (synthetic Lighthouse run, numeric
+// values as strings with units, e.g. "1.4 s" / "206 ms" / "0.097"). There is
+// no INP field at all and no single 0-100 performance score — both are
+// simply absent from this tool's output.
+export type PageSpeedDeviceReport = {
+  status?: string;
+  field_data?: Record<string, "FAST" | "AVERAGE" | "SLOW" | string>;
+  lab_metrics?: Record<string, string>;
 };
 
-export async function getPageSpeedAudit(url: string): Promise<PageSpeedResult> {
-  if (MOCK_MODE) return { lcp: 2.1, cls: 0.06, inp: 180 };
+export type PageSpeedResult = {
+  DESKTOP?: PageSpeedDeviceReport;
+  MOBILE?: PageSpeedDeviceReport;
+};
+
+const MOCK_PAGESPEED: PageSpeedResult = {
+  DESKTOP: {
+    status: "ok",
+    field_data: { "Cumulative Layout Shift": "FAST", "First Contentful Paint": "FAST", "Largest Contentful Paint": "FAST" },
+    lab_metrics: { "Total Blocking Time": "120 ms", "Cumulative Layout Shift": "0.05", "Largest Contentful Paint": "1.8 s", "Speed Index": "1.6 s", "Time to Interactive": "2.4 s", "First Contentful Paint": "1.1 s" },
+  },
+  MOBILE: {
+    status: "ok",
+    field_data: { "Cumulative Layout Shift": "AVERAGE", "First Contentful Paint": "FAST", "Largest Contentful Paint": "AVERAGE" },
+    lab_metrics: { "Total Blocking Time": "310 ms", "Cumulative Layout Shift": "0.14", "Largest Contentful Paint": "3.2 s", "Speed Index": "3.9 s", "Time to Interactive": "6.1 s", "First Contentful Paint": "2.0 s" },
+  },
+};
+
+export async function getPageSpeedAudit(domain: string): Promise<PageSpeedResult> {
+  if (MOCK_MODE) return MOCK_PAGESPEED;
   const toolName = `${UBERSUGGEST_TOOL_PREFIX}pagespeed_audit`;
   try {
-    return await cachedUbersuggestCall(toolName, { url }, () =>
-      callMcpToolOnce<PageSpeedResult>(toolName, directCallInstruction(toolName, `pass url "${url}".`), 60_000),
+    const raw = await cachedUbersuggestCall(toolName, { domain }, () =>
+      callMcpToolOnce<{ report?: PageSpeedResult }>(toolName, directCallInstruction(toolName, `pass domain "${domain}".`), 60_000),
     );
+    return raw.report ?? {};
   } catch (err) {
     handleQuotaOrRethrow(err);
   }
@@ -279,24 +339,3 @@ export async function getDomainKeywords(domain: string): Promise<DomainKeywordRo
   }
 }
 
-export type BacklinkOpportunityRow = { domain?: string; url?: string; domain_authority?: number; [key: string]: unknown };
-
-/** positiveTargets = the site whose backlinks we want; negativeTargets = ours (thriveretire.com), so results exclude domains already linking to us. */
-export async function getBacklinkOpportunity(positiveTargets: string, negativeTargets: string): Promise<BacklinkOpportunityRow[]> {
-  if (MOCK_MODE) {
-    return [{ domain: "boglecapital.com", url: "https://boglecapital.com/resources", domain_authority: 41 }];
-  }
-  const toolName = `${UBERSUGGEST_TOOL_PREFIX}backlink_opportunity`;
-  try {
-    const parsed = await cachedUbersuggestCall(toolName, { positiveTargets, negativeTargets }, () =>
-      callMcpToolOnce<{ opportunities?: BacklinkOpportunityRow[] }>(
-        toolName,
-        directCallInstruction(toolName, `pass positive_targets "${positiveTargets}" and negative_targets "${negativeTargets}".`),
-        60_000,
-      ),
-    );
-    return parsed.opportunities ?? [];
-  } catch (err) {
-    handleQuotaOrRethrow(err);
-  }
-}

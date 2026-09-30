@@ -13,9 +13,11 @@ import { usageRouter } from "./routes/usage.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { analyzeRouter } from "./routes/analyze.js";
 import { seoRouter } from "./routes/seo.js";
+import { gscSiteAuditRouter } from "./routes/gscSiteAudit.js";
 import { clientsRouter } from "./routes/clients.js";
 import { kitOAuthRouter } from "./routes/kitOAuth.js";
 import { mailchimpOAuthRouter } from "./routes/mailchimpOAuth.js";
+import { gscOAuthRouter } from "./routes/gscOAuth.js";
 import { templateManifestRouter } from "./routes/templateManifest.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,9 +45,11 @@ app.use(usageRouter);
 app.use(dashboardRouter);
 app.use(analyzeRouter);
 app.use(seoRouter);
+app.use(gscSiteAuditRouter);
 app.use(clientsRouter);
 app.use(kitOAuthRouter);
 app.use(mailchimpOAuthRouter);
+app.use(gscOAuthRouter);
 app.use(templateManifestRouter);
 
 // Safety net: guarantees every error response is valid JSON (a body-parser
@@ -73,7 +77,7 @@ if (existsSync(CERT_PATH) && existsSync(KEY_PATH)) {
   https
     .createServer({ cert: readFileSync(CERT_PATH), key: readFileSync(KEY_PATH) }, app)
     .listen(PORT, () => {
-      console.log(`Thrive Newsletter CMS listening on https://localhost:${PORT}`);
+      console.log(`C.A.T Studio listening on https://localhost:${PORT}`);
     });
 } else {
   console.warn(
@@ -81,6 +85,6 @@ if (existsSync(CERT_PATH) && existsSync(KEY_PATH)) {
       "Run mkcert to generate them (see CLAUDE.md) before testing Kit OAuth, which requires HTTPS.",
   );
   http.createServer(app).listen(PORT, () => {
-    console.log(`Thrive Newsletter CMS listening on http://localhost:${PORT}`);
+    console.log(`C.A.T Studio listening on http://localhost:${PORT}`);
   });
 }

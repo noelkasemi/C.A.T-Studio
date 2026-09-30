@@ -87,6 +87,8 @@ window.refreshActiveClientBadge = async function refreshActiveClientBadge(client
       return;
     }
     activeClientBadgeEls.name.textContent = active.name;
+    const seoTitle = document.getElementById("seo-client-title");
+    if (seoTitle) seoTitle.textContent = active.name;
     window.renderClientAvatar(activeClientBadgeEls.avatar, activeClientBadgeEls.avatarFallback, active);
   } catch (err) {
     console.error("[active-client-badge] failed to load", err);

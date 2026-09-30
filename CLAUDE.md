@@ -1,53 +1,36 @@
-# Thrive Retirement Insights — Newsletter CMS
+# C.A.T Studio — Newsletter Studio
 
 ## Purpose
-Local tool to help draft biweekly newsletter broadcasts for Thrive Retirement
-Specialists in Kit, using performance data instead of guesswork. Every draft
-still goes through human + compliance review in Kit before sending — nothing
-here sends automatically.
+Local tool to help draft biweekly-or-whatever-cadence newsletter broadcasts
+for multiple clients (currently Thrive Retirement Specialists on Kit, and
+Troncoso on Mailchimp — see `data/clients.json`), using performance data
+instead of guesswork. Every draft still goes through human + compliance
+review on the client's own platform before sending — nothing here sends
+automatically.
 
-## Kit account facts
+## Per-client facts live in each client's guidelines record
+Cadence, brand colors, email template id, blog source, required article
+anatomy, CTA language, and anything else client-specific is **not** a
+global truth in this file — it's stored per client in that client's
+`guidelines` entries in `data/clients.json`, editable from the app's client
+settings. This file only holds facts about the app itself.
+
+Example, Thrive's own guidelines record currently holds (kept here only as
+a worked example of the kind of thing that belongs there, not as a global
+rule):
 - Email template: "Monterey 2 - Thrive Retire Template" (id 4773726)
 - Brand blue: #00548b | CTA black: #1e1e1e | light card bg: #fafafa / #e3e3e3
 - Cadence: biweekly, Saturdays, 13:00 UTC (summer) / 14:00 UTC (winter)
 - Blog source for new content: https://www.thriveretire.com/blog
-
-## Two wireframes in play
-1. **Old (proven, 21 sends of data)**: featured article (2-col image+text) →
-   3 equal-weight full article blocks → CTA buried at the bottom.
-2. **New (untested draft, broadcast id 25943220 in Kit)**: featured article
-   (stacked image-on-top layout) → single dominant "Schedule a Call" CTA
-   directly under it → 3 filler articles as small cards → advisor
-   photos/LinkedIn → disclaimer (white bg for contrast) → footer.
-   IMPORTANT: has zero real send data. Do not treat it as "winning" until
-   it's actually been sent and compared. Needs an A/B period first.
-
-## What we learned analyzing 21 past broadcasts
-- 3 recurring performance crashes: early-mid Jan, mid-May–mid-June, August.
-  Same content structure both in and out of these windows — this is
-  audience-receptivity/seasonality, NOT a content or CTA problem. Don't let
-  analysis "learn" bad patterns from data inside these windows.
-- Winning subject lines: specific + named concept + mild loss-aversion
-  ("Retirement Red Zone", "7 Behavioral Biases", "Costly Mistakes").
-  Losing subject lines: soft/lifestyle framing, generic listicle titles
-  with no stakes ("3 Withdrawal Strategies").
-- Link-click data (get_link_clicks_for_a_broadcast) is a better signal for
-  "is this article good" than nothing at all — high-engagement sends show
-  clicks spread evenly across all links; low ones concentrate narrowly on
-  the one clearly relevant link.
+- Required article anatomy, winning/losing subject-line patterns from its
+  own send history, seasonal performance-crash windows, filler-article
+  tracking via a Google Sheet cross-referenced against Kit link-click data.
 
 ## Compliance
 Newsletters are reviewed by compliance before sending. Bold/attention-driving
 subject lines and hooks are fine to draft — do not self-censor for SEC
-Marketing Rule concerns; that review happens downstream, not here.
-
-## Filler-article tracking
-User maintains a Google Sheet ("Blog optimizations and blogs used for
-newsletters 2026") logging which blog was used as filler each month. Cross-
-reference this against Kit's historical link click data (when a blog URL
-appeared as a link in any past broadcast) to find good-but-not-recently-used
-candidates. No blog performance source beyond Kit exists yet (no GSC
-connector currently available).
+Marketing Rule or other regulatory concerns; that review happens downstream,
+not here.
 
 ## Local HTTPS for dev (Kit OAuth)
 Kit's OAuth app only accepts an HTTPS redirect URI, even for localhost, so

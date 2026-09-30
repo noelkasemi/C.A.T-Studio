@@ -24,10 +24,10 @@ import {
   getCompetitors,
   getTrafficValue,
   getDomainKeywords,
-  getBacklinkOpportunity,
   type SiteAuditReport,
 } from "../seo/siteAuditCli.js";
-import { getLastSiteAuditRun, recordSiteAuditRun, isPartnerDomain } from "../seo/siteAuditState.js";
+import { getLastSiteAuditRun, recordSiteAuditRun, recordLastAuditIssues, isPartnerDomain } from "../seo/siteAuditState.js";
+import { getActiveClient } from "../clients/clientStore.js";
 
 export const seoRouter = Router();
 
@@ -35,8 +35,15 @@ const NO_TOOLS = ["Bash", "PowerShell", "Read", "Write", "Edit", "WebFetch", "We
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROMPTS_DIR = path.join(__dirname, "..", "..", "prompts");
-const OWN_DOMAIN = "thriveretire.com";
+const FALLBACK_DOMAIN = "example.com";
 const FALLBACK_OWN_AUTHORITY = 18;
+
+/** The active client's own site, bare hostname — falls back to a placeholder if no website is on file. */
+async function getOwnDomain(): Promise<string> {
+  const client = await getActiveClient();
+  if (!client.website) return FALLBACK_DOMAIN;
+  return client.website.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+}
 
 // --- Section 1/2: title suggestions — pure Claude synthesis, no Ubersuggest dependency ---
 seoRouter.post("/api/seo/titles", async (req, res) => {
@@ -46,8 +53,11 @@ seoRouter.post("/api/seo/titles", async (req, res) => {
     return;
   }
   try {
-    const template = await readFile(path.join(PROMPTS_DIR, "seo-titles.md"), "utf8");
-    const filled = fillTemplate(template, { topic });
+    const [template, activeClient] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "seo-titles.md"), "utf8"),
+      getActiveClient(),
+    ]);
+    const filled = fillTemplate(template, { topic, client_name: activeClient.name });
     const result = await runAgentCli(filled, {
       model: "claude-sonnet-5",
       effort: "low",
@@ -152,12 +162,15 @@ async function generateDomainScopedSeeds(
   topic: string,
   excludedSeeds: string[],
 ): Promise<{ domainContext: string; seeds: string[] }> {
-  const template = await readFile(path.join(PROMPTS_DIR, "seo-domain-seeds.md"), "utf8");
+  const [template, activeClient] = await Promise.all([
+    readFile(path.join(PROMPTS_DIR, "seo-domain-seeds.md"), "utf8"),
+    getActiveClient(),
+  ]);
   const excluded =
     excludedSeeds.length > 0
       ? `\nEXCLUDED SEEDS (already tried in a prior round — do not repeat any of these)\n${excludedSeeds.map((s) => `- ${s}`).join("\n")}`
       : "";
-  const filled = fillTemplate(template, { topic, excluded });
+  const filled = fillTemplate(template, { topic, excluded, client_name: activeClient.name });
   const result = await runAgentCli(filled, {
     model: "claude-sonnet-5",
     effort: "low",
@@ -387,11 +400,12 @@ seoRouter.post("/api/seo/prompts", async (req, res) => {
     // Same domain-scoping as keyword research: a bare topic like "risk based
     // guardrails" generates AEO questions for whatever unrelated industry
     // shares that wording (e.g. enterprise cybersecurity) without this.
-    const { domainContext } = await generateDomainScopedSeeds(topic, []);
+    const [{ domainContext }, activeClient] = await Promise.all([generateDomainScopedSeeds(topic, []), getActiveClient()]);
     const prompts = await fetchIndustryPrompts(topic, domainContext);
+    const brandNamePattern = new RegExp(activeClient.name.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     const tagged = prompts.map((p) => {
       const text = p.prompt;
-      const brandMention = /thrive/i.test(text);
+      const brandMention = brandNamePattern.test(text);
       return { prompt: text, brandMention };
     });
     res.json({ ok: true, prompts: tagged, degraded: false });
@@ -419,10 +433,12 @@ seoRouter.post("/api/seo/competitors", async (req, res) => {
     return;
   }
   try {
+    const activeClient = await getActiveClient();
+    const ownDomain = await getOwnDomain();
     const [template, serpResults, domainOverview] = await Promise.all([
       readFile(path.join(PROMPTS_DIR, "competitor-gap-analysis.md"), "utf8"),
       fetchSerpAnalysis(keyword),
-      fetchDomainOverview(OWN_DOMAIN),
+      fetchDomainOverview(ownDomain),
     ]);
 
     const top10 = serpResults.slice(0, 10);
@@ -466,6 +482,8 @@ seoRouter.post("/api/seo/competitors", async (req, res) => {
       .join("\n");
 
     const filled = fillTemplate(template, {
+      client_name: activeClient.name,
+      client_domain: ownDomain,
       keyword,
       own_authority: String(ownAuthority),
       serp_results: serpBlock || "No SERP results returned.",
@@ -520,13 +538,17 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
     return;
   }
   try {
-    const template = await readFile(path.join(PROMPTS_DIR, "article-brief.md"), "utf8");
+    const [template, activeClient] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "article-brief.md"), "utf8"),
+      getActiveClient(),
+    ]);
 
     const keywordPoolBlock = Array.isArray(keywordPool) ? keywordPool.map((k: any) => `- ${formatKeywordForBrief(k)}`).join("\n") : "";
     const primaryKeywordBlock = primaryKeyword ? formatKeywordForBrief(primaryKeyword) : "";
     const aeoPromptsBlock = Array.isArray(aeoPrompts) ? aeoPrompts.map((p: string) => `- ${p}`).join("\n") : "";
 
     const filled = fillTemplate(template, {
+      client_name: activeClient.name,
       selected_title: title,
       keyword_pool: keywordPoolBlock || "No supporting keywords gathered.",
       primary_keyword: primaryKeywordBlock || "None pinned.",
@@ -584,17 +606,18 @@ async function buildSiteAuditPayload(report: SiteAuditReport) {
   // through) must never take down an otherwise-successful crawl result.
   let traffic: Awaited<ReturnType<typeof getTrafficValue>> | null;
   try {
-    traffic = await getTrafficValue(OWN_DOMAIN);
+    traffic = await getTrafficValue(await getOwnDomain());
   } catch (err) {
     console.error("[seo/site-audit] traffic_value failed, showing report without it", err);
     traffic = null;
   }
   recordSiteAuditRun();
+  recordLastAuditIssues(report.issues);
   return {
     ok: true,
     done: true,
     lastRunAt: getLastSiteAuditRun().lastRunAt,
-    healthScore: report.healthScore,
+    healthScore: report.healthScore != null ? Math.round(report.healthScore) : null,
     errors: report.errors,
     warnings: report.warnings,
     trafficValue: traffic?.traffic_value ?? null,
@@ -612,7 +635,7 @@ async function buildSiteAuditPayload(report: SiteAuditReport) {
 // --- Start (or resume a cached) crawl ---
 seoRouter.post("/api/seo/site-audit", async (_req, res) => {
   try {
-    const report = await startSiteAudit(OWN_DOMAIN);
+    const report = await startSiteAudit(await getOwnDomain());
     res.json(await buildSiteAuditPayload(report));
   } catch (err) {
     if (err instanceof UbersuggestQuotaExhaustedError) {
@@ -627,7 +650,7 @@ seoRouter.post("/api/seo/site-audit", async (_req, res) => {
 // --- Poll a crawl in progress — no id to pass, the audited domain is fixed ---
 seoRouter.get("/api/seo/site-audit/status", async (_req, res) => {
   try {
-    const report = await getSiteAuditStatus(OWN_DOMAIN);
+    const report = await getSiteAuditStatus(await getOwnDomain());
     res.json(await buildSiteAuditPayload(report));
   } catch (err) {
     if (err instanceof UbersuggestQuotaExhaustedError) {
@@ -639,26 +662,48 @@ seoRouter.get("/api/seo/site-audit/status", async (_req, res) => {
   }
 });
 
-// --- Core Web Vitals for the domain's homepage — separate visual block from crawl issues.
-// Google's official CWV thresholds as of this writing: LCP good <=2.5s (poor >2.5s), CLS
-// good <=0.1 (poor >0.1), INP good <=200ms (poor >200ms) — replacing the deprecated FID
-// metric. If pagespeed_audit doesn't return exactly these three fields, whatever it does
-// return is still shown, just without a pass/fail color.
+// Pulls the leading number out of a lab_metrics string ("1.4 s" -> 1.4, "206 ms" -> 206,
+// "0.097" -> 0.097) — the tool always returns these as unit-suffixed strings, never numbers.
+function parseMetricNumber(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const n = parseFloat(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeDeviceMetrics(device: import("../seo/siteAuditCli.js").PageSpeedDeviceReport | undefined) {
+  const lab = device?.lab_metrics ?? {};
+  const field = device?.field_data ?? {};
+  return {
+    lcp: parseMetricNumber(lab["Largest Contentful Paint"]),
+    cls: parseMetricNumber(lab["Cumulative Layout Shift"]),
+    fcp: parseMetricNumber(lab["First Contentful Paint"]),
+    tbt: parseMetricNumber(lab["Total Blocking Time"]),
+    speedIndex: parseMetricNumber(lab["Speed Index"]),
+    tti: parseMetricNumber(lab["Time to Interactive"]),
+    // Real-user (CrUX) verdicts, when the tool has field data for this domain — a more
+    // trustworthy pass/fail than the synthetic lab run above, so preferred where present.
+    lcpField: field["Largest Contentful Paint"] ?? null,
+    clsField: field["Cumulative Layout Shift"] ?? null,
+  };
+}
+
+// Core Web Vitals + Page Speed for the domain's homepage — separate visual blocks from
+// crawl issues. The real pagespeed_audit tool has no INP field and no single 0-100 score
+// (see siteAuditCli.ts) — normalizeDeviceMetrics above pulls what it does return.
 seoRouter.get("/api/seo/site-audit/pagespeed", async (_req, res) => {
   try {
-    const url = `https://${OWN_DOMAIN}`;
-    const outcome = await quotaGuard(() => getPageSpeedAudit(url));
+    const domain = await getOwnDomain();
+    const outcome = await quotaGuard(() => getPageSpeedAudit(domain));
     if ("degraded" in outcome) {
-      res.json({ ok: true, degraded: true, metrics: null });
+      res.json({ ok: true, degraded: true, devices: null });
       return;
     }
     res.json({
       ok: true,
       degraded: false,
-      metrics: {
-        lcp: outcome.lcp ?? null,
-        cls: outcome.cls ?? null,
-        inp: outcome.inp ?? outcome.fid ?? null,
+      devices: {
+        desktop: normalizeDeviceMetrics(outcome.DESKTOP),
+        mobile: normalizeDeviceMetrics(outcome.MOBILE),
       },
     });
   } catch (err) {
@@ -680,13 +725,17 @@ seoRouter.post("/api/seo/site-audit/issue-explain", async (req, res) => {
     return;
   }
   try {
+    const ownDomain = await getOwnDomain();
+    const activeClient = await getActiveClient();
     const [template, pagesOutcome] = await Promise.all([
       readFile(path.join(PROMPTS_DIR, "site-audit-issue-explainer.md"), "utf8"),
-      quotaGuard(() => getSiteAuditIssuePages(OWN_DOMAIN, issueId)),
+      quotaGuard(() => getSiteAuditIssuePages(ownDomain, issueId)),
     ]);
     const pages = "degraded" in pagesOutcome ? [] : pagesOutcome;
     const pageList = pages.length > 0 ? pages.map((p: string) => `- ${p}`).join("\n") : "(no specific pages listed)";
     const filled = fillTemplate(template, {
+      client_name: activeClient.name,
+      client_domain: ownDomain,
       issue_name: issue,
       severity: severity ?? "warning",
       page_count: String(pages.length),
@@ -722,7 +771,7 @@ function classifyCompetitor(domain: string, da: number): "partner" | "realistic"
 
 seoRouter.get("/api/seo/site-audit/competitors", async (_req, res) => {
   try {
-    const outcome = await quotaGuard(() => getCompetitors(OWN_DOMAIN));
+    const outcome = await quotaGuard(async () => getCompetitors(await getOwnDomain()));
     if ("degraded" in outcome) {
       res.json({ ok: true, degraded: true, competitors: [] });
       return;
@@ -764,6 +813,7 @@ seoRouter.post("/api/seo/site-audit/competitors", async (req, res) => {
   }
   const cleanDomain = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   try {
+    const activeClient = await getActiveClient();
     let overview: Awaited<ReturnType<typeof fetchDomainOverview>> | null = null;
     let keywords: Awaited<ReturnType<typeof getDomainKeywords>> = [];
     let realDataFailed = false;
@@ -780,7 +830,7 @@ seoRouter.post("/api/seo/site-audit/competitors", async (req, res) => {
     if (realDataFailed || essentiallyEmpty) {
       const result = await runAgentCli(
         `Use WebFetch to fetch https://${cleanDomain}. Assess: what this site's content focus is, whether it looks ` +
-          `like a realistic content competitor for a retirement-planning advisory blog (thriveretire.com), and a rough ` +
+          `like a realistic content competitor for ${activeClient.name}'s blog, and a rough ` +
           `qualitative read of its authority (small/niche, mid-size, or major/institutional). Return JSON: ` +
           `{"contentFocus": "...", "qualitativeAuthority": "small|mid|major", "note": "..."}. Nothing else.`,
         { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS_ALLOW_WEBFETCH, timeoutMs: 60_000 },
@@ -823,77 +873,75 @@ seoRouter.post("/api/seo/site-audit/competitors", async (req, res) => {
   }
 });
 
-// --- Gap analysis for one competitor: keyword gaps (they rank, we don't) + backlink gaps ---
-seoRouter.get("/api/seo/site-audit/gap-analysis", async (req, res) => {
-  const domain = String(req.query.domain ?? "");
-  if (!domain) {
+// --- Competitor audit: Claude actually reads both sites (WebFetch/WebSearch) and compares
+// content quality, topical authority, and AEO signals — replaces the old Ubersuggest-only
+// keyword/backlink gap list, which only ever showed raw numbers with no real judgment.
+// Ubersuggest's own numbers (DA/traffic/keyword count), when known from the competitors
+// list already loaded client-side, are passed in as grounding context rather than
+// re-fetched here — this route makes no extra Ubersuggest calls itself.
+seoRouter.post("/api/seo/site-audit/competitor-analysis", async (req, res) => {
+  const { domain, competitorStats, ourHealthScore, ourIssues } = req.body ?? {};
+  if (!domain || typeof domain !== "string") {
     res.status(400).json({ ok: false, error: "domain is required" });
     return;
   }
   try {
-    const [ourKeywordsOutcome, theirKeywordsOutcome, backlinksOutcome] = await Promise.all([
-      quotaGuard(() => getDomainKeywords(OWN_DOMAIN)),
-      quotaGuard(() => getDomainKeywords(domain)),
-      quotaGuard(() => getBacklinkOpportunity(domain, OWN_DOMAIN)),
+    const [template, activeClient, ownDomain] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "competitor-audit.md"), "utf8"),
+      getActiveClient(),
+      getOwnDomain(),
     ]);
-
-    const degraded = "degraded" in ourKeywordsOutcome || "degraded" in theirKeywordsOutcome;
-    let keywordGaps: Array<{ keyword: string; position: number | null; volume: number | null }> = [];
-    if (!degraded) {
-      const ourSet = new Set((ourKeywordsOutcome as any[]).map((k) => String(k.keyword ?? "").toLowerCase()));
-      keywordGaps = (theirKeywordsOutcome as any[])
-        .filter((k) => k.keyword && !ourSet.has(String(k.keyword).toLowerCase()))
-        .map((k) => ({ keyword: k.keyword, position: k.position ?? null, volume: k.volume ?? null }));
-    }
-
-    const backlinkGaps = "degraded" in backlinksOutcome
-      ? []
-      : (backlinksOutcome as any[]).map((b) => ({ domain: b.domain ?? b.url ?? "", domainAuthority: b.domain_authority ?? null }));
-
-    res.json({
-      ok: true,
-      degraded,
-      backlinksDegraded: "degraded" in backlinksOutcome,
-      keywordGaps,
-      backlinkGaps,
-    });
-  } catch (err) {
-    console.error("[seo/site-audit gap-analysis]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
-  }
-});
-
-// --- Prioritized fix list: one Claude synthesis call over everything gathered above ---
-seoRouter.post("/api/seo/site-audit/fixlist", async (req, res) => {
-  const { crawlIssues, keywordGaps, backlinkGaps } = req.body ?? {};
-  try {
-    const template = await readFile(path.join(PROMPTS_DIR, "site-audit-fixlist.md"), "utf8");
-    const crawlBlock = Array.isArray(crawlIssues) && crawlIssues.length > 0
-      ? crawlIssues.map((i: any) => `- ${i.issue} (${i.severity}, ${i.pageCount} pages: ${(i.pages ?? []).join(", ")})`).join("\n")
-      : "No crawl issues gathered.";
-    const keywordBlock = Array.isArray(keywordGaps) && keywordGaps.length > 0
-      ? keywordGaps.map((k: any) => `- ${k.keyword} (competitor position ${k.position ?? "?"}, volume ${k.volume ?? "?"})`).join("\n")
-      : "No keyword gaps gathered.";
-    const backlinkBlock = Array.isArray(backlinkGaps) && backlinkGaps.length > 0
-      ? backlinkGaps.map((b: any) => `- ${b.domain} (authority ${b.domainAuthority ?? "?"})`).join("\n")
-      : "No backlink gaps gathered.";
+    const issuesBlock = Array.isArray(ourIssues) && ourIssues.length > 0
+      ? ourIssues.slice(0, 10).map((i: any) => `- ${i.issue} (${i.severity}, ${i.pageCount} pages)`).join("\n")
+      : "No notable technical issues from the last crawl.";
+    const statsBlock = competitorStats
+      ? `Domain authority ${competitorStats.domainAuthority ?? "unknown"}, organic traffic ${competitorStats.organicTraffic ?? "unknown"}, common keywords with us ${competitorStats.commonKeywords ?? "unknown"} (from Ubersuggest, for context only — verify with what you actually read).`
+      : "No Ubersuggest data available for this competitor.";
 
     const filled = fillTemplate(template, {
-      crawl_issues: crawlBlock,
-      keyword_gaps: keywordBlock,
-      backlink_gaps: backlinkBlock,
+      client_name: activeClient.name,
+      client_domain: ownDomain,
+      our_health_score: ourHealthScore != null ? String(ourHealthScore) : "unknown",
+      our_issues: issuesBlock,
+      competitor_domain: domain,
+      competitor_stats: statsBlock,
     });
     const result = await runAgentCli(filled, {
       model: "claude-sonnet-5",
-      effort: "low",
-      disallowedTools: NO_TOOLS,
-      timeoutMs: 90_000,
+      effort: "medium",
+      disallowedTools: NO_TOOLS_ALLOW_WEBFETCH,
+      timeoutMs: 180_000,
     });
     const value = parseJsonLoose(result.resultText) as any;
-    const fixes = Array.isArray(value?.fixes) ? value.fixes : [];
-    res.json({ ok: true, fixes });
+    // parseJsonLoose falls back to returning the raw response text when it can't find valid
+    // JSON — that happens when the model responds with prose (e.g. "I couldn't fetch that
+    // site") instead of the required schema. Silently rendering that as a "successful" empty
+    // analysis (every field blank, every list "None found") is worse than surfacing the
+    // failure, so a non-object parse result is treated as an error, not a result.
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error(
+        `Claude didn't return a usable analysis for ${domain} — it responded with: ${String(result.resultText).slice(0, 300)}`,
+      );
+    }
+    const analysis = {
+      crawlable: value.crawlable !== false,
+      summary: value.summary ?? "",
+      topicalAuthority: value.topicalAuthority ?? "",
+      aeo: value.aeo ?? "",
+      strengths: Array.isArray(value.strengths) ? value.strengths : [],
+      weaknesses: Array.isArray(value.weaknesses) ? value.weaknesses : [],
+      gaps: Array.isArray(value.gaps) ? value.gaps : [],
+      keywordFocus: Array.isArray(value.keywordFocus) ? value.keywordFocus : [],
+      alternatives: Array.isArray(value.alternatives) ? value.alternatives.filter((a: unknown) => typeof a === "string") : [],
+    };
+    const isEmpty =
+      !analysis.summary && analysis.strengths.length === 0 && analysis.weaknesses.length === 0 && analysis.gaps.length === 0;
+    if (isEmpty) {
+      throw new Error(`Claude returned an empty analysis for ${domain} — likely couldn't access one of the sites. Try again.`);
+    }
+    res.json({ ok: true, analysis });
   } catch (err) {
-    console.error("[seo/site-audit fixlist]", err);
+    console.error("[seo/site-audit competitor-analysis]", err);
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
   }
 });

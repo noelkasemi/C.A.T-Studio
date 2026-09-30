@@ -44,6 +44,50 @@ export type MailchimpTokens = {
   dc: string;
 };
 
+/**
+ * OAuth tokens for this client's Google Search Console access. Never sent to
+ * the browser — same stripping as kitTokens. Uses the read-only Search
+ * Console scope only (no write access is needed anywhere in this app).
+ */
+export type GscTokens = {
+  accessToken: string;
+  refreshToken: string;
+  /** ISO timestamp; refresh proactively once this has passed. */
+  expiresAt: string;
+};
+
+/**
+ * Google Search Console, unlike Kit/Mailchimp, isn't a newsletter-sending
+ * platform and isn't exclusive with one — a client can have both a
+ * PlatformConnection (Kit or Mailchimp) and a GscConnection at once, so this
+ * is tracked as its own field rather than folded into platformConnection.
+ */
+export type GscConnection = {
+  status: "not_connected" | "connected";
+  /** The connected Google account's email, shown in the UI the same way Kit's account name is. */
+  accountEmail?: string;
+  /**
+   * Every verified Search Console property the connected Google account can read, e.g.
+   * "https://example.com/" — fetched once at connect time. Kept for reference only; since
+   * one Google login can see many different clients' properties, nothing should read GSC
+   * data from this raw list — use `matchedSite` instead.
+   */
+  sites?: string[];
+  /** The one property in `sites` (if any) whose domain matches this client's own `website` field — see matchGscSite in src/gsc/gscApiClient.ts. Null when connected but no property matched. */
+  matchedSite?: string | null;
+};
+
+/**
+ * Per-URL Google URL Inspection results, cached because the Inspection API is
+ * one call per URL with a daily/per-minute quota — re-inspecting every known
+ * URL on every audit run isn't viable for a ~150-page site. Entries older
+ * than 48h are treated as stale by getIndexCoverage and re-inspected on the
+ * next refresh.
+ */
+export type GscIndexInspectionCache = {
+  results: Record<string, { verdict: "indexed" | "excluded"; reason?: string; inspectedAt: string }>;
+};
+
 export type Client = {
   id: string;
   name: string;
@@ -59,6 +103,9 @@ export type Client = {
   platformConnection: PlatformConnection;
   kitTokens?: KitTokens;
   mailchimpTokens?: MailchimpTokens;
+  gscConnection?: GscConnection;
+  gscTokens?: GscTokens;
+  gscIndexInspectionCache?: GscIndexInspectionCache;
   /**
    * Exactly one client is active at a time — the one Compose/Dashboard/
    * Analyze/SEO currently operate against, since those pages don't yet have
@@ -68,4 +115,4 @@ export type Client = {
 };
 
 /** The shape returned to the browser — same as Client but with tokens stripped. */
-export type PublicClient = Omit<Client, "kitTokens" | "mailchimpTokens">;
+export type PublicClient = Omit<Client, "kitTokens" | "mailchimpTokens" | "gscTokens">;

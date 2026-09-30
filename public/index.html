@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Thrive Retirement Insights — Newsletter CMS</title>
+  <title>C.A.T Studio — Newsletter Studio</title>
   <link rel="preload" as="image" href="/loading-cat.gif" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/dashboard.css" />
@@ -14,7 +14,7 @@
 <body>
   <div class="app-shell">
     <nav id="app-sidebar" class="app-sidebar">
-      <div class="sidebar-wordmark">Thrive CMS</div>
+      <div class="sidebar-wordmark">C.A.T Studio</div>
       <button type="button" class="sidebar-item is-active" data-view="compose">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
@@ -65,8 +65,8 @@
   <header class="site-header">
     <nav class="site-nav">
       <div class="site-nav-brand">
-        <h1>Thrive Retirement Insights</h1>
-        <p class="subtitle">Newsletter CMS — live broadcast editor</p>
+        <h1>C.A.T Studio</h1>
+        <p class="subtitle">Newsletter studio — live broadcast editor</p>
       </div>
       <div id="usage-widget" class="usage-widget" hidden title="Claude Code plan usage">
         <div class="usage-meter" data-window="5h">
@@ -226,8 +226,8 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">Thrive Retirement Insights</h1>
-            <p class="dash-subtitle">Performance dashboard — newsletter CMS</p>
+            <h1 class="dash-title">C.A.T Studio</h1>
+            <p class="dash-subtitle">Performance dashboard — newsletter studio</p>
           </div>
           <div class="dash-header-meta">
             <span class="dash-header-meta-label">Data through</span>
@@ -347,7 +347,7 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">Thrive Retirement Insights</h1>
+            <h1 class="dash-title">C.A.T Studio</h1>
             <p class="dash-subtitle">Analyze — why one email performed the way it did</p>
           </div>
         </header>
@@ -414,7 +414,7 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">Thrive Retirement Insights</h1>
+            <h1 id="seo-client-title" class="dash-title">C.A.T Studio</h1>
             <p class="dash-subtitle">SEO — content research and technical health</p>
           </div>
         </header>
@@ -435,7 +435,7 @@
           </div>
 
           <div id="seo-titles-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Suggested titles</h2>
+            <h2 class="dash-card-title">Suggested titles <button type="button" class="dash-info-btn" data-seo-tooltip="titles" aria-label="What are these?">i</button></h2>
             <p class="dash-card-subtitle">Grounded in real top-performing content for this topic · pick one to continue</p>
             <div id="seo-titles-loading" class="seo-loading" hidden>
               <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
@@ -445,7 +445,7 @@
           </div>
 
           <div id="seo-keywords-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Keyword research</h2>
+            <h2 class="dash-card-title">Keyword research <button type="button" class="dash-info-btn" data-seo-tooltip="keywords" aria-label="What is this?">i</button></h2>
             <p class="dash-card-subtitle">Zero-volume terms excluded · full pool, not pre-filtered by difficulty</p>
             <div id="seo-keywords-loading" class="seo-loading" hidden>
               <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
@@ -470,7 +470,7 @@
           </div>
 
           <div id="seo-aeo-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">AEO — questions AI assistants get asked about this</h2>
+            <h2 class="dash-card-title">AEO — questions AI assistants get asked about this <button type="button" class="dash-info-btn" data-seo-tooltip="aeo" aria-label="What is this?">i</button></h2>
             <p class="dash-card-subtitle">Write the article so it directly answers these</p>
             <div id="seo-aeo-loading" class="seo-loading" hidden>
               <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
@@ -480,7 +480,7 @@
           </div>
 
           <div id="seo-competitors-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Competitor snapshot</h2>
+            <h2 class="dash-card-title">Competitor snapshot <button type="button" class="dash-info-btn" data-seo-tooltip="competitor-snapshot" aria-label="What is this?">i</button></h2>
             <p class="dash-card-subtitle">Real top-10 results for this exact phrase</p>
             <div id="seo-competitors-loading" class="seo-loading" hidden>
               <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
@@ -494,92 +494,179 @@
         </div>
 
         <div id="seo-tab-audit" class="seo-tab-panel" hidden>
-          <div class="dash-card seo-card">
-            <div class="seo-audit-header-row">
-              <button id="seo-audit-run-btn" type="button" class="seo-cta-btn">Run Site Audit</button>
-              <span id="seo-audit-last-run" class="seo-audit-last-run">Last run: never</span>
+          <nav class="sa-nav" aria-label="Site audit sections">
+            <button type="button" class="sa-chip" data-sa-target="seo-audit-overview">Overview</button>
+            <button type="button" class="sa-chip" data-sa-target="seo-audit-technical-card">Technical health</button>
+            <button type="button" class="sa-chip" data-sa-target="seo-audit-pagespeed-card">Site speed</button>
+            <button type="button" class="sa-chip" data-sa-target="seo-audit-search-perf-card">Search performance</button>
+            <button type="button" class="sa-chip" data-sa-target="seo-audit-index-coverage-card">Index coverage</button>
+            <button type="button" class="sa-chip" data-sa-target="seo-audit-competitive-card">Competitive standing</button>
+            <button type="button" class="sa-chip" data-sa-target="seo-audit-fix-list-card">Fix list</button>
+          </nav>
+
+          <div class="sa-runbar">
+            <button id="seo-audit-run-btn" type="button" class="seo-cta-btn">Run Site Audit</button>
+            <span id="seo-audit-last-run" class="seo-audit-last-run">Last run: never</span>
+            <span id="seo-audit-gsc-pill" class="sa-gsc-pill" hidden><span class="sa-gsc-dot"></span>Search Console connected</span>
+          </div>
+          <div id="seo-audit-status-line" class="seo-audit-status-line" hidden></div>
+          <div id="seo-audit-progress" class="seo-audit-progress sa-progress" hidden>
+            <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+            <div class="seo-audit-progress-body">
+              <div class="seo-audit-progress-title">Crawling your site…</div>
+              <div class="dash-growth-bar-track seo-audit-progress-track">
+                <div id="seo-audit-progress-fill" class="dash-growth-bar-fill positive"></div>
+              </div>
+              <div class="seo-audit-progress-meta">
+                <span id="seo-audit-progress-count">Starting…</span>
+                <span id="seo-audit-progress-elapsed">0:00</span>
+              </div>
+              <p class="seo-audit-progress-caption">Full site crawls typically take a few minutes — this keeps checking automatically, feel free to browse other tabs.</p>
             </div>
-            <div id="seo-audit-status-line" class="seo-audit-status-line" hidden></div>
-            <div id="seo-audit-progress" class="seo-audit-progress" hidden>
-              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
-              <div class="seo-audit-progress-body">
-                <div class="seo-audit-progress-title">Crawling thriveretire.com…</div>
-                <div class="dash-growth-bar-track seo-audit-progress-track">
-                  <div id="seo-audit-progress-fill" class="dash-growth-bar-fill positive"></div>
+          </div>
+
+          <div id="seo-audit-overview" class="sa-kpis" hidden>
+            <div class="sa-kpi">
+              <div class="sa-health">
+                <span id="seo-audit-health-face" class="seo-audit-face" hidden></span>
+                <div>
+                  <div class="sa-kpi-label">Health Score</div>
+                  <div id="seo-audit-kpi-health" class="sa-kpi-value">—</div>
+                  <div id="seo-audit-health-status-label" class="sa-health-label"></div>
                 </div>
-                <div class="seo-audit-progress-meta">
-                  <span id="seo-audit-progress-count">Starting…</span>
-                  <span id="seo-audit-progress-elapsed">0:00</span>
-                </div>
-                <p class="seo-audit-progress-caption">Full site crawls typically take a few minutes — this keeps checking automatically, feel free to browse other tabs.</p>
               </div>
             </div>
-          </div>
-
-          <div id="seo-audit-overview" class="dash-kpi-row" hidden>
-            <div class="dash-card dash-kpi-card">
-              <div class="dash-kpi-label">Health Score</div>
-              <div id="seo-audit-kpi-health" class="dash-kpi-value">—</div>
+            <div class="sa-kpi">
+              <div class="sa-kpi-label">Traffic Value</div>
+              <div id="seo-audit-kpi-traffic" class="sa-kpi-value">—</div>
+              <div id="seo-audit-kpi-traffic-note" class="sa-kpi-note">No estimate available yet</div>
             </div>
-            <div class="dash-card dash-kpi-card">
-              <div class="dash-kpi-label">Traffic Value</div>
-              <div id="seo-audit-kpi-traffic" class="dash-kpi-value">—</div>
+            <div class="sa-kpi">
+              <div class="sa-kpi-label">Errors</div>
+              <div id="seo-audit-kpi-errors" class="sa-kpi-value">—</div>
+              <div class="sa-kpi-note">pages affected</div>
             </div>
-            <div class="dash-card dash-kpi-card">
-              <div class="dash-kpi-label">Errors</div>
-              <div id="seo-audit-kpi-errors" class="dash-kpi-value">—</div>
-            </div>
-            <div class="dash-card dash-kpi-card">
-              <div class="dash-kpi-label">Warnings</div>
-              <div id="seo-audit-kpi-warnings" class="dash-kpi-value">—</div>
+            <div class="sa-kpi">
+              <div class="sa-kpi-label">Indexed Pages <svg class="sa-search-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></div>
+              <div id="seo-audit-kpi-indexed-value" class="sa-kpi-value">—</div>
+              <div id="seo-audit-kpi-indexed-note" class="sa-kpi-note"></div>
             </div>
           </div>
 
-          <div id="seo-audit-technical-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Technical Health</h2>
-
-            <h3 class="seo-audit-subhead">Crawl Issues</h3>
-            <div class="seo-sort-row">
-              <span class="seo-sort-label">Sort:</span>
-              <button type="button" class="seo-sort-btn is-active" data-audit-sort="pageCount">Page count <span class="seo-sort-arrow">↓</span></button>
-              <button type="button" class="seo-sort-btn" data-audit-sort="severity">Severity <span class="seo-sort-arrow">↕</span></button>
+          <section id="seo-audit-technical-card" class="dash-card sa-section" hidden>
+            <h2 class="sa-title">Technical Health</h2>
+            <p class="sa-sub">Crawl issues, from your last audit run</p>
+            <div class="sa-filters">
+              <button type="button" class="sa-pill is-active" data-issue-filter="all">All</button>
+              <button type="button" class="sa-pill" data-issue-filter="errors">Errors</button>
+              <button type="button" class="sa-pill" data-issue-filter="warnings">Warnings</button>
             </div>
-            <div id="seo-audit-issues-list" class="seo-audit-issues-list"></div>
+            <div id="seo-audit-issues-list" class="sa-issues"></div>
             <div id="seo-audit-issues-empty" class="dash-empty-state" hidden>
               <p class="dash-empty-title">No crawl issues found</p>
               <p class="dash-empty-body">Nothing flagged in this run.</p>
             </div>
+          </section>
 
-            <h3 class="seo-audit-subhead">Core Web Vitals</h3>
-            <div id="seo-audit-vitals-row" class="seo-audit-vitals-row"></div>
-          </div>
+          <section id="seo-audit-pagespeed-card" class="dash-card sa-section" hidden>
+            <div class="sa-head">
+              <div>
+                <h2 class="sa-title">Site Speed</h2>
+                <p class="sa-sub">Single PageSpeed test run · last audit</p>
+              </div>
+              <div class="sa-toggle">
+                <button type="button" class="sa-pill is-active" data-vitals-view="lab">Lab (PageSpeed)</button>
+                <button type="button" class="sa-pill" data-vitals-view="field">Field (Search Console)</button>
+              </div>
+            </div>
+            <div id="seo-audit-lab-vitals-body">
+              <div id="seo-audit-pagespeed-row" class="sa-speed-row"></div>
+              <div class="sa-label">Core Web Vitals — single test run</div>
+              <div id="seo-audit-vitals-row" class="sa-vitals"></div>
+              <p class="sa-foot">One-off test, one URL. Switch to Field data for what real visitors actually experience across the whole site.</p>
+            </div>
+            <div id="seo-audit-field-vitals-body" hidden></div>
+          </section>
 
-          <div id="seo-audit-competitive-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Competitive Standing</h2>
+          <section id="seo-audit-search-perf-card" class="dash-card sa-section" hidden>
+            <div class="sa-head">
+              <div>
+                <h2 class="sa-title"><svg class="sa-search-icon is-title" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>Search Performance</h2>
+                <p class="sa-sub">What Google actually shows searchers — clicks and impressions are real, not estimated</p>
+                <p id="seo-audit-perf-dates" class="sa-dates"></p>
+              </div>
+              <div class="sa-toggle">
+                <button type="button" class="sa-pill" data-range="7d">7d</button>
+                <button type="button" class="sa-pill is-active" data-range="28d">28d</button>
+                <button type="button" class="sa-pill" data-range="90d">90d</button>
+              </div>
+            </div>
+
+            <div class="sa-perf-kpis">
+              <div class="sa-perf-kpi"><div class="sa-kpi-label">Clicks</div><div class="sa-perf-value" data-field="clicks">—</div><div class="seo-perf-delta" data-field="clicks-delta"></div></div>
+              <div class="sa-perf-kpi"><div class="sa-kpi-label">Impressions</div><div class="sa-perf-value" data-field="impressions">—</div><div class="seo-perf-delta" data-field="impressions-delta"></div></div>
+              <div class="sa-perf-kpi"><div class="sa-kpi-label">Avg CTR</div><div class="sa-perf-value" data-field="ctr">—</div><div class="seo-perf-delta" data-field="ctr-delta"></div></div>
+              <div class="sa-perf-kpi"><div class="sa-kpi-label">Avg Position</div><div class="sa-perf-value" data-field="position">—</div><div class="seo-perf-delta" data-field="position-delta"></div></div>
+            </div>
+
+            <div class="sa-chart">
+              <div class="sa-plot">
+                <div id="seo-audit-y-left" class="sa-yaxis is-left"></div>
+                <svg class="seo-perf-chart" viewBox="0 0 700 160" preserveAspectRatio="none">
+                  <g id="seo-audit-grid"></g>
+                  <polyline class="seo-perf-chart-impr" points="" />
+                  <polyline class="seo-perf-chart-clicks" points="" />
+                </svg>
+                <div id="seo-audit-y-right" class="sa-yaxis is-right"></div>
+              </div>
+              <div id="seo-audit-x-axis" class="sa-xaxis"></div>
+              <div class="sa-legend"><span><i class="is-impr"></i>Impressions (right axis)</span><span><i class="is-clicks"></i>Clicks (left axis)</span></div>
+            </div>
+
+            <div class="sa-head sa-subhead-row">
+              <h3 class="sa-subhead">Top queries</h3>
+              <div class="sa-toggle">
+                <button type="button" class="sa-pill seo-perf-sortable is-active" data-sort-field="clicks">Clicks <span class="sa-arrow">↓</span></button>
+                <button type="button" class="sa-pill seo-perf-sortable" data-sort-field="impressions">Impr. <span class="sa-arrow">↕</span></button>
+                <button type="button" class="sa-pill seo-perf-sortable" data-sort-field="position">Position <span class="sa-arrow">↕</span></button>
+              </div>
+            </div>
+            <table class="sa-queries">
+              <thead><tr><th>Query</th><th>Clicks</th><th>Impr.</th><th>CTR</th><th>Pos.</th></tr></thead>
+              <tbody id="seo-audit-top-queries-body"></tbody>
+            </table>
+
+            <div class="sa-divider"></div>
+            <h3 class="sa-subhead">Striking distance</h3>
+            <p class="sa-sub">Ranking positions 4–20 with real impressions but low click-through — these move fastest with a content update, not a new article</p>
+            <div id="seo-audit-striking-distance-body"></div>
+          </section>
+
+          <section id="seo-audit-index-coverage-card" class="dash-card sa-section" hidden>
+            <h2 class="sa-title">Index Coverage</h2>
+            <p class="sa-sub">Whether Google can actually find and serve each page — a truer signal than a crawler warning</p>
+            <div id="seo-audit-index-coverage-body"></div>
+          </section>
+
+          <section id="seo-audit-competitive-card" class="dash-card sa-section" hidden>
+            <h2 class="sa-title">Competitive Standing</h2>
             <div id="seo-audit-competitors-body"></div>
             <div class="seo-audit-add-competitor-row">
               <input id="seo-audit-add-competitor-input" type="text" class="seo-topic-input" placeholder="e.g. example.com" />
               <button id="seo-audit-add-competitor-btn" type="button" class="seo-cta-btn">Add a competitor</button>
             </div>
-          </div>
+          </section>
 
-          <div id="seo-audit-gap-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Gap Analysis</h2>
+          <section id="seo-audit-gap-card" class="dash-card sa-section" hidden>
+            <h2 class="sa-title">Competitor Audit</h2>
             <div id="seo-audit-gap-body"></div>
-          </div>
+          </section>
 
-          <div id="seo-audit-fixlist-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Prioritized Fix List</h2>
-            <div class="seo-sort-row">
-              <span class="seo-sort-label">Sort:</span>
-              <button type="button" class="seo-sort-btn is-active" data-fixlist-sort="impact">Impact <span class="seo-sort-arrow">↓</span></button>
-              <button type="button" class="seo-sort-btn" data-fixlist-sort="effort">Effort <span class="seo-sort-arrow">↕</span></button>
-            </div>
-            <div id="seo-audit-fixlist-loading" class="seo-loading" hidden>
-              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
-            </div>
-            <div id="seo-audit-fixlist-body"></div>
-          </div>
+          <section id="seo-audit-fix-list-card" class="dash-card sa-section" hidden>
+            <h2 class="sa-title">Prioritized Fix List</h2>
+            <p class="sa-sub">Technical issues, real search demand, and competitor gaps, merged into one ranked list</p>
+            <div id="seo-audit-fix-list-body"></div>
+          </section>
         </div>
       </div>
     </div>
@@ -689,7 +776,7 @@
         <div class="profile-section-heading-row">
           <h2 class="dash-title profile-section-title">Connected Tools</h2>
         </div>
-        <p class="dash-subtitle profile-tools-subtitle">Kit and Mailchimp connect for real, per client. Ubersuggest and PageSpeed Insights already power the SEO page platform-wide. Google Search Console is next.</p>
+        <p class="dash-subtitle profile-tools-subtitle">Kit, Mailchimp, and Google Search Console connect for real, per client. Ubersuggest and PageSpeed Insights already power the SEO page platform-wide.</p>
         <div id="profile-platform-grid" class="profile-platform-grid"></div>
 
         <div class="clients-form-footer">

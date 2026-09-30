@@ -52,3 +52,8 @@ test("parseWeeklyTables: totals row wins; accepters are the 'Yes' rows; missing 
   assert.equal(batches[1].accepted, 1);
   assert.ok(warnings.some((w) => /Week_of_September_28/.test(w)));
 });
+
+test("resolveWeekLabels: two tables on the same date — the duplicate is flagged", () => {
+  const r = resolveWeekLabels(["Week_June_16", "Week_June_16", "Week_June_23"], "2024-06-30");
+  assert.deepEqual(r.map((x) => x.flags.includes("out_of_order")), [false, true, false]);
+});

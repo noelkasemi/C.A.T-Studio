@@ -45,6 +45,7 @@
   let files = [];
   let nextId = 1;
   let importing = false;
+  let generation = 0; // bumps every time the drawer opens, invalidating in-flight previews from an earlier session
 
   const getSummary = () => (window.lkGetSummary ? window.lkGetSummary() : ctx?.summary);
 
@@ -116,6 +117,7 @@
     ctx = c;
     files = [];
     importing = false;
+    generation++;
     overlay.hidden = false;
     document.body.classList.add("lk-drawer-open");
     renderAll();
@@ -130,13 +132,17 @@
   // ---------- file handling ----------
   async function addFiles(list) {
     const fresh = list.filter((f) => f && f.name);
+    // One client and one drawer session per drop: closing the drawer or switching client mid-queue must not
+    // send the remaining files to somebody else's data.
+    const gen = generation;
+    const clientId = getSummary()?.clientId ?? "";
     for (const file of fresh) {
+      if (gen !== generation) return;
       const entry = { id: nextId++, name: file.name, status: "loading", preview: null, personId: "", weekDates: {}, showAllWeeks: false, error: "", expected: [] };
       files.push(entry);
       renderCards();
       try {
         const buf = await file.arrayBuffer();
-        const clientId = getSummary()?.clientId ?? "";
         const res = await fetch(`/api/linkedin/import/preview?clientId=${encodeURIComponent(clientId)}&fileName=${encodeURIComponent(file.name)}`, {
           method: "POST",
           headers: { "Content-Type": "application/octet-stream" },
@@ -165,7 +171,10 @@
   function cardValid(f) {
     if (f.status !== "ready") return false;
     if (needsPersonKind(f.preview.kind) && !f.personId) return false;
-    if (f.preview.kind === "weekly") return f.preview.batches.every((b) => /^\d{4}-\d{2}-\d{2}$/.test(f.weekDates[b.label] || ""));
+    if (f.preview.kind === "weekly") {
+      const dates = f.preview.batches.map((b) => f.weekDates[b.label] || "");
+      return dates.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) && new Set(dates).size === dates.length;
+    }
     return true;
   }
 
@@ -268,6 +277,7 @@
           <div class="lk-weeks-head"><strong>${flagged.length ? `${flagged.length} week${flagged.length === 1 ? "" : "s"} need a date check` : "All week dates look right"}</strong><button type="button" class="lk-linkbtn" data-role="toggleweeks">${f.showAllWeeks ? "Show flagged only" : `Show all ${p.batches.length} weeks`}</button></div>
           ${shown.length ? `<div class="lk-weeks-table"><div class="lk-weeks-row is-head"><span>Label in sheet</span><span>Date</span><span>Sent</span><span>Accepted</span></div>${shown.map((b) => `<div class="lk-weeks-row ${b.flags.length ? "is-flagged" : ""}"><span title="${esc(b.label)}">${esc(b.label.replace(/_/g, " "))}${b.flags.map((fl) => `<em class="lk-flag">${fl === "weekday" ? "not a Sun/Mon" : fl === "out_of_order" ? "out of order" : "unreadable"}</em>`).join("")}</span><span><input type="date" data-week="${esc(b.label)}" value="${esc(f.weekDates[b.label] || "")}" /></span><span>${fmt(b.sent)}</span><span>${fmt(b.acceptersCount ?? b.accepted)}${b.accepted !== b.acceptersCount && b.accepted ? ` / ${fmt(b.accepted)}` : ""}</span></div>`).join("")}</div>` : ""}
           ${invalid ? `<p class="lk-warn">${invalid} week${invalid === 1 ? "" : "s"} still need a date.</p>` : ""}
+          ${(() => { const ds = p.batches.map((b) => f.weekDates[b.label]).filter(Boolean); const dupe = ds.find((d, i) => ds.indexOf(d) !== i); return dupe ? `<p class="lk-warn">Two weeks share the date ${esc(dupe)} — change one (use “Show all weeks”).</p>` : ""; })()}
           ${p.warnings?.length ? `<ul class="lk-warnings">${p.warnings.slice(0, 5).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
         </div>`;
       }

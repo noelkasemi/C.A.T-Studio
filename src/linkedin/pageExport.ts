@@ -45,5 +45,7 @@ export function parsePageSheets(sheets: Record<string, string[][]>): Extract<Par
       engagementRate: nn(p(r, "Engagement rate")), contentType: p(r, "Content Type"),
     });
   }
+  // Right sheet names but nothing readable (layout changed?) is an error, not an empty import.
+  if (Object.keys(daily).length === 0 && out.length === 0) return null;
   return { kind: "page", daily, posts: out };
 }

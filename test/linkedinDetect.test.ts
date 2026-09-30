@@ -22,8 +22,10 @@ test("parseUpload: profile workbook and page workbook are told apart", () => {
     FOLLOWERS: [["Total followers on 9/30/2026", 10], [], ["Date", "New followers"], ["9/3/2026", 1]],
   });
   assert.equal(parseUpload(profile, "AggregateAnalytics_John Troncoso_2026-09-03_2026-09-30.xlsx").kind, "profile");
-  const page = xlsxBuf({ Metrics: [["x"], ["Date"]], "All posts": [["x"], ["Post link"]] });
+  const page = xlsxBuf({ Metrics: [["x"], ["Date", "Impressions (total)"], ["09/01/2026", 5]], "All posts": [["x"], ["Post link"]] });
   assert.equal(parseUpload(page, "x_content_1.xlsx").kind, "page");
+  const hollow = xlsxBuf({ Metrics: [["x"], ["Date"]], "All posts": [["x"], ["Post link"]] });
+  assert.throws(() => parseUpload(hollow, "empty_content.xlsx"), UnrecognizedFileError); // right sheet names, no rows: an error, not a silent +0/0/0
 });
 
 test("parseUpload: unrecognized file lists what is expected", () => {

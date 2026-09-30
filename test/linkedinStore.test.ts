@@ -48,3 +48,45 @@ test("a failed week check never leaves a half-applied import", () => {
   assert.deepEqual(cd.persons["tony"]?.outreachBatches ?? {}, {});
   assert.equal(cd.imports.length, 0);
 });
+
+import { mkdtemp, writeFile, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { loadStore, saveStore } from "../src/linkedin/store.js";
+
+test("loadStore: missing file is empty, but a corrupt file throws instead of silently resetting history", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-"));
+  process.env.LINKEDIN_STORE_PATH = path.join(dir, "linkedin.json");
+  assert.deepEqual(await loadStore(), {});
+  await writeFile(process.env.LINKEDIN_STORE_PATH, "{ this is not json");
+  await assert.rejects(() => loadStore());
+  await saveStore({ c: emptyClient(people) });
+  assert.equal(Object.keys(await loadStore()).length, 1);
+  assert.ok((await readFile(process.env.LINKEDIN_STORE_PATH, "utf-8")).startsWith("{"));
+  delete process.env.LINKEDIN_STORE_PATH;
+});
+
+test("weekly batches: duplicate or implausible dates are rejected before anything is applied", () => {
+  const b = (label: string, weekStart: string | null) => ({ label, weekStart, suggested: null, flags: [], sent: 1, accepted: 1, accepters: [] });
+  const cd = emptyClient(people);
+  const dupe: ParsedUpload = { kind: "weekly", warnings: [], batches: [b("a", "2026-06-01"), b("b", "2026-06-01")] };
+  assert.throws(() => applyUpload(cd, dupe, { personId: "tony", fileName: "w.xlsx" }), /same date|duplicate/i);
+  for (const bad of ["garbage", "9999-12-31", "0001-01-01", "2026-13-40"]) {
+    const w: ParsedUpload = { kind: "weekly", warnings: [], batches: [b("a", "2026-06-01")] };
+    assert.throws(() => applyUpload(cd, w, { personId: "tony", fileName: "w.xlsx", weekDates: { a: bad } }), /date/i, bad);
+  }
+  assert.deepEqual(cd.persons["tony"]?.outreachBatches ?? {}, {});
+});
+
+test("demographics: same export twice is unchanged; a revised export for the same range replaces it", () => {
+  const cd = emptyClient(people);
+  const rows = (pct: number) => [{ category: "Company", value: "A", pct }];
+  const up = (pct: number, to = "2026-09-30"): ParsedUpload => ({ kind: "profile", nameHint: null, from: "2026-09-03", to, daily: {}, newFollowers: {}, followerTotal: null, discovery: null, posts: [], demographics: rows(pct) });
+  applyUpload(cd, up(5), { personId: "tony", fileName: "p.xlsx" });
+  assert.deepEqual(applyUpload(cd, up(5), { personId: "tony", fileName: "p.xlsx" }), { added: 0, updated: 0, unchanged: 1 });
+  assert.deepEqual(applyUpload(cd, up(7), { personId: "tony", fileName: "p.xlsx" }), { added: 0, updated: 1, unchanged: 0 });
+  applyUpload(cd, up(5), { personId: "tony", fileName: "p.xlsx" });
+  assert.equal(cd.persons["tony"].demographics.length, 1);
+  applyUpload(cd, up(5, "2026-10-31"), { personId: "tony", fileName: "p.xlsx" });
+  assert.equal(cd.persons["tony"].demographics.length, 2);
+});

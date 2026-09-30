@@ -5,7 +5,7 @@ import { EXPECTED_KINDS, parseUpload, UnrecognizedFileError } from "../linkedin/
 import { matchPerson } from "../linkedin/people.js";
 import { applyUpload, getClientData, loadStore, saveStore } from "../linkedin/store.js";
 import { buildSummary, type Range } from "../linkedin/summary.js";
-import type { ParsedUpload } from "../linkedin/types.js";
+import type { ParsedUpload, Person } from "../linkedin/types.js";
 
 export const linkedinRouter = Router();
 
@@ -34,6 +34,17 @@ export function createPreviewCache(ttlMs = 600_000, clock: () => number = Date.n
 }
 const previews = createPreviewCache();
 
+/**
+ * Who a file belongs to. Profile exports carry a name: match it or ask — never guess (a file naming someone
+ * else must not land on the client's only person). Files with no name inside (Waalaxy, weekly sheet) default to
+ * the client's only person when there is exactly one.
+ */
+export function choosePerson(people: Person[], parsed: ParsedUpload): Person | null {
+  if (parsed.kind === "page") return null;
+  if (parsed.kind === "profile") return matchPerson(people, parsed.nameHint);
+  return people.length === 1 ? people[0] : null;
+}
+
 async function resolveClient(clientId: unknown) {
   const c = typeof clientId === "string" && clientId ? await getClient(clientId) : await getActiveClient();
   if (!c) throw new Error("Client not found");
@@ -57,8 +68,7 @@ linkedinRouter.post("/api/linkedin/import/preview", express.raw({ type: "applica
     }
     const store = await loadStore();
     const cd = getClientData(store, client.id, client.name);
-    let person = parsed.kind === "profile" ? matchPerson(cd.people, parsed.nameHint) : null;
-    if (!person && parsed.kind !== "page" && cd.people.length === 1) person = cd.people[0];
+    const person = choosePerson(cd.people, parsed);
     const needsPerson = parsed.kind !== "page" && !person;
     let counts = { added: 0, updated: 0, unchanged: 0 };
     if (!needsPerson) {

@@ -27,7 +27,7 @@ test("buildSummary: KPIs, null rates for zero sends, weekly-mode fallback", () =
   pd.outreachBatches = { "2026-09-28": { weekStart: "2026-09-28", sent: 200, accepted: 14, accepters: [{ name: "A", url: "", title: "Owner | Acme" }, { name: "B", url: "", title: "Owner, Foo" }, { name: "C", url: "", title: "—" }, { name: "D", url: "", title: "(role not listed)" }] } };
   const s = buildSummary(cd, "7d").profile["john"];
   assert.equal(s.kpis.impressions.value, 35);
-  assert.equal(s.kpis.impressions.prior, 0);
+  assert.equal(s.kpis.impressions.prior, null); // no daily data in the prior window: unknown, not zero
   assert.equal(s.outreach.mode, "weekly");
   assert.equal(s.kpis.sent.value, 200);
   assert.equal(s.kpis.acceptanceRate.value, 0.07);
@@ -68,4 +68,12 @@ test("buildSummary: page KPIs and best post", () => {
   assert.equal(p.best?.link, "b");
   assert.equal(p.hasData, true);
   assert.equal(buildSummary(emptyClient([]), "all").page.hasData, false);
+});
+
+test("prior values are null (not 0) for 'all' and for windows with no data", () => {
+  const cd = emptyClient([{ id: "p", name: "P", aliases: [] }]);
+  cd.persons["p"] = { ...emptyPerson(), daily: { "2026-09-01": { impressions: 10, engagements: 1 } } };
+  const all = buildSummary(cd, "all").profile["p"].kpis;
+  assert.deepEqual(all.impressions, { value: 10, prior: null });
+  assert.equal(buildSummary(cd, "28d").profile["p"].kpis.impressions.prior, null);
 });

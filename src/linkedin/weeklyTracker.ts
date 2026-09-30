@@ -62,7 +62,7 @@ export function resolveWeekLabels(names: string[], today: string): Resolution[] 
   return out;
 }
 
-/** Indexes of the longest non-decreasing run of dates (nulls skipped) — O(n²) is fine for a few hundred weeks. */
+/** Indexes of the longest strictly increasing run of dates (a repeated date is out of order) (nulls skipped) — O(n²) is fine for a few hundred weeks. */
 function longestChronologicalRun(dates: Array<Day | null>): Set<number> {
   const idx = dates.map((d, i) => (d === null ? -1 : i)).filter((i) => i >= 0);
   const len: number[] = [];
@@ -72,7 +72,7 @@ function longestChronologicalRun(dates: Array<Day | null>): Set<number> {
     len[k] = 1;
     parent[k] = -1;
     for (let j = 0; j < k; j++) {
-      if (dates[idx[j]]! <= dates[i]! && len[j] + 1 > len[k]) {
+      if (dates[idx[j]]! < dates[i]! && len[j] + 1 > len[k]) {
         len[k] = len[j] + 1;
         parent[k] = j;
       }

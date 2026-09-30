@@ -1,27 +1,37 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { seedPeople } from "./people.js";
+import { parseLinkedinDate, todayIso, addDays } from "./dates.js";
 import type { ClientLinkedin, LinkedinStore, ParsedUpload, Person, PersonData } from "./types.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const STORE_PATH = path.join(__dirname, "..", "..", "data", "linkedin.json");
+// Overridable so tests never touch the real store.
+const storePath = () => process.env.LINKEDIN_STORE_PATH || path.join(__dirname, "..", "..", "data", "linkedin.json");
 
 export const emptyPerson = (): PersonData => ({ daily: {}, newFollowers: {}, followerTotals: {}, discovery: [], posts: {}, demographics: [], outreachDaily: {}, outreachBatches: {} });
 export const emptyClient = (people: Person[]): ClientLinkedin => ({ people, persons: {}, page: { daily: {}, posts: {} }, imports: [] });
 
+/** A missing file is a fresh start; anything else (corrupt JSON, permissions) must surface — never silently reset the history. */
 export async function loadStore(): Promise<LinkedinStore> {
+  let raw: string;
   try {
-    return JSON.parse(await readFile(STORE_PATH, "utf-8")) as LinkedinStore;
-  } catch {
-    return {};
+    raw = await readFile(storePath(), "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw err;
   }
+  return JSON.parse(raw) as LinkedinStore;
 }
 
+/** Write to a temp file then rename, so a crash mid-write can't leave a truncated store. */
 export async function saveStore(s: LinkedinStore): Promise<void> {
-  await mkdir(path.dirname(STORE_PATH), { recursive: true });
-  await writeFile(STORE_PATH, JSON.stringify(s), "utf-8");
+  const file = storePath();
+  await mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(s), "utf-8");
+  await rename(tmp, file);
 }
 
 export function getClientData(store: LinkedinStore, clientId: string, clientName: string): ClientLinkedin {
@@ -52,11 +62,17 @@ export function applyUpload(
 
   let weekStarts: string[] = [];
   if (parsed.kind === "weekly") {
+    const today = todayIso(opts.now);
     weekStarts = parsed.batches.map((b) => {
-      const d = opts.weekDates?.[b.label] ?? b.weekStart;
-      if (!d) throw new Error(`Confirm a date for "${b.label}" before importing.`);
+      const raw = opts.weekDates?.[b.label] ?? b.weekStart;
+      if (!raw) throw new Error(`Confirm a date for "${b.label}" before importing.`);
+      const d = typeof raw === "string" ? parseLinkedinDate(raw) : null;
+      // Plausible range only: a stray 9999-12-31 would become the window end for every chart.
+      if (!d || d < "2015-01-01" || d > addDays(today, 400)) throw new Error(`"${String(raw)}" is not a valid date for "${b.label}".`);
       return d;
     });
+    const dupe = weekStarts.find((d, i) => weekStarts.indexOf(d) !== i);
+    if (dupe) throw new Error(`Two weeks resolve to the same date (${dupe}) — fix one of them before importing.`);
   }
 
   const pd = needsPerson ? (cd.persons[opts.personId!] ??= emptyPerson()) : undefined;
@@ -80,10 +96,15 @@ export function applyUpload(
     }
     for (const p of parsed.posts) put(pd!.posts, p.url, { ...(pd!.posts[p.url] ?? {}), ...p }, c);
     if (parsed.demographics.length) {
-      const last = pd!.demographics[pd!.demographics.length - 1];
-      if (!last || JSON.stringify(last.rows) !== JSON.stringify(parsed.demographics)) {
-        pd!.demographics.push({ asOf: parsed.to, from: parsed.from, to: parsed.to, rows: parsed.demographics });
+      // One snapshot per export range: the same range again is unchanged (or replaced when the numbers were revised).
+      const i = pd!.demographics.findIndex((x) => x.from === parsed.from && x.to === parsed.to);
+      const snap = { asOf: parsed.to, from: parsed.from, to: parsed.to, rows: parsed.demographics };
+      if (i < 0) {
+        pd!.demographics.push(snap);
         c.added++;
+      } else if (JSON.stringify(pd!.demographics[i].rows) !== JSON.stringify(parsed.demographics)) {
+        pd!.demographics[i] = snap;
+        c.updated++;
       } else c.unchanged++;
     }
   } else if (parsed.kind === "page") {

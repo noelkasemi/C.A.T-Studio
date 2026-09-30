@@ -99,6 +99,9 @@
   // ---------- loading ----------
   async function load() {
     const token = ++seq;
+    // Drop the previous client's summary right away so the Import drawer can never target a stale client while this loads.
+    state.summary = null;
+    root.querySelector("#lk-import-btn").disabled = true;
     const content = root.querySelector("#lk-content");
     content.innerHTML = `<div class="lk-loading"><img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" /></div>`;
     const s = await getJson(`/api/linkedin/summary?range=${state.range}`);
@@ -108,6 +111,7 @@
       return;
     }
     state.summary = s;
+    root.querySelector("#lk-import-btn").disabled = false;
     if (!state.personId || !s.people.some((p) => p.id === state.personId)) state.personId = s.people[0]?.id ?? null;
     renderHeader();
     renderContent();
@@ -149,7 +153,7 @@
     return `<div class="dash-card lk-kpi">
       <div class="lk-kpi-top"><span class="dash-kpi-label">${esc(label)}</span>${spark}</div>
       <div class="lk-kpi-value">${empty ? "—" : esc(fmtFn(k.value))}</div>
-      ${empty ? `<div class="lk-kpi-note">${esc(missing)}</div>` : `<div class="lk-kpi-foot">${delta(k, rate)}<span class="lk-kpi-vs">vs prior period</span></div>`}
+      ${empty ? `<div class="lk-kpi-note">${esc(missing)}</div>` : `<div class="lk-kpi-foot">${delta(k, rate)}${delta(k, rate) ? `<span class="lk-kpi-vs">vs prior period</span>` : ""}</div>`}
     </div>`;
   }
 

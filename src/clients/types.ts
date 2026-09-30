@@ -63,7 +63,7 @@ export type GscTokens = {
  * is tracked as its own field rather than folded into platformConnection.
  */
 export type GscConnection = {
-  status: "not_connected" | "connected";
+  status: "not_connected" | "connected" | "expired";
   /** The connected Google account's email, shown in the UI the same way Kit's account name is. */
   accountEmail?: string;
   /**

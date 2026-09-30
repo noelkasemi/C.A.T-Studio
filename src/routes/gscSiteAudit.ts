@@ -1,6 +1,7 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { getActiveClient } from "../clients/clientStore.js";
-import { getValidGscAccessTokenById } from "../gsc/gscOAuth.js";
+import { getValidGscAccessTokenById, gscErrorResponse } from "../gsc/gscOAuth.js";
+import { GoogleAuthExpiredError } from "../google/googleOAuth.js";
 import { getSearchPerformance, getStrikingDistance, getCruxFieldData, getIndexCoverage, startIndexCoverageRefresh, computeFixList } from "../gsc/gscSiteAudit.js";
 import { getSiteAuditAllPages, getSiteAuditIssuePages } from "../seo/siteAuditCli.js";
 import { getLastAuditIssues } from "../seo/siteAuditState.js";
@@ -14,9 +15,18 @@ function normalizeDomain(website: string): string {
   return website.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 }
 
+/** Expired Google connections answer 401 { code: "connection_expired" } so the UI can show Reconnect; anything else is a plain 500. */
+function sendGscError(res: Response, err: unknown, tag: string) {
+  const mapped = gscErrorResponse(err);
+  if (mapped) return res.status(mapped.status).json(mapped.body);
+  console.error(tag, err);
+  return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+}
+
 /** Every route here needs both an active client and that client's matched GSC property — this is the one shared "not connected" guard, returned as a distinct payload shape so the frontend shows a connect prompt rather than an error box. */
 async function requireGscClient() {
   const client = await getActiveClient();
+  if (client.gscConnection?.status === "expired") throw new GoogleAuthExpiredError();
   const siteUrl = client.gscConnection?.matchedSite;
   if (!client.gscConnection || client.gscConnection.status !== "connected" || !siteUrl) {
     return { ok: false as const };
@@ -34,8 +44,7 @@ gscSiteAuditRouter.get("/api/seo/gsc/search-performance", async (req, res) => {
     const result = await getSearchPerformance(ctx.accessToken, ctx.siteUrl, range as "7d" | "28d" | "90d");
     res.json({ ok: true, ...result });
   } catch (err) {
-    console.error("[gsc search-performance]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+    sendGscError(res, err, "[gsc search-performance]");
   }
 });
 
@@ -47,8 +56,7 @@ gscSiteAuditRouter.get("/api/seo/gsc/vitals-field", async (_req, res) => {
     const data = await getCruxFieldData(origin);
     res.json({ ok: true, data });
   } catch (err) {
-    console.error("[gsc vitals-field]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+    sendGscError(res, err, "[gsc vitals-field]");
   }
 });
 
@@ -59,8 +67,7 @@ gscSiteAuditRouter.get("/api/seo/gsc/index-coverage", async (_req, res) => {
     const knownUrls = await getSiteAuditAllPages(normalizeDomain(ctx.client.website ?? ""));
     res.json({ ok: true, ...getIndexCoverage(ctx.client, knownUrls) });
   } catch (err) {
-    console.error("[gsc index-coverage]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+    sendGscError(res, err, "[gsc index-coverage]");
   }
 });
 
@@ -72,8 +79,7 @@ gscSiteAuditRouter.post("/api/seo/gsc/index-coverage/refresh", async (_req, res)
     startIndexCoverageRefresh(ctx.client, ctx.accessToken, ctx.siteUrl, knownUrls);
     res.json({ ok: true, started: true });
   } catch (err) {
-    console.error("[gsc index-coverage refresh]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+    sendGscError(res, err, "[gsc index-coverage refresh]");
   }
 });
 
@@ -127,7 +133,6 @@ gscSiteAuditRouter.get("/api/seo/gsc/fix-list", async (req, res) => {
       ),
     });
   } catch (err) {
-    console.error("[gsc fix-list]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+    sendGscError(res, err, "[gsc fix-list]");
   }
 });

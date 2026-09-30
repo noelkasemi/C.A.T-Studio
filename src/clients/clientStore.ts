@@ -181,6 +181,16 @@ export async function saveGscConnection(
   return client;
 }
 
+/** Google rejected the refresh token — keep the site list/match so a reconnect restores everything, but drop the dead tokens. */
+export async function markGscExpired(clientId: string): Promise<void> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.gscTokens;
+  client.gscConnection = { ...(client.gscConnection ?? {}), status: "expired" };
+  await writeAll(clients);
+}
+
 /** Called by the refresh flow after silently renewing an expired GSC access token. */
 export async function updateGscTokens(clientId: string, tokens: GscTokens): Promise<void> {
   const clients = await listClients();

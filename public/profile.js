@@ -128,7 +128,10 @@
         if (c.status === "expired") tile.classList.add("is-expired");
       } else if (p.standalone && p.key === "gsc") {
         active = gscConnected && !!client.gscConnection.matchedSite;
-        if (gscConnected) {
+        if (client.gscConnection?.status === "expired") {
+          statusText = "Connection expired — click to reconnect";
+          tile.classList.add("is-expired");
+        } else if (gscConnected) {
           const matched = client.gscConnection.matchedSite;
           statusText = matched
             ? `Connected as ${client.gscConnection.accountEmail || "…"} — tracking ${matched}`

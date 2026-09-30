@@ -25,6 +25,8 @@
     { key: "pagespeed", label: "PageSpeed Insights", live: false, integratedPlatformWide: true, domain: "pagespeed.web.dev", accent: "#FBBC05" },
     { key: "gsc", label: "Google Search Console", live: true, standalone: true, domain: "search.google.com", accent: "#4285F4" },
     { key: "ga4", label: "Google Analytics", live: true, standalone: true, domain: "analytics.google.com", accent: "#F9AB00" },
+    // No API: data comes from files imported in the LinkedIn tool — always "connected", clicking opens the tool.
+    { key: "linkedin", label: "LinkedIn", live: true, standalone: true, semiAutomatic: true, domain: "linkedin.com", accent: "#0A66C2" },
   ];
 
   const LIVE_OAUTH_AUTHORIZE_URL = {
@@ -117,7 +119,12 @@
       const isThisOne = connectedKey === p.key;
       let statusText;
       let active = false;
-      if (p.standalone && p.key === "ga4") {
+      if (p.semiAutomatic) {
+        active = true;
+        statusText = "Connected · Semi-automatic";
+        tile.classList.add("is-semi");
+        tile.title = "No API needed — you drop LinkedIn and Waalaxy exports into the LinkedIn tool. Click to open it.";
+      } else if (p.standalone && p.key === "ga4") {
         const c = client.ga4Connection || { status: "not_connected" };
         active = c.status === "connected" && !!c.selectedPropertyId;
         if (c.status === "expired") statusText = "Connection expired — click to reconnect";
@@ -222,6 +229,11 @@
   async function handlePlatformClick(platform) {
     // GSC is a standalone data source, not the exclusive newsletter platform —
     // no platformConnection bookkeeping to do, just go straight to its own OAuth.
+    if (platform.semiAutomatic) {
+      // Nothing to connect or disconnect — go straight to the tool where files are imported.
+      if (typeof switchView === "function") switchView("linkedin");
+      return;
+    }
     if (platform.standalone) {
       // Expired counts as not connected here: the useful action is Reconnect, not Disconnect.
       if (standaloneConn(platform.key)?.status === "connected") {

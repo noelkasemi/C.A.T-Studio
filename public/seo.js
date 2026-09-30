@@ -66,7 +66,7 @@ function seoWireMoreButtons(container, rerender) {
 // have it wired up yet.
 const SEO_TOOLTIP_COPY = {
   "titles": "Suggested titles are grounded in real top-performing content for this exact topic, not generated from thin air — pick one to carry through keyword research, AEO, and the brief.",
-  "keywords": "Every keyword Ubersuggest returns for this topic, minus zero-volume terms. Not pre-filtered by difficulty — sort by volume or difficulty yourself to judge the tradeoff.",
+  "keywords": "Real Ubersuggest volume for each keyword, minus zero-volume terms, plus free autocomplete phrases marked Est. (tier estimates, not data). Difficulty shown as ~N is a rough proxy; plain N is verified. Not pre-filtered by difficulty — sort to judge the tradeoff.",
   "aeo": "Real questions AI assistants (ChatGPT, Perplexity, etc.) get asked about this topic. Writing the article to directly answer these is what AEO (answer-engine optimization) means in practice.",
   "competitor-snapshot": "The real top-10 Google results for this exact phrase right now — not an estimate. Used to gauge what you're actually competing against before writing.",
   "health-score": "Ubersuggest's overall technical health score for the last completed crawl, 0-100. Green ≥90, gold 70-89, terracotta below 70.",
@@ -327,12 +327,12 @@ async function loadSeoKeywords() {
   }
 }
 
-function formatDifficulty(difficulty) {
+function formatDifficulty(difficulty, proxy) {
   // Difficulty can legitimately still be null even for a real, verified,
   // non-zero-volume keyword — Ubersuggest just hasn't scored some newer
   // or rarer terms yet (seo_difficulty is null while search_volume is
   // populated). That's a real "not yet scored" state, not a fetch failure.
-  return difficulty == null ? "—" : difficulty;
+  return difficulty == null ? "—" : proxy ? `~${difficulty}` : difficulty;
 }
 
 function formatKeywordVolume(k) {
@@ -340,7 +340,7 @@ function formatKeywordVolume(k) {
 }
 
 function formatKeywordDifficulty(k) {
-  return k.isFallback ? `Est. ${k.difficultyTier}` : formatDifficulty(k.difficulty);
+  return k.isFallback ? `Est. ${k.difficultyTier}` : formatDifficulty(k.difficulty, k.difficultyProxy);
 }
 
 // Real and fallback entries aren't on a comparable numeric scale (a raw
@@ -574,7 +574,7 @@ function renderSeoCompetitors() {
 function seoUsesFallbackData() {
   return (
     Boolean(seoState.primaryKeyword && seoState.primaryKeyword.isFallback) ||
-    seoState.keywordPool.some((k) => k.isFallback) ||
+    seoState.keywordPool.some((k) => k.isFallback && !k.fromAutocomplete) ||
     seoState.aeoDegraded
   );
 }

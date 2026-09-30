@@ -16,9 +16,12 @@ volume, which may not be authoritative; treat volume only as rough
 context, never as the reason to keep or drop a term)
 {{candidates}}
 
-Keep only keywords whose dominant, most likely meaning is unambiguously
-about this article's actual subject, per the domain context above. Drop
-anything topically unrelated even if it carries real volume — a shared
+Be inclusive: articles need a rich keyword set. Keep every keyword whose
+dominant meaning is about this article's subject OR a closely adjacent
+concept a reader of this article would also care about or that could be
+worked into it naturally (related terms, sub-topics, calculators/formulas,
+comparisons). Drop only keywords whose dominant meaning points elsewhere
+even if they carry real volume — a shared
 word can point somewhere else entirely, in a completely different
 industry (e.g. "guardrails" as enterprise/cybersecurity compliance
 jargon, or an "annuity" query about lottery/structured-settlement payouts

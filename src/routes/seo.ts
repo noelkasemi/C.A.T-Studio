@@ -15,6 +15,7 @@ import {
   UbersuggestQuotaExhaustedError,
   type MatchKeywordResult,
 } from "../seo/ubersuggestCli.js";
+import { fetchAutocompleteKeywords } from "../seo/autocompleteSources.js";
 import { isKeywordFallbackActive } from "../seo/keywordFallbackState.js";
 import {
   startSiteAudit,
@@ -85,17 +86,21 @@ type KeywordEntry = {
   difficulty: number | null;
   volumeTier: string | null;
   difficultyTier: string | null;
+  // Difficulty is Ubersuggest's paid-difficulty (pd) from match_keywords, not the real seo_difficulty.
+  difficultyProxy: boolean;
+  // Keyword came from free autocomplete; volume/difficulty are Claude's tier estimates, not data.
+  fromAutocomplete: boolean;
 };
 
 const VOLUME_TIERS = ["Very High", "High", "Moderate", "Low", "Very Low"];
 const DIFFICULTY_TIERS = ["Very Easy", "Easy", "Moderate", "Hard", "Very Hard"];
 
-function realEntry(keyword: string, volume: number, difficulty: number | null): KeywordEntry {
-  return { keyword, isFallback: false, volume, difficulty, volumeTier: null, difficultyTier: null };
+function realEntry(keyword: string, volume: number, difficulty: number | null, difficultyProxy = false): KeywordEntry {
+  return { keyword, isFallback: false, volume, difficulty, volumeTier: null, difficultyTier: null, difficultyProxy, fromAutocomplete: false };
 }
 
 function fallbackEntry(row: { keyword: string; volumeTier: string; difficultyTier: string }): KeywordEntry {
-  return { keyword: row.keyword, isFallback: true, volume: null, difficulty: null, volumeTier: row.volumeTier, difficultyTier: row.difficultyTier };
+  return { keyword: row.keyword, isFallback: true, volume: null, difficulty: null, volumeTier: row.volumeTier, difficultyTier: row.difficultyTier, difficultyProxy: false, fromAutocomplete: false };
 }
 
 /**
@@ -142,6 +147,9 @@ async function buildFullFallbackResponse(topic: string): Promise<{ primary: Keyw
 }
 
 const KEYWORD_VERIFY_CONCURRENCY = 8; // parallel keyword_overview calls per batch
+// match_keywords already returns a real volume per keyword, so only the top N by volume
+// spend a keyword_overview call (1 of the 100/day reports each) — purely to fill in difficulty.
+const KEYWORD_VERIFY_TOP = 5;
 
 /**
  * Claude reasoning step that stands between the bare topic string and
@@ -185,8 +193,24 @@ async function generateDomainScopedSeeds(
   return { domainContext, seeds: seeds.length > 0 ? seeds : [topic] };
 }
 
-const MAX_SEED_ROUNDS = 4;
-const MIN_POOL_SIZE = 20;
+/** Single-pass Claude relevance filter; returns the subset of candidates kept, with their data intact. */
+async function filterRelevant<T extends { keyword: string; volume?: number }>(topic: string, domainContext: string, candidates: T[]): Promise<T[]> {
+  if (candidates.length === 0) return [];
+  const filterTemplate = await readFile(path.join(PROMPTS_DIR, "seo-keyword-filter.md"), "utf8");
+  const block = candidates.map((c) => `- ${c.keyword}${c.volume != null ? ` (raw volume: ${c.volume})` : ""}`).join("\n");
+  const filled = fillTemplate(filterTemplate, { topic, domainContext, candidates: block });
+  const result = await runAgentCli(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 90_000 });
+  const value = parseJsonLoose(result.resultText) as any;
+  const kept = new Set((Array.isArray(value?.keywords) ? value.keywords : []).map((k: string) => String(k).trim().toLowerCase()));
+  return candidates.filter((c) => kept.has(c.keyword.toLowerCase()));
+}
+
+const AUTOCOMPLETE_SEEDS = 4; // core seeds expanded across engines
+const AUTOCOMPLETE_CANDIDATE_CAP = 300; // max phrases sent to the relevance filter
+const AUTOCOMPLETE_KEEP_CAP = 60; // max kept phrases given tier estimates
+
+const MAX_SEED_ROUNDS = 2;
+const MIN_POOL_SIZE = 40;
 const MIN_HIGH_VOLUME_COUNT = 10;
 const HIGH_VOLUME_THRESHOLD = 300;
 
@@ -273,60 +297,37 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
         }
         throw err;
       }
-      rawCandidates = rawCandidates.filter((c) => !triedKeywords.has(c.keyword.toLowerCase()));
+      rawCandidates = rawCandidates.filter((c) => c.volume > 0 && !triedKeywords.has(c.keyword.toLowerCase()));
 
       // Step 2: single-pass Claude relevance filter, scoped to the article's actual subject.
-      let survivors: MatchKeywordResult[] = [];
-      if (rawCandidates.length > 0) {
-        const filterTemplate = await readFile(path.join(PROMPTS_DIR, "seo-keyword-filter.md"), "utf8");
-        const candidatesBlock = rawCandidates.map((c) => `- ${c.keyword} (raw volume: ${c.volume})`).join("\n");
-        const filled = fillTemplate(filterTemplate, { topic, domainContext, candidates: candidatesBlock });
-        const filterResult = await runAgentCli(filled, {
-          model: "claude-sonnet-5",
-          effort: "low",
-          disallowedTools: NO_TOOLS,
-          timeoutMs: 60_000,
-        });
-        const filterValue = parseJsonLoose(filterResult.resultText) as any;
-        const keptNames = new Set(
-          (Array.isArray(filterValue?.keywords) ? filterValue.keywords : []).map((k: string) => String(k).trim().toLowerCase()),
-        );
-        survivors = rawCandidates.filter((c) => keptNames.has(c.keyword.toLowerCase()));
-      }
+      const survivors = await filterRelevant(topic, domainContext, rawCandidates);
       for (const c of rawCandidates) triedKeywords.add(c.keyword.toLowerCase());
 
-      // Step 3: authoritative volume + difficulty via keyword_overview, fired in
-      // parallel batches. If the quota dies partway through, the keywords that
-      // never got verified aren't dropped — they carry real, already-filtered
-      // relevance, so they're estimated qualitatively instead of discarded.
-      for (let i = 0; i < survivors.length; i += KEYWORD_VERIFY_CONCURRENCY) {
-        const batch = survivors.slice(i, i + KEYWORD_VERIFY_CONCURRENCY);
-        if (quotaHit) {
-          unverified.push(...batch.map((c) => c.keyword));
-          continue;
-        }
+      // Step 3: every survivor already has a real volume from match_keywords, so it's kept
+      // as-is. Only the top KEYWORD_VERIFY_TOP by volume get a keyword_overview call, to add
+      // difficulty (and an authoritative volume); everyone else gets pd as a rough proxy; if that call fails or the quota dies, the
+      // keyword simply keeps its match_keywords volume with no difficulty — never dropped.
+      survivors.sort((a, b) => b.volume - a.volume);
+      const toVerify = survivors.slice(0, KEYWORD_VERIFY_TOP);
+      for (const c of survivors.slice(KEYWORD_VERIFY_TOP)) verified.push(realEntry(c.keyword, c.volume, c.pd, c.pd != null));
+      for (let i = 0; i < toVerify.length; i += KEYWORD_VERIFY_CONCURRENCY) {
+        const batch = toVerify.slice(i, i + KEYWORD_VERIFY_CONCURRENCY);
         const results = await Promise.all(
-          batch.map(async (candidate): Promise<{ status: "verified" | "dropped" | "quota"; keyword: string; volume?: number; difficulty?: number | null }> => {
+          batch.map(async (candidate) => {
+            if (quotaHit) return realEntry(candidate.keyword, candidate.volume, candidate.pd, candidate.pd != null);
             try {
               const overview = await fetchKeywordOverview(candidate.keyword);
               if (overview && typeof overview.search_volume === "number" && overview.search_volume > 0) {
-                return { status: "verified", keyword: candidate.keyword, volume: overview.search_volume, difficulty: overview.seo_difficulty ?? null };
+                return realEntry(candidate.keyword, overview.search_volume, overview.seo_difficulty ?? null);
               }
-              return { status: "dropped", keyword: candidate.keyword };
             } catch (err) {
-              if (err instanceof UbersuggestQuotaExhaustedError) return { status: "quota", keyword: candidate.keyword };
-              console.error("[seo/keywords] keyword_overview failed for", candidate.keyword, err);
-              return { status: "dropped", keyword: candidate.keyword };
+              if (err instanceof UbersuggestQuotaExhaustedError) quotaHit = true;
+              else console.error("[seo/keywords] keyword_overview failed for", candidate.keyword, err);
             }
+            return realEntry(candidate.keyword, candidate.volume, candidate.pd, candidate.pd != null);
           }),
         );
-        for (const result of results) {
-          if (result.status === "verified") verified.push(realEntry(result.keyword, result.volume!, result.difficulty ?? null));
-          else if (result.status === "quota") {
-            quotaHit = true;
-            unverified.push(result.keyword);
-          }
-        }
+        verified.push(...results);
       }
     }
 
@@ -334,6 +335,24 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
       const { primary, pool } = await buildFullFallbackResponse(topic);
       finish(200, { ok: true, primary, pool, fallbackActive: true });
       return;
+    }
+
+    // Free autocomplete expansion: real long-tail phrases with no volume data. Anything Ubersuggest
+    // already returned is skipped; the rest is relevance-filtered, then given Claude tier estimates
+    // (flagged fromAutocomplete so the UI labels them estimated without gating the brief on them).
+    let autocompletePool: KeywordEntry[] = [];
+    try {
+      const have = new Set([...verified.map((v) => v.keyword.toLowerCase()), ...triedKeywords, topic.toLowerCase()]);
+      const phrases = (await fetchAutocompleteKeywords([topic, ...triedSeeds.slice(0, AUTOCOMPLETE_SEEDS - 1)]))
+        .filter((p) => !have.has(p.toLowerCase()))
+        .slice(0, AUTOCOMPLETE_CANDIDATE_CAP);
+      const kept = (await filterRelevant(topic, domainContext, phrases.map((keyword) => ({ keyword })))).slice(0, AUTOCOMPLETE_KEEP_CAP);
+      if (kept.length > 0) {
+        const { rows } = await runFallbackKeywordEstimate(topic, domainContext, kept.map((k) => k.keyword));
+        autocompletePool = rows.map((r) => ({ ...fallbackEntry(r), fromAutocomplete: true }));
+      }
+    } catch (err) {
+      console.error("[seo/keywords] autocomplete expansion failed, continuing without it", err);
     }
 
     // Primary target: its own direct keyword_overview call on the topic
@@ -357,7 +376,7 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
     // combined qualitative estimate — not dropped, not silently omitted.
     let fallbackPool: KeywordEntry[] = [];
     if (quotaHit) {
-      const needsPrimaryEstimate = !primary;
+      const needsPrimaryEstimate = !primary && verified.length === 0;
       const toEstimate = needsPrimaryEstimate ? [topic, ...unverified] : unverified;
       if (toEstimate.length > 0) {
         const { primaryCandidate, rows } = await runFallbackKeywordEstimate(topic, domainContext, toEstimate);
@@ -379,8 +398,8 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
       const sorted = [...verified].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0));
       primary = sorted[0] ?? null;
     }
-    const pool = [...verified, ...fallbackPool].filter((k) => !primary || k.keyword.toLowerCase() !== primary!.keyword.toLowerCase());
-    const fallbackActive = Boolean(primary?.isFallback) || pool.some((k) => k.isFallback);
+    const pool = [...verified, ...fallbackPool, ...autocompletePool].filter((k) => !primary || k.keyword.toLowerCase() !== primary!.keyword.toLowerCase());
+    const fallbackActive = Boolean(primary?.isFallback) || pool.some((k) => k.isFallback && !k.fromAutocomplete);
 
     finish(200, { ok: true, primary, pool, fallbackActive });
   } catch (err) {

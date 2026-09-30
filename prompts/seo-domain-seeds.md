@@ -23,10 +23,14 @@ Then produce:
    a retirement-planning niche: "Dynamic withdrawal-rate guardrails for
    retirement income planning, such as the Guyton-Klinger method — not
    risk/compliance guardrails in cybersecurity or enterprise software.").
-2. "seeds": 6-10 distinct seed phrases a reader in this niche researching
-   this exact topic would plausibly search, including the original topic
-   phrase plus real synonyms and closely related terms specific to this
-   niche. Do not include any seed already listed as excluded above. Every
+2. "seeds": 9-12 distinct seed phrases. Keyword tools only know short,
+   commonly-typed terms and return almost nothing for full sentences or
+   questions, so every seed must be 1-3 words (e.g. "bond maturity", "hold
+   to maturity", "bond ladder") — never a question or long phrase. Cover
+   a spread: the core concept, its synonyms, the specific sub-terms and
+   named methods within it, adjacent concepts a reader would also look up,
+   and the niche-specific angle (e.g. "bonds retirement"). Do not just
+   paraphrase the topic string. Do not include any seed already listed as excluded above. Every
    seed must unambiguously read as terminology from this niche on its own,
    not just in context.
 

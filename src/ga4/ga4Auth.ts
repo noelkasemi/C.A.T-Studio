@@ -11,7 +11,7 @@ export class Ga4NotConnectedError extends Error {
 
 export class Ga4NoPropertyError extends Error {
   constructor() {
-    super("GA4 is connected but no property is selected — pick one in the client's profile.");
+    super("GA4 is connected, but this Google login can't see a property matching the client's website. Check the website field in the profile, or connect with an account that has access, then reconnect.");
     this.name = "Ga4NoPropertyError";
   }
 }

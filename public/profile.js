@@ -117,11 +117,14 @@
       let active = false;
       if (p.standalone && p.key === "ga4") {
         const c = client.ga4Connection || { status: "not_connected" };
-        const prop = (c.properties || []).find((x) => x.id === c.selectedPropertyId);
-        active = c.status === "connected" && !!prop;
+        active = c.status === "connected" && !!c.selectedPropertyId;
         if (c.status === "expired") statusText = "Connection expired — click to reconnect";
-        else if (c.status === "connected") statusText = prop ? `Connected as ${c.accountEmail || "…"} — ${prop.name}` : `Connected as ${c.accountEmail || "…"} — choose a property below`;
-        else statusText = "Not connected";
+        else if (c.status === "connected") {
+          statusText = c.selectedPropertyId
+            ? `Connected as ${c.accountEmail || "…"} — tracking ${c.propertyName || c.selectedPropertyId}`
+            : `Connected as ${c.accountEmail || "…"} — no Analytics property matches this client's website`;
+          if (!c.selectedPropertyId) tile.title = "This Google account can't see a GA4 property whose site matches the website set above. Fix the website field or connect an account with access, then reconnect.";
+        } else statusText = "Not connected";
         if (c.status === "expired") tile.classList.add("is-expired");
       } else if (p.standalone && p.key === "gsc") {
         active = gscConnected && !!client.gscConnection.matchedSite;
@@ -185,6 +188,7 @@
       </div>`;
   };
 
+  // Only the expired state needs extra room: a full-width banner under the tile grid.
   function renderGa4Panel() {
     let panel = document.getElementById("profile-ga4-panel");
     if (!panel) {
@@ -193,33 +197,9 @@
       panel.className = "profile-ga4-panel";
       els.platformGrid.insertAdjacentElement("afterend", panel);
     }
-    const c = client.ga4Connection;
-    panel.hidden = !c || c.status === "not_connected";
-    if (panel.hidden) return;
-    const authUrl = `/api/ga4/authorize?clientId=${encodeURIComponent(client.id)}`;
-    if (c.status === "expired") {
-      window.renderReconnectBanner(panel, "Google Analytics", authUrl);
-      return;
-    }
-    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-    const options = (c.properties || [])
-      .map((p) => `<option value="${esc(p.id)}" ${p.id === c.selectedPropertyId ? "selected" : ""}>${esc(p.name)} — ${esc(p.accountName)} (${esc(p.id)})</option>`)
-      .join("");
-    panel.innerHTML = `
-      <label class="profile-ga4-label" for="profile-ga4-select">GA4 property for ${esc(client.name)}</label>
-      <select id="profile-ga4-select" class="dash-send-picker">
-        <option value="" ${c.selectedPropertyId ? "" : "selected"} disabled>Choose a property…</option>${options}
-      </select>
-      <span class="profile-ga4-hint">${c.selectedPropertyId ? "Analytics and Dashboard read only from this property." : "No property matched this client's website automatically — pick the right one."}</span>`;
-    panel.querySelector("select").addEventListener("change", async (e) => {
-      try {
-        const data = await api(`/api/clients/${client.id}/ga4/property`, "POST", { propertyId: e.target.value });
-        client = data.client;
-        render();
-      } catch (err) {
-        window.alert(err.message || "Could not select property");
-      }
-    });
+    const expired = client.ga4Connection?.status === "expired";
+    panel.hidden = !expired;
+    if (expired) window.renderReconnectBanner(panel, "Google Analytics", `/api/ga4/authorize?clientId=${encodeURIComponent(client.id)}`);
   }
 
   async function disconnectPlatform(platform) {

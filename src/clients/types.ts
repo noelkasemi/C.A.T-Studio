@@ -107,9 +107,9 @@ export type Ga4Property = {
 export type Ga4Connection = {
   status: "not_connected" | "connected" | "expired";
   accountEmail?: string;
-  /** Every property the connected Google login can see — reference only; data reads use selectedPropertyId. */
-  properties?: Ga4Property[];
+  /** The one property whose web stream matches this client's own website (see matchGa4Property); null when the Google login can't see one. The login's other properties are never stored. */
   selectedPropertyId?: string | null;
+  propertyName?: string;
 };
 
 export type Client = {

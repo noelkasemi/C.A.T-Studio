@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Client, Ga4Property, Ga4Tokens, GscIndexInspectionCache, GscTokens, KitTokens, MailchimpTokens, PublicClient } from "./types.js";
+import type { Client, Ga4Tokens, GscIndexInspectionCache, GscTokens, KitTokens, MailchimpTokens, PublicClient } from "./types.js";
 
 export type ClientFormInput = {
   name: string;
@@ -251,12 +251,11 @@ export function saveGa4Connection(
   clientId: string,
   tokens: Ga4Tokens,
   accountEmail: string,
-  properties: Ga4Property[],
-  selectedPropertyId: string | null,
+  matched: { id: string; name: string } | null,
 ): Promise<Client> {
   return mutateClient(clientId, (c) => {
     c.ga4Tokens = tokens;
-    c.ga4Connection = { status: "connected", accountEmail, properties, selectedPropertyId };
+    c.ga4Connection = { status: "connected", accountEmail, selectedPropertyId: matched?.id ?? null, propertyName: matched?.name };
   });
 }
 
@@ -264,14 +263,6 @@ export function saveGa4Connection(
 export async function updateGa4Tokens(clientId: string, tokens: Ga4Tokens): Promise<void> {
   await mutateClient(clientId, (c) => {
     c.ga4Tokens = tokens;
-  });
-}
-
-export function selectGa4Property(clientId: string, propertyId: string): Promise<Client> {
-  return mutateClient(clientId, (c) => {
-    const known = c.ga4Connection?.properties?.some((p) => p.id === propertyId);
-    if (!c.ga4Connection || !known) throw new Error("That property isn't available to this client's Google login");
-    c.ga4Connection.selectedPropertyId = propertyId;
   });
 }
 

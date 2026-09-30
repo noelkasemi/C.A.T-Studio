@@ -2,7 +2,7 @@ import { Router } from "express";
 import { buildAuthorizeUrl, exchangeCode } from "../google/googleOAuth.js";
 import { getGoogleAccountEmail } from "../gsc/gscApiClient.js";
 import { listGa4Properties, matchGa4Property } from "../ga4/ga4ApiClient.js";
-import { getClient, saveGa4Connection, selectGa4Property, toPublicClient } from "../clients/clientStore.js";
+import { getClient, saveGa4Connection } from "../clients/clientStore.js";
 import { GA4_OAUTH_CALLBACK_PATH, GA4_OAUTH_REDIRECT_URI, GA4_OAUTH_SCOPES } from "../ga4/oauthConfig.js";
 
 export const ga4OAuthRouter = Router();
@@ -45,21 +45,13 @@ ga4OAuthRouter.get(GA4_OAUTH_CALLBACK_PATH, async (req, res) => {
   try {
     const tokens = await exchangeCode(cfg, code);
     const [email, properties] = await Promise.all([getGoogleAccountEmail(tokens.accessToken), listGa4Properties(tokens.accessToken)]);
-    // Auto-select only an exact website match; otherwise the profile shows the picker.
-    await saveGa4Connection(clientId, tokens, email, properties, matchGa4Property(properties, client.website));
+    // Same rule as GSC: keep only the property matching this client's own website, never the login's other properties.
+    const matchedId = matchGa4Property(properties, client.website);
+    const matched = properties.find((p) => p.id === matchedId);
+    await saveGa4Connection(clientId, tokens, email, matched ? { id: matched.id, name: matched.name } : null);
     res.redirect(`/?ga4Connected=${encodeURIComponent(clientId)}`);
   } catch (err) {
     console.error("[ga4-oauth-callback]", err);
     res.redirect(`/?ga4ConnectError=${encodeURIComponent(err instanceof Error ? err.message : "Unknown error")}`);
-  }
-});
-
-ga4OAuthRouter.post("/api/clients/:id/ga4/property", async (req, res) => {
-  const propertyId = typeof req.body?.propertyId === "string" ? req.body.propertyId : "";
-  try {
-    const client = await selectGa4Property(req.params.id, propertyId);
-    res.json({ ok: true, client: toPublicClient(client) });
-  } catch (err) {
-    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Could not select property" });
   }
 });

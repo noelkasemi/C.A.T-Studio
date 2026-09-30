@@ -7,11 +7,31 @@ import { GoogleAuthExpiredError } from "../google/googleOAuth.js";
 const ADMIN = "https://analyticsadmin.googleapis.com/v1beta";
 const DATA = "https://analyticsdata.googleapis.com/v1beta";
 
-async function ga4Fetch<T>(url: string, accessToken: string, init?: RequestInit): Promise<T> {
+/** Runs fn over items with at most `limit` in flight, preserving result order. */
+export async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+
+async function ga4Fetch<T>(url: string, accessToken: string, init?: RequestInit, retried = false): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
   });
+  // One polite retry for quota / transient errors — a 100-property agency login can trip rate limits.
+  if ((res.status === 429 || res.status >= 500) && !retried) {
+    await new Promise((r) => setTimeout(r, 800));
+    return ga4Fetch<T>(url, accessToken, init, true);
+  }
   if (res.status === 401) throw new GoogleAuthExpiredError("Google rejected the access token — reconnect GA4");
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -31,7 +51,7 @@ export function parseReportResponse(json: unknown): Ga4Row[] {
   }));
 }
 
-/** The one property whose web stream's site host matches the client's own `website`. Null → the UI must make the user pick; never guess another client's property. */
+/** The one property whose web stream's site host matches the client's own `website`. Null → the profile says nothing matched; never guess another client's property. */
 export function matchGa4Property(properties: Ga4Property[], website: string | undefined): string | null {
   if (!website) return null;
   const target = normalizeHost(website);
@@ -43,7 +63,8 @@ type AccountSummariesResponse = {
   nextPageToken?: string;
 };
 
-export async function listGa4Properties(accessToken: string): Promise<Ga4Property[]> {
+/** `failedLookups` counts properties whose web streams couldn't be read — callers must not report "no matching property" when that could be why. */
+export async function listGa4Properties(accessToken: string): Promise<{ properties: Ga4Property[]; failedLookups: number }> {
   const out: Ga4Property[] = [];
   let pageToken = "";
   do {
@@ -59,21 +80,21 @@ export async function listGa4Properties(accessToken: string): Promise<Ga4Propert
     pageToken = data.nextPageToken ?? "";
   } while (pageToken);
 
-  // One small call per property to learn its site — needed to auto-match by website. Failures leave siteUris empty.
-  await Promise.all(
-    out.map(async (p) => {
-      try {
-        const streams = await ga4Fetch<{ dataStreams?: Array<{ type?: string; webStreamData?: { defaultUri?: string } }> }>(
-          `${ADMIN}/properties/${p.id}/dataStreams`,
-          accessToken,
-        );
-        p.siteUris = (streams.dataStreams ?? []).map((s) => s.webStreamData?.defaultUri ?? "").filter(Boolean);
-      } catch (err) {
-        if (err instanceof GoogleAuthExpiredError) throw err;
-      }
-    }),
-  );
-  return out;
+  // One small call per property to learn its site — needed to auto-match by website. Bounded concurrency; failures are counted, not hidden.
+  let failedLookups = 0;
+  await mapWithConcurrency(out, 5, async (p) => {
+    try {
+      const streams = await ga4Fetch<{ dataStreams?: Array<{ type?: string; webStreamData?: { defaultUri?: string } }> }>(
+        `${ADMIN}/properties/${p.id}/dataStreams`,
+        accessToken,
+      );
+      p.siteUris = (streams.dataStreams ?? []).map((s) => s.webStreamData?.defaultUri ?? "").filter(Boolean);
+    } catch (err) {
+      if (err instanceof GoogleAuthExpiredError) throw err;
+      failedLookups++;
+    }
+  });
+  return { properties: out, failedLookups };
 }
 
 export type Ga4ReportRequest = {

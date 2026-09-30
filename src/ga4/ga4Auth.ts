@@ -16,6 +16,29 @@ export class Ga4NoPropertyError extends Error {
   }
 }
 
+// One refresh per client at a time: a report page fires several requireGa4 calls at once, and each
+// would otherwise refresh and rewrite clients.json on its own.
+const inflightRefresh = new Map<string, Promise<string>>();
+
+function refreshOnce(client: Client & { ga4Tokens: NonNullable<Client["ga4Tokens"]> }): Promise<string> {
+  const existing = inflightRefresh.get(client.id);
+  if (existing) return existing;
+  const p = (async () => {
+    try {
+      const fresh = await refreshAccessToken(client.ga4Tokens.refreshToken);
+      // The fresh token is valid in memory even if persisting it fails — don't fail the request over that.
+      await updateGa4Tokens(client.id, fresh).catch((err) => console.warn("[ga4] could not persist refreshed token", err));
+      return fresh.accessToken;
+    } catch (err) {
+      // Persisting "expired" is best-effort: it must never replace the expiry the caller needs to see.
+      if (err instanceof GoogleAuthExpiredError) await markGa4Expired(client.id).catch((e) => console.warn("[ga4] could not persist expired state", e));
+      throw err;
+    }
+  })().finally(() => inflightRefresh.delete(client.id));
+  inflightRefresh.set(client.id, p);
+  return p;
+}
+
 /** A valid access token plus the client's selected property. Persists `expired` when Google rejects the refresh token, so every screen shows Reconnect instead of blanks. */
 export async function requireGa4(client: Client): Promise<{ accessToken: string; propertyId: string }> {
   const conn = client.ga4Connection;
@@ -23,17 +46,8 @@ export async function requireGa4(client: Client): Promise<{ accessToken: string;
   if (!client.ga4Tokens || conn?.status !== "connected") throw new Ga4NotConnectedError();
   if (!conn.selectedPropertyId) throw new Ga4NoPropertyError();
 
-  let accessToken = client.ga4Tokens.accessToken;
-  if (new Date(client.ga4Tokens.expiresAt) <= new Date()) {
-    try {
-      const fresh = await refreshAccessToken(client.ga4Tokens.refreshToken);
-      await updateGa4Tokens(client.id, fresh);
-      accessToken = fresh.accessToken;
-    } catch (err) {
-      if (err instanceof GoogleAuthExpiredError) await markGa4Expired(client.id);
-      throw err;
-    }
-  }
+  const accessToken =
+    new Date(client.ga4Tokens.expiresAt) <= new Date() ? await refreshOnce({ ...client, ga4Tokens: client.ga4Tokens }) : client.ga4Tokens.accessToken;
   return { accessToken, propertyId: conn.selectedPropertyId };
 }
 

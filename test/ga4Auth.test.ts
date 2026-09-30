@@ -35,3 +35,37 @@ test("ga4ErrorResponse maps typed errors to codes/statuses, passes others throug
   assert.equal(exp?.body.code, "connection_expired");
   assert.equal(ga4ErrorResponse(new Error("boom")), null);
 });
+
+test("requireGa4: concurrent callers with an expired token share ONE refresh (single-flight)", async () => {
+  process.env.GSC_OAUTH_CLIENT_ID = "cid";
+  process.env.GSC_OAUTH_CLIENT_SECRET = "secret";
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 20));
+    return new Response('{"access_token":"fresh","expires_in":3600}', { status: 200 });
+  }) as typeof fetch;
+  try {
+    const c = { ...base, id: "no-such-client", ga4Tokens: { ...tokens, expiresAt: new Date(Date.now() - 1000).toISOString() }, ga4Connection: { status: "connected", selectedPropertyId: "9" } } as Client;
+    const results = await Promise.all([requireGa4(c), requireGa4(c), requireGa4(c)]);
+    assert.equal(calls, 1);
+    for (const r of results) assert.deepEqual(r, { accessToken: "fresh", propertyId: "9" });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("requireGa4: a failing persistence step never masks GoogleAuthExpiredError", async () => {
+  process.env.GSC_OAUTH_CLIENT_ID = "cid";
+  process.env.GSC_OAUTH_CLIENT_SECRET = "secret";
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('{"error":"invalid_grant"}', { status: 400 })) as typeof fetch;
+  try {
+    // Unknown client id → markGa4Expired throws "Client not found"; the caller must still see the expiry.
+    const c = { ...base, id: "no-such-client", ga4Tokens: { ...tokens, expiresAt: new Date(Date.now() - 1000).toISOString() }, ga4Connection: { status: "connected", selectedPropertyId: "9" } } as Client;
+    await assert.rejects(() => requireGa4(c), GoogleAuthExpiredError);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

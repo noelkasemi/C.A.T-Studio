@@ -11,6 +11,7 @@
   let pagesScope = "all";
   let pageSearch = "";
   let seq = 0; // guards against a slow response painting after the user switched range/client
+  let pagesSeq = 0; // the landing-pages card loads on its own too (scope toggle), so it needs its own guard
   let built = false;
   let lastTrend = null;
   let campaignsData = null;
@@ -21,8 +22,13 @@
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (x) => Number(x || 0).toLocaleString();
   const pct = (x) => (x === null || x === undefined ? "—" : `${(x * 100).toFixed(1)}%`);
-  const dur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-  const dateShort = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const dur = (s) => {
+    const t = Math.round(s);
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  };
+  // GA4 trend dates are date-only ("2026-09-15"); new Date() reads those as UTC midnight, which renders a day early west of UTC.
+  const parseDay = (iso) => (/^d{4}-d{2}-d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso));
+  const dateShort = (iso) => parseDay(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
   // Shared with the Dashboard strip: structured errors ({ok:false, code}) resolve, never throw.
   window.ga4Fetch = async function ga4Fetch(url) {
@@ -117,6 +123,7 @@
 
   async function load() {
     const token = ++seq;
+    const pagesToken = ++pagesSeq;
     root.querySelector("#an-state").innerHTML = "";
     root.querySelector("#an-body").hidden = false;
     ["an-kpis", "an-trend", "an-channels", "an-campaigns", "an-pages"].forEach((id) => (root.querySelector(`#${id}`).innerHTML = skeleton));
@@ -132,16 +139,19 @@
     renderTrend(overview.trend);
     renderChannels(overview.channels);
     campaignsData = campaigns;
-    pagesData = pages;
     renderCampaigns();
-    renderPages();
+    // If the user flipped the pages scope while this load was in flight, that newer request owns the card.
+    if (pagesToken === pagesSeq) {
+      pagesData = pages;
+      renderPages();
+    }
   }
 
   async function loadPages() {
-    const token = ++seq;
+    const token = ++pagesSeq;
     root.querySelector("#an-pages").innerHTML = skeleton;
     const pages = await window.ga4Fetch(`/api/ga4/pages?range=${range}&scope=${pagesScope}`);
-    if (token !== seq) return;
+    if (token !== pagesSeq) return;
     pagesData = pages;
     renderPages();
   }
@@ -211,7 +221,7 @@
       guide.querySelector("circle").setAttribute("cx", x(i));
       guide.querySelector("circle").setAttribute("cy", y(d.sessions));
       tip.hidden = false;
-      tip.innerHTML = `<strong>${new Date(d.date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</strong><span>${num(d.sessions)} sessions</span><span>${num(d.engagedSessions)} engaged</span>`;
+      tip.innerHTML = `<strong>${parseDay(d.date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</strong><span>${num(d.sessions)} sessions</span><span>${num(d.engagedSessions)} engaged</span>`;
       const left = (x(i) / W) * rect.width;
       tip.style.left = `${Math.min(rect.width - 150, Math.max(0, left + 12))}px`;
       tip.style.top = `${(y(d.sessions) / H) * rect.height - 8}px`;

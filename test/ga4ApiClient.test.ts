@@ -25,3 +25,19 @@ test("matchGa4Property: matches by host regardless of www/scheme; never falls ba
   assert.equal(matchGa4Property(props, "https://unknown.com"), null);
   assert.equal(matchGa4Property(props, undefined), null);
 });
+
+import { mapWithConcurrency } from "../src/ga4/ga4ApiClient.js";
+
+test("mapWithConcurrency: never exceeds the limit and keeps result order", async () => {
+  let inFlight = 0;
+  let peak = 0;
+  const out = await mapWithConcurrency([1, 2, 3, 4, 5, 6, 7, 8], 3, async (n) => {
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await new Promise((r) => setTimeout(r, 10));
+    inFlight--;
+    return n * 2;
+  });
+  assert.deepEqual(out, [2, 4, 6, 8, 10, 12, 14, 16]);
+  assert.ok(peak <= 3, `peak ${peak}`);
+});

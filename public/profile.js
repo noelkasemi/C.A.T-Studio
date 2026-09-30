@@ -101,6 +101,8 @@
     renderPlatformGrid();
   }
 
+  const escHtml = (t) => String(t ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
   function renderPlatformGrid() {
     const connectedKey = platformKeyFor(client.platformConnection?.platform);
     const isConnected = client.platformConnection?.status === "connected";
@@ -121,8 +123,8 @@
         if (c.status === "expired") statusText = "Connection expired — click to reconnect";
         else if (c.status === "connected") {
           statusText = c.selectedPropertyId
-            ? `Connected as ${c.accountEmail || "…"} — tracking ${c.propertyName || c.selectedPropertyId}`
-            : `Connected as ${c.accountEmail || "…"} — no Analytics property matches this client's website`;
+            ? `Connected as ${escHtml(c.accountEmail || "…")} — tracking ${escHtml(c.propertyName || c.selectedPropertyId)}`
+            : `Connected as ${escHtml(c.accountEmail || "…")} — no Analytics property matches this client's website`;
           if (!c.selectedPropertyId) tile.title = "This Google account can't see a GA4 property whose site matches the website set above. Fix the website field or connect an account with access, then reconnect.";
         } else statusText = "Not connected";
         if (c.status === "expired") tile.classList.add("is-expired");
@@ -134,8 +136,8 @@
         } else if (gscConnected) {
           const matched = client.gscConnection.matchedSite;
           statusText = matched
-            ? `Connected as ${client.gscConnection.accountEmail || "…"} — tracking ${matched}`
-            : `Connected as ${client.gscConnection.accountEmail || "…"} — no Search Console property matches this client's website`;
+            ? `Connected as ${escHtml(client.gscConnection.accountEmail || "…")} — tracking ${escHtml(matched)}`
+            : `Connected as ${escHtml(client.gscConnection.accountEmail || "…")} — no Search Console property matches this client's website`;
           if (!matched) tile.title = "This Google account can't see a verified Search Console property matching the website set above. Verify it in Search Console, or fix the website field, then reconnect.";
         } else {
           statusText = "Not connected";

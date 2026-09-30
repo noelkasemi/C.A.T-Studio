@@ -44,10 +44,14 @@ ga4OAuthRouter.get(GA4_OAUTH_CALLBACK_PATH, async (req, res) => {
 
   try {
     const tokens = await exchangeCode(cfg, code);
-    const [email, properties] = await Promise.all([getGoogleAccountEmail(tokens.accessToken), listGa4Properties(tokens.accessToken)]);
+    const [email, { properties, failedLookups }] = await Promise.all([getGoogleAccountEmail(tokens.accessToken), listGa4Properties(tokens.accessToken)]);
     // Same rule as GSC: keep only the property matching this client's own website, never the login's other properties.
     const matchedId = matchGa4Property(properties, client.website);
     const matched = properties.find((p) => p.id === matchedId);
+    // Some properties' sites couldn't be read (rate limit / permissions) and none matched: that "no match" may be false — say so instead of storing it.
+    if (!matched && failedLookups > 0) {
+      throw new Error(`Google Analytics couldn't read ${failedLookups} of your properties (rate-limited or no access), so no match could be confirmed. Try connecting again in a minute.`);
+    }
     await saveGa4Connection(clientId, tokens, email, matched ? { id: matched.id, name: matched.name } : null);
     res.redirect(`/?ga4Connected=${encodeURIComponent(clientId)}`);
   } catch (err) {

@@ -17,6 +17,7 @@ export function reasonFor(err: unknown): string {
   if (err instanceof GoogleAuthExpiredError) return "Google connection expired — reconnect it in the client's profile.";
   if (err instanceof Ga4NotConnectedError || err instanceof Ga4NoPropertyError) return err.message;
   const msg = err instanceof Error ? err.message : "unknown error";
+  if (/\b(502|503|504)\b/.test(msg)) return "The data source is temporarily unavailable — try Refresh in a moment.";
   return `Couldn't load this section: ${msg.slice(0, 160)}`;
 }
 

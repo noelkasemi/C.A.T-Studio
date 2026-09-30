@@ -4,7 +4,8 @@ import { getValidGscAccessToken } from "../gsc/gscOAuth.js";
 import { queryGscSearchAnalytics } from "../gsc/gscApiClient.js";
 import { KPI_METRICS, computeKpis, getCampaignsForWindow, report } from "../ga4/ga4Data.js";
 import type { Ga4Row } from "../ga4/ga4ApiClient.js";
-import { getAdapterForClient } from "../platform/resolveAdapter.js";
+import { getAdapterForClient, sendPlatformFor } from "../platform/resolveAdapter.js";
+import { fetchDashboardSends } from "../platform/platformData.js";
 import { addDays, daysBetween } from "../linkedin/dates.js";
 import { loadStore, getClientData } from "../linkedin/store.js";
 import { buildLinkedinForWindow } from "../linkedin/summary.js";
@@ -54,8 +55,12 @@ const search: Collector = async (client, w, today) => {
 
 // ---------- Newsletters ----------
 const newsletter: Collector = async (client, w, today) => {
+  // The Dashboard's cached list of real sends (test sends already filtered) — shared, so building a report doesn't re-hit the platform.
+  const sends = (await fetchDashboardSends()).map((b) => ({ id: b.id, subject: b.subject, sendAt: b.send_at, recipients: b.stats.recipients, openRate: b.stats.open_rate, clickRate: b.stats.click_rate }));
+  // A Kit client without OAuth tokens is served through the Claude CLI connector: every extra call there spends usage, so
+  // subscriber totals and growth are only fetched for direct-API connections.
+  const viaCli = sendPlatformFor(client) === "Kit" && !client.kitTokens;
   const adapter = getAdapterForClient(client);
-  const sends = await adapter.getRecentSends({ perPage: 60 });
   const sessionsBySendId: Record<string, number> = {};
   try {
     const camp = await getCampaignsForWindow(client, ga(w.current));
@@ -64,14 +69,16 @@ const newsletter: Collector = async (client, w, today) => {
     // GA4 not connected/expired: newsletter results still render, just without post-click sessions.
   }
   let subscribers: number | null = null;
-  try {
-    subscribers = await adapter.getSubscriberCount();
-  } catch {
-    subscribers = null;
+  if (!viaCli) {
+    try {
+      subscribers = await adapter.getSubscriberCount();
+    } catch {
+      subscribers = null;
+    }
   }
   // The adapters only offer "last N days" growth, so it's exact only while the report month is (nearly) current.
   let netGrowth: number | null = null;
-  if (today <= addDays(w.current.end, 3)) {
+  if (!viaCli && today <= addDays(w.current.end, 3)) {
     try {
       const g = await adapter.getGrowthStats(Math.max(1, daysBetween(w.current.start, today) + 1));
       netGrowth = g.newSubscribers - g.cancellations;
@@ -80,8 +87,8 @@ const newsletter: Collector = async (client, w, today) => {
     }
   }
   return shapeNewsletter({
-    sends: sends.map((s) => ({ id: s.id, subject: s.subject, sendAt: s.sendAt, recipients: s.recipients, openRate: s.openRate, clickRate: s.clickRate })),
-    prevSends: sends.map((s) => ({ id: s.id, subject: s.subject, sendAt: s.sendAt, recipients: s.recipients, openRate: s.openRate, clickRate: s.clickRate })),
+    sends,
+    prevSends: sends,
     window: w.current, prevWindow: w.prior, sessionsBySendId, subscribers, netGrowth,
   });
 };

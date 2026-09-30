@@ -1,0 +1,345 @@
+// --- Reports view: an editable, branded monthly report (data from /api/reports/monthly, edits saved as a draft) ---
+(function () {
+  const root = document.getElementById("reports-root");
+  const { combo, line, hbars, esc, fmt } = window.lkCharts;
+
+  const SECTION_ORDER = ["traffic", "search", "newsletter", "linkedin"];
+  const state = { month: null, months: [], data: null, draft: null, hiddenBySeq: 0 };
+  let seq = 0;
+  let built = false;
+  let saveTimer = null;
+
+  // ---------- formatting (mirrors src/reports/callouts.ts) ----------
+  const trim = (s) => s.replace(/\.0$/, "");
+  function fmtMetric(v, format) {
+    if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+    if (format === "pct") return `${trim((v * 100).toFixed(1))}%`;
+    if (format === "position") return trim(v.toFixed(1));
+    if (format === "seconds") {
+      const t = Math.round(v);
+      return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+    }
+    return Math.round(v).toLocaleString("en-US");
+  }
+  const pctText = (x) => (x === null || x === undefined ? "—" : `${trim((x * 100).toFixed(1))}%`);
+  const safeUrl = (u) => (/^https?:\/\//i.test(String(u)) ? u : "#");
+  const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+
+  function chip(m, base, label) {
+    if (m.value === null || m.value === undefined || base === null || base === undefined) return "";
+    let arrow, text, good;
+    if (m.format === "position") {
+      const d = base - m.value;
+      if (Math.abs(d) < 0.05) return "";
+      arrow = d > 0 ? "▲" : "▼";
+      text = `${Math.abs(d).toFixed(1)} places`;
+      good = d > 0;
+    } else if (m.format === "pct") {
+      const d = (m.value - base) * 100;
+      if (Math.abs(d) < 0.05) return "";
+      arrow = d > 0 ? "▲" : "▼";
+      text = `${Math.abs(d).toFixed(1)} pts`;
+      good = d > 0;
+    } else {
+      if (base === 0) return "";
+      const d = (m.value - base) / base;
+      if (Math.abs(d) < 0.0005) return "";
+      arrow = d > 0 ? "▲" : "▼";
+      text = `${Math.abs(d * 100).toFixed(Math.abs(d) < 0.1 ? 1 : 0)}%`;
+      good = d > 0;
+    }
+    return `<span class="rp-chip ${good ? "is-up" : "is-down"}" title="Compared with ${esc(label)}">${arrow} ${text}<em>vs ${esc(label)}</em></span>`;
+  }
+
+  function tile(m, cmp) {
+    const chips = [chip(m, m.prior, cmp.priorLabel), chip(m, m.yoy, cmp.yoyLabel)].filter(Boolean).join("");
+    return `<div class="rp-tile"><span class="rp-tile-label">${esc(m.label)}</span><strong>${esc(fmtMetric(m.value, m.format))}</strong><div class="rp-chips">${chips || `<span class="rp-nochip">${m.value === null ? "no data" : "no comparison"}</span>`}</div></div>`;
+  }
+
+  // ---------- shell ----------
+  function build() {
+    built = true;
+    root.innerHTML = `
+      <header class="dash-header rp-toolbar">
+        <div><h1 class="dash-title">Reports</h1><p class="dash-subtitle" id="rp-sub">Monthly client report</p></div>
+        <div class="rp-controls">
+          <label class="rp-month"><span>Month</span><select id="rp-month"></select></label>
+          <button type="button" class="rp-btn" id="rp-refresh" title="Rebuild from live data">↻ Refresh</button>
+          <button type="button" class="rp-btn is-primary" id="rp-print">Export PDF</button>
+        </div>
+      </header>
+      <div class="rp-bar rp-toolbar">
+        <div class="rp-toggles" id="rp-toggles" aria-label="Sections in the report"></div>
+        <span class="rp-status" id="rp-status"></span>
+      </div>
+      <div id="rp-stage"></div>`;
+    root.querySelector("#rp-month").addEventListener("change", (e) => {
+      state.month = e.target.value;
+      load();
+    });
+    root.querySelector("#rp-refresh").addEventListener("click", () => load());
+    root.querySelector("#rp-print").addEventListener("click", () => window.print());
+  }
+
+  const setStatus = (t) => {
+    const el = root.querySelector("#rp-status");
+    if (el) el.textContent = t;
+  };
+
+  async function getJson(url, init) {
+    try {
+      const r = await fetch(url, init);
+      return await r.json();
+    } catch (e) {
+      return { ok: false, error: e.message || "Network error" };
+    }
+  }
+
+  async function load() {
+    const token = ++seq;
+    const stage = root.querySelector("#rp-stage");
+    stage.innerHTML = `<div class="rp-loading"><img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" /><p>Building the report from live data…</p></div>`;
+    setStatus("");
+    if (state.months.length === 0) {
+      const m = await getJson("/api/reports/months");
+      if (token !== seq) return;
+      state.months = m.ok ? m.months : [];
+      const sel = root.querySelector("#rp-month");
+      // Default to the last completed month — the one a client report is normally about.
+      state.month = state.month || (state.months[1] ?? state.months[0])?.month;
+      sel.innerHTML = state.months.map((x) => `<option value="${esc(x.month)}">${esc(x.label)}${x.partial ? " (month to date)" : ""}</option>`).join("");
+    }
+    root.querySelector("#rp-month").value = state.month;
+    const res = await getJson(`/api/reports/monthly?month=${encodeURIComponent(state.month)}`);
+    if (token !== seq) return; // month or client changed meanwhile
+    if (!res.ok) {
+      stage.innerHTML = `<div class="dash-card rp-error"><h2 class="dash-empty-title">Couldn't build this report</h2><p class="dash-empty-body">${esc(res.error || "Something went wrong.")}</p></div>`;
+      return;
+    }
+    state.data = res;
+    state.draft = { hidden: res.draft.hidden || [], callouts: res.draft.callouts || {}, notes: res.draft.notes || {} };
+    root.querySelector("#rp-sub").textContent = `${res.report.client.name} · ${res.report.monthLabel}`;
+    render();
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    const { report } = state.data;
+    renderToggles(report);
+    const stage = root.querySelector("#rp-stage");
+    stage.innerHTML = paperHtml(report);
+    mountCharts(report);
+    wireEditing(report);
+  }
+
+  function renderToggles(report) {
+    const box = root.querySelector("#rp-toggles");
+    box.innerHTML = `<span class="rp-toggles-label">Include</span>${report.sections
+      .map((s) => `<button type="button" class="rp-toggle ${state.draft.hidden.includes(s.id) ? "" : "is-on"} ${s.available ? "" : "is-off-data"}" data-sec="${esc(s.id)}" aria-pressed="${!state.draft.hidden.includes(s.id)}">${esc(s.title)}${s.available ? "" : " ·"}</button>`)
+      .join("")}`;
+    box.querySelectorAll(".rp-toggle").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = b.dataset.sec;
+        const h = state.draft.hidden;
+        state.draft.hidden = h.includes(id) ? h.filter((x) => x !== id) : [...h, id];
+        scheduleSave();
+        render();
+      }),
+    );
+  }
+
+  function paperHtml(r) {
+    const accent = /^#[0-9a-f]{6}$/i.test(r.brand.accent) ? r.brand.accent : "#4fa3e3";
+    const secs = r.sections.filter((s) => !state.draft.hidden.includes(s.id));
+    return `<article class="rp-paper" style="--rp-accent:${accent}">
+      <header class="rp-cover">
+        <div class="rp-logo">${r.brand.logoUrl ? `<img src="${esc(r.brand.logoUrl)}" alt="" />` : esc(r.client.name.slice(0, 1))}</div>
+        <div class="rp-cover-text"><span class="rp-eyebrow">Monthly marketing report</span><h1>${esc(r.client.name)}</h1><p>${esc(r.monthLabel)}</p></div>
+        <div class="rp-cover-meta"><span>Prepared</span><b>${new Date(r.generatedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</b></div>
+      </header>
+      ${summaryHtml(r, secs)}
+      ${secs.map((s) => sectionHtml(s, r)).join("")}
+      <footer class="rp-foot">Compared with ${esc(r.compare.priorLabel)} and ${esc(r.compare.yoyLabel)} where the source has that history. Figures come straight from Google Analytics, Search Console, the newsletter platform and the LinkedIn tracker.</footer>
+    </article>`;
+  }
+
+  function calloutText(c) {
+    return state.draft.callouts[c.id] ?? c.text;
+  }
+
+  function calloutsHtml(list) {
+    if (!list.length) return "";
+    return `<ul class="rp-callouts">${list
+      .map((c) => {
+        const edited = c.id in state.draft.callouts;
+        return `<li class="rp-callout is-${c.tone}"><i>${c.tone === "down" ? "▼" : c.tone === "up" ? "▲" : "•"}</i><span contenteditable="true" spellcheck="true" data-cid="${esc(c.id)}">${esc(calloutText(c))}</span><button type="button" class="rp-reset" data-reset="${esc(c.id)}" ${edited ? "" : "hidden"} title="Restore the generated sentence">↺</button></li>`;
+      })
+      .join("")}</ul>`;
+  }
+
+  const noteHtml = (id, placeholder) => `<textarea class="rp-note" rows="2" data-note="${esc(id)}" placeholder="${esc(placeholder)}">${esc(state.draft.notes[id] ?? "")}</textarea>`;
+
+  function summaryHtml(r, secs) {
+    const glance = [["traffic", "sessions"], ["search", "clicks"], ["newsletter", "openRate"], ["linkedin", null]]
+      .map(([sid, key]) => {
+        const s = secs.find((x) => x.id === sid && x.available);
+        if (!s) return "";
+        const m = key ? s.metrics.find((x) => x.key === key) : s.metrics.find((x) => x.value !== null);
+        return m ? tile(m, r.compare) : "";
+      })
+      .join("");
+    const shown = r.highlights.filter((c) => secs.some((s) => s.id === c.section));
+    return `<section class="rp-section rp-summary"><h2>At a glance</h2>${glance ? `<div class="rp-tiles">${glance}</div>` : ""}${
+      shown.length ? `<h3>Highlights</h3>${calloutsHtml(shown)}` : `<p class="rp-quiet">No metric moved enough month over month to call out.</p>`
+    }${noteHtml("summary", "Add your own summary for the client…")}</section>`;
+  }
+
+  function sectionHtml(s, r) {
+    const head = `<div class="rp-sec-head"><h2>${esc(s.title)}</h2>${s.partial ? `<span class="rp-partial" title="The last days of the month may not be final yet">latest days still settling</span>` : ""}</div>`;
+    if (!s.available) {
+      return `<section class="rp-section rp-unavailable" data-sec="${esc(s.id)}">${head}<div class="rp-empty"><b>Not available</b><p>${esc(s.reason || "No data for this section.")}</p></div></section>`;
+    }
+    const callouts = calloutsHtml(r.callouts.filter((c) => c.section === s.id));
+    const body = { traffic: trafficHtml, search: searchHtml, newsletter: newsletterHtml, linkedin: linkedinHtml }[s.id](s, r);
+    return `<section class="rp-section" data-sec="${esc(s.id)}">${head}${callouts}${body}${noteHtml(s.id, `Notes on ${s.title.toLowerCase()}…`)}</section>`;
+  }
+
+  const tiles = (s, r, keys) => `<div class="rp-tiles">${s.metrics.filter((m) => !keys || keys.includes(m.key)).map((m) => tile(m, r.compare)).join("")}</div>`;
+
+  function trafficHtml(s, r) {
+    return `${tiles(s, r)}
+      <div class="rp-grid-2">
+        <div class="rp-card"><h3>Sessions per day</h3><div id="rp-traffic-daily"></div></div>
+        <div class="rp-card"><h3>Where visitors came from</h3><div id="rp-traffic-channels"></div></div>
+      </div>
+      <div class="rp-card"><h3>Top landing pages</h3>${table(["Page", "Sessions", "Engaged", "Key events"], s.pages.map((p) => [`<span class="rp-mono" title="${esc(p.path)}">${esc(p.path)}</span>`, fmt(p.sessions), pctText(p.engagementRate), fmt(p.keyEvents)]), [1, 2, 3])}</div>`;
+  }
+
+  function searchHtml(s, r) {
+    const rising = s.risingQueries.length
+      ? `<div class="rp-card"><h3>Rising queries <small>impressions gained vs ${esc(r.compare.priorLabel)}</small></h3><ul class="rp-rising">${s.risingQueries.map((q) => `<li><span>${esc(q.query)}</span><b>+${fmt(q.gain)}</b><em>${fmt(q.impressions)} impressions${q.priorImpressions ? ` (from ${fmt(q.priorImpressions)})` : " · new"}</em></li>`).join("")}</ul></div>`
+      : "";
+    return `${tiles(s, r)}
+      <div class="rp-card"><h3>Clicks &amp; impressions per day</h3><div id="rp-search-daily"></div></div>
+      <div class="rp-grid-2">
+        <div class="rp-card"><h3>Top pages</h3>${table(["Page", "Clicks", "Impr."], s.topPages.map((p) => [`<span class="rp-mono" title="${esc(p.page)}">${esc(p.page.replace(/^https?:\/\/[^/]+/, "") || "/")}</span>`, fmt(p.clicks), fmt(p.impressions)]), [1, 2])}</div>
+        <div class="rp-card"><h3>Top queries</h3>${table(["Query", "Clicks", "Impr.", "Pos."], s.topQueries.map((q) => [esc(q.query), fmt(q.clicks), fmt(q.impressions), q.position.toFixed(1)]), [1, 2, 3])}</div>
+      </div>${rising}`;
+  }
+
+  function newsletterHtml(s, r) {
+    const rows = s.sends.map((x) => [
+      `<span class="rp-subject" title="${esc(x.subject)}">${esc(x.subject)}${x.variants > 1 ? ` <em class="rp-tag">${x.variants} audiences</em>` : ""}</span><span class="rp-sub">${shortDate(x.sendAt)}</span>`,
+      x.recipients === null ? "—" : fmt(x.recipients),
+      x.openRate === null ? "—" : `<span class="rp-bar-cell">${pctText(x.openRate)}<i style="width:${Math.min(100, x.openRate * 100)}%"></i></span>`,
+      x.clickRate === null ? "—" : pctText(x.clickRate),
+      x.sessions === null ? "—" : fmt(x.sessions),
+    ]);
+    return `${tiles(s, r)}<div class="rp-card"><h3>Newsletters sent</h3>${table(["Newsletter", "Sent to", "Open rate", "Click rate", "Site sessions"], rows, [1, 2, 3, 4])}</div>`;
+  }
+
+  function linkedinHtml(s, r) {
+    const people = s.people
+      .filter((p) => p.metrics.some((m) => m.value !== null))
+      .map((p) => `<div class="rp-card"><h3>${esc(p.name)}</h3><div class="rp-tiles rp-tiles-sm">${p.metrics.filter((m) => m.value !== null).map((m) => tile(m, r.compare)).join("")}</div>${
+        p.topPosts.length ? `<h4>Top posts</h4><ul class="rp-posts">${p.topPosts.map((x) => `<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(postTitle(x.url))}</a><b>${fmt(x.impressions ?? x.engagements)} ${x.impressions !== undefined ? "impressions" : "engagements"}</b></li>`).join("")}</ul>` : ""
+      }</div>`)
+      .join("");
+    const pageOk = s.page.metrics.some((m) => m.value !== null);
+    const page = pageOk ? `<div class="rp-card"><h3>Company page</h3><div class="rp-tiles rp-tiles-sm">${s.page.metrics.filter((m) => m.value !== null).map((m) => tile(m, r.compare)).join("")}</div></div>` : "";
+    return `<div class="rp-grid-2">${page}${people}</div>`;
+  }
+
+  function postTitle(url) {
+    try {
+      const m = decodeURIComponent(url).match(/posts\/[^_]+_(.+?)-(?:share|activity|ugcPost)-\d+/i);
+      if (m) return m[1].replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+    } catch {}
+    return "LinkedIn post";
+  }
+
+  /** cells are trusted HTML built above from escaped values; numericCols right-aligns. */
+  function table(head, rows, numericCols = []) {
+    if (!rows.length) return `<p class="rp-quiet">Nothing to show for this month.</p>`;
+    const cls = (i) => (numericCols.includes(i) ? ' class="is-num"' : "");
+    return `<table class="rp-table"><thead><tr>${head.map((h, i) => `<th${cls(i)}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((c, i) => `<td${cls(i)}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+
+  // ---------- charts ----------
+  function mountCharts(report) {
+    const get = (id) => report.sections.find((s) => s.id === id && s.available && !state.draft.hidden.includes(id));
+    const t = get("traffic");
+    if (t) {
+      line(root.querySelector("#rp-traffic-daily"), { label: "Sessions per day", key: "sessions", color: "var(--rp-accent)", data: t.daily, height: 210, empty: "No daily data." });
+      const ch = t.channels.filter((c) => c.sessions > 0);
+      hbars(root.querySelector("#rp-traffic-channels"), ch.map((c) => {
+        const d = c.priorSessions ? (c.sessions - c.priorSessions) / c.priorSessions : null;
+        return { label: c.channel, value: c.sessions, display: `${fmt(c.sessions)}${d === null ? "" : `  ${d >= 0 ? "▲" : "▼"} ${Math.abs(d * 100).toFixed(0)}%`}` };
+      }), { color: "var(--rp-accent)" });
+    }
+    const s = get("search");
+    if (s) {
+      combo(root.querySelector("#rp-search-daily"), {
+        label: "Search clicks and impressions per day", data: s.daily, height: 220,
+        bars: [{ key: "clicks", label: "Clicks", color: "var(--rp-accent)" }],
+        line: { key: "impressions", label: "Impressions", color: "var(--dash-positive)" },
+      });
+    }
+  }
+
+  // ---------- editing + saving ----------
+  function wireEditing(report) {
+    const byId = Object.fromEntries(report.callouts.map((c) => [c.id, c]));
+    root.querySelectorAll("[data-cid]").forEach((el) => {
+      el.addEventListener("input", () => {
+        const c = byId[el.dataset.cid];
+        const text = el.textContent.trim();
+        if (text === c.text || text === "") delete state.draft.callouts[c.id];
+        else state.draft.callouts[c.id] = text;
+        const reset = el.parentElement.querySelector(".rp-reset");
+        reset.hidden = !(c.id in state.draft.callouts);
+        scheduleSave();
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          el.blur();
+        }
+      });
+    });
+    root.querySelectorAll("[data-reset]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const c = byId[b.dataset.reset];
+        delete state.draft.callouts[c.id];
+        b.parentElement.querySelector("[data-cid]").textContent = c.text;
+        b.hidden = true;
+        scheduleSave();
+      }),
+    );
+    root.querySelectorAll("[data-note]").forEach((ta) =>
+      ta.addEventListener("input", () => {
+        if (ta.value.trim()) state.draft.notes[ta.dataset.note] = ta.value;
+        else delete state.draft.notes[ta.dataset.note];
+        scheduleSave();
+      }),
+    );
+  }
+
+  function scheduleSave() {
+    setStatus("Unsaved changes…");
+    clearTimeout(saveTimer);
+    const snapshot = { month: state.month, clientId: state.data?.clientId, body: JSON.stringify(state.draft) };
+    saveTimer = setTimeout(async () => {
+      const res = await getJson(`/api/reports/draft?month=${encodeURIComponent(snapshot.month)}&clientId=${encodeURIComponent(snapshot.clientId ?? "")}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: snapshot.body,
+      });
+      if (snapshot.month !== state.month) return;
+      setStatus(res.ok ? "Saved" : `Couldn't save: ${res.error || "error"}`);
+    }, 700);
+  }
+
+  window.initReportsPage = function initReportsPage() {
+    if (!built) build();
+    load();
+  };
+})();

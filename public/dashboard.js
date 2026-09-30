@@ -6,6 +6,7 @@ const viewAnalyze = document.getElementById("view-analyze");
 const viewSeo = document.getElementById("view-seo");
 const viewAnalytics = document.getElementById("view-analytics");
 const viewLinkedin = document.getElementById("view-linkedin");
+const viewReports = document.getElementById("view-reports");
 const viewClients = document.getElementById("view-clients");
 const viewProfile = document.getElementById("view-profile");
 
@@ -19,6 +20,7 @@ function switchView(view) {
   viewSeo.hidden = view !== "seo";
   viewAnalytics.hidden = view !== "analytics";
   viewLinkedin.hidden = view !== "linkedin";
+  viewReports.hidden = view !== "reports";
   viewClients.hidden = view !== "clients";
   viewProfile.hidden = view !== "profile";
   if (view === "dashboard" && !dashboardLoadedOnce) {
@@ -36,6 +38,9 @@ function switchView(view) {
   }
   if (view === "linkedin" && window.initLinkedinPage) {
     window.initLinkedinPage();
+  }
+  if (view === "reports" && window.initReportsPage) {
+    window.initReportsPage();
   }
   if (view === "clients" && window.initClientsPage) {
     window.initClientsPage();

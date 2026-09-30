@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/analytics.css" />
   <link rel="stylesheet" href="/linkedin.css" />
   <link rel="stylesheet" href="/linkedin-import.css" />
+  <link rel="stylesheet" href="/reports.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -59,6 +60,13 @@
           <path d="M8 10.5V16M8 7.8v.01M12 16v-3.2c0-1.4.9-2.3 2-2.3s2 .9 2 2.3V16M12 10.5V16" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
         <span class="sidebar-item-label">LinkedIn</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="reports">
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M6 3h9l4 4v14H6z" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M14 3v5h5M9 13h7M9 17h7M9 9h3" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="sidebar-item-label">Reports</span>
       </button>
       <button type="button" class="sidebar-item" data-view="clients">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -706,6 +714,10 @@
       <div id="linkedin-root" class="dash-page"></div>
     </div>
 
+    <div id="view-reports" class="app-view" hidden>
+      <div id="reports-root" class="dash-page"></div>
+    </div>
+
     <div id="view-clients" class="app-view" hidden>
       <div class="dash-page">
         <header class="dash-header">
@@ -832,5 +844,6 @@
   <script src="/linkedin-charts.js"></script>
   <script src="/linkedin.js"></script>
   <script src="/linkedin-import.js"></script>
+  <script src="/reports.js"></script>
 </body>
 </html>

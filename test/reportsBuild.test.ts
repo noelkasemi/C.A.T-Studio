@@ -46,3 +46,11 @@ test("buildMonthlyReport: a failing source degrades to an unavailable section wi
 test("buildMonthlyReport: rejects a malformed month", async () => {
   await assert.rejects(() => buildMonthlyReport(client, "2026-13", collectors()), /month/i);
 });
+
+import { reasonFor } from "../src/reports/build.js";
+
+test("reasonFor: platform outages read as temporary, not as raw error dumps", () => {
+  assert.match(reasonFor(new Error('Mailchimp API GET /campaigns returned 503: {"type":"akamai_error_message"}')), /temporarily unavailable/i);
+  assert.match(reasonFor(new Error("Kit API returned 502: bad gateway")), /temporarily unavailable/i);
+  assert.match(reasonFor(new Error("something odd")), /something odd/);
+});

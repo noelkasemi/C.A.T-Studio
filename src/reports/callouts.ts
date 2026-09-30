@@ -9,12 +9,13 @@ export function pctChange(cur: number | null, prev: number | null): number | nul
 }
 
 const trim = (s: string) => s.replace(/\.0$/, "");
+const trimZeros = (s: string) => (s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s);
 
 export function fmtMetric(v: number | null, format: Format): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   switch (format) {
     case "pct":
-      return `${trim((v * 100).toFixed(1))}%`;
+      return `${trimZeros(v * 100 < 10 ? (v * 100).toFixed(2) : (v * 100).toFixed(1))}%`;
     case "position":
       return trim(v.toFixed(1));
     case "seconds": {

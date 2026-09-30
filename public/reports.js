@@ -11,9 +11,12 @@
 
   // ---------- formatting (mirrors src/reports/callouts.ts) ----------
   const trim = (s) => s.replace(/\.0$/, "");
+  const trimZeros = (s) => (s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s);
+  // Two decimals under 10% so small rates (a 0.98% click rate) keep their precision.
+  const pct1 = (v) => `${trimZeros(v * 100 < 10 ? (v * 100).toFixed(2) : (v * 100).toFixed(1))}%`;
   function fmtMetric(v, format) {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-    if (format === "pct") return `${trim((v * 100).toFixed(1))}%`;
+    if (format === "pct") return pct1(v);
     if (format === "position") return trim(v.toFixed(1));
     if (format === "seconds") {
       const t = Math.round(v);
@@ -21,7 +24,7 @@
     }
     return Math.round(v).toLocaleString("en-US");
   }
-  const pctText = (x) => (x === null || x === undefined ? "—" : `${trim((x * 100).toFixed(1))}%`);
+  const pctText = (x) => (x === null || x === undefined ? "—" : pct1(x));
   const safeUrl = (u) => (/^https?:\/\//i.test(String(u)) ? u : "#");
   const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
 
@@ -229,7 +232,7 @@
 
   function newsletterHtml(s, r) {
     const rows = s.sends.map((x) => [
-      `<span class="rp-subject" title="${esc(x.subject)}">${esc(x.subject)}${x.variants > 1 ? ` <em class="rp-tag">${x.variants} audiences</em>` : ""}</span><span class="rp-sub">${shortDate(x.sendAt)}</span>`,
+      `<span class="rp-subject" title="${esc(x.subject)}">${esc(x.subject)}</span><span class="rp-sub">${shortDate(x.sendAt)}${x.variants > 1 ? ` · ${x.variants} audiences` : ""}</span>`,
       x.recipients === null ? "—" : fmt(x.recipients),
       x.openRate === null ? "—" : `<span class="rp-bar-cell">${pctText(x.openRate)}<i style="width:${Math.min(100, x.openRate * 100)}%"></i></span>`,
       x.clickRate === null ? "—" : pctText(x.clickRate),

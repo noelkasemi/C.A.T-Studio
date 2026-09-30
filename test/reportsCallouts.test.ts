@@ -14,7 +14,9 @@ test("pctChange: null when the baseline is missing or zero (no fabricated growth
 
 test("fmtMetric: each format, null renders a dash", () => {
   assert.equal(fmtMetric(1234567, "int"), "1,234,567");
-  assert.equal(fmtMetric(0.0546, "pct"), "5.5%");
+  assert.equal(fmtMetric(0.0546, "pct"), "5.46%"); // two decimals under 10% so small rates keep their precision
+  assert.equal(fmtMetric(0.0098, "pct"), "0.98%");
+  assert.equal(fmtMetric(0.5074, "pct"), "50.7%");
   assert.equal(fmtMetric(10.94, "position"), "10.9");
   assert.equal(fmtMetric(125, "seconds"), "2:05");
   assert.equal(fmtMetric(null, "int"), "—");

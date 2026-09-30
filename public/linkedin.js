@@ -433,6 +433,7 @@
   }
 
   window.lkRefresh = () => load();
+  window.lkGetSummary = () => state.summary;
   window.initLinkedinPage = function initLinkedinPage() {
     if (!built) build();
     load();

@@ -87,3 +87,22 @@ test("shapeLinkedin: per-person and page metrics from an explicit window; empty 
   assert.equal(none.available, false);
   assert.match(String(none.reason), /import/i);
 });
+
+test("shapeNewsletter: per-audience copies of one send (same subject, same day) count as one newsletter", () => {
+  const s = shapeNewsletter({
+    sends: [
+      send("a", "2026-09-23T13:00:00Z", 100, 0.6, 0.1), send("b", "2026-09-23T13:05:00Z", 300, 0.2, 0.02), send("c", "2026-09-23T13:10:00Z", 100, 0.4, 0.05),
+      { ...send("d", "2026-09-30T13:00:00Z", 50, 0.5, 0.1), subject: "Different subject" },
+    ].map((x) => (x.id === "d" ? x : { ...x, subject: "Weekly Wealth Navigator" })),
+    prevSends: [], window: { start: "2026-09-01", end: "2026-09-30" }, prevWindow: { start: "2026-08-01", end: "2026-08-31" },
+    sessionsBySendId: { a: 10, b: 5 }, subscribers: null, netGrowth: null,
+  });
+  const rows = s.sends as Array<{ subject: string; recipients: number; openRate: number; sessions: number | null; variants: number }>;
+  assert.equal(rows.length, 2);
+  assert.equal(metric(s, "sends").value, 2);
+  const grouped = rows.find((r) => r.subject === "Weekly Wealth Navigator")!;
+  assert.equal(grouped.variants, 3);
+  assert.equal(grouped.recipients, 500);
+  assert.equal(grouped.openRate, (100 * 0.6 + 300 * 0.2 + 100 * 0.4) / 500);
+  assert.equal(grouped.sessions, 15);
+});

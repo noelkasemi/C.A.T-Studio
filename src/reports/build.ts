@@ -4,7 +4,7 @@ import { Ga4NoPropertyError, Ga4NotConnectedError } from "../ga4/ga4Auth.js";
 import { todayIso } from "../linkedin/dates.js";
 import { brandFor } from "./brand.js";
 import { buildCallouts, pickHighlights } from "./callouts.js";
-import { monthWindows, type MonthWindows } from "./period.js";
+import { monthLabel, monthWindows, type MonthWindows } from "./period.js";
 import type { Report, Section } from "./types.js";
 
 export type Collector = (client: Client, w: MonthWindows, today: string) => Promise<Section>;
@@ -37,6 +37,7 @@ export async function buildMonthlyReport(client: Client, month: string, collecto
   return {
     month: w.month,
     monthLabel: w.label,
+    compare: { priorLabel: monthLabel(w.prior.month), yoyLabel: monthLabel(w.yoy.month) },
     client: { id: client.id, name: client.name, website: client.website ?? null },
     brand: brandFor(client),
     generatedAt: now.toISOString(),

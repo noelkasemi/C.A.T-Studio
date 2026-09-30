@@ -71,3 +71,8 @@ test("risingQueries: biggest impression gains vs the prior month, new queries co
   const r = risingQueries(cur, prior, 5);
   assert.deepEqual(r.map((x) => [x.query, x.gain, x.priorImpressions]), [["b", 300, 0], ["a", 10, 90]]);
 });
+
+test("metricCallout: when the year-over-year direction differs, the clause says 'though'", () => {
+  const c = metricCallout("traffic", m({ key: "e", label: "Engaged sessions", value: 530, prior: 328, yoy: 799 }))!;
+  assert.match(c.text, /rose 61\.6% to 530 \(from 328\), though down 33\.7% year over year\.$/);
+});

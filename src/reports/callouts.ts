@@ -43,7 +43,8 @@ export function metricCallout(section: SectionId, m: Metric): Callout | null {
   const yc = pctChange(m.value, m.yoy);
   if (yc !== null && Math.abs(yc) >= 0.1) {
     const yGood = lowerIsBetter ? yc < 0 : yc > 0;
-    text += lowerIsBetter ? `, ${yGood ? "better" : "worse"} than a year ago (${fmtMetric(m.yoy, m.format)})` : `, ${yc > 0 ? "up" : "down"} ${pctText(yc)} year over year`;
+    const sameWay = yc > 0 === rising;
+    text += lowerIsBetter ? `, ${yGood ? "better" : "worse"} than a year ago (${fmtMetric(m.yoy, m.format)})` : `,${sameWay ? "" : " though"} ${yc > 0 ? "up" : "down"} ${pctText(yc)} year over year`;
   }
   return { id: `${section}:${m.key}`, section, tone: good ? "up" : "down", text: `${text}.`, score: Math.min(Math.abs(ch), 5) };
 }

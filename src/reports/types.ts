@@ -22,6 +22,8 @@ export type Section = {
 export type Report = {
   month: string;
   monthLabel: string;
+  /** Labels of the two comparison periods, e.g. "August 2026" and "September 2025". */
+  compare: { priorLabel: string; yoyLabel: string };
   client: { id: string; name: string; website: string | null };
   brand: { accent: string; logoUrl: string | null };
   generatedAt: string;

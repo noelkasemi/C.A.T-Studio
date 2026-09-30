@@ -60,6 +60,23 @@ export function shapeSearch(i: { totalsCur: GscRow[]; totalsPrior: GscRow[]; tot
 type Send = { id: string; subject: string; sendAt: string | null; recipients?: number; openRate?: number; clickRate?: number };
 type Win = { start: string; end: string };
 
+/** Per-audience copies of one send (same subject, same day) are one newsletter: recipients add up, rates stay recipient-weighted. */
+function groupSends(sends: Send[]): Array<Send & { variants: number; memberIds: string[] }> {
+  const groups = new Map<string, Send[]>();
+  for (const s of sends) {
+    const key = `${(s.sendAt ?? "").slice(0, 10)}|${s.subject.trim().toLowerCase()}`;
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  return [...groups.values()].map((g) => ({
+    ...g[0],
+    recipients: g.some((x) => x.recipients !== undefined) ? g.reduce((a, x) => a + (x.recipients ?? 0), 0) : undefined,
+    openRate: avgRate(g, "openRate") ?? undefined,
+    clickRate: avgRate(g, "clickRate") ?? undefined,
+    variants: g.length,
+    memberIds: g.map((x) => x.id),
+  }));
+}
+
 const inWindow = (sendAt: string | null, w: Win) => !!sendAt && sendAt.slice(0, 10) >= w.start && sendAt.slice(0, 10) <= w.end;
 
 /** Recipient-weighted average when recipient counts exist, else a plain average. */
@@ -72,21 +89,22 @@ function avgRate(sends: Send[], key: "openRate" | "clickRate"): number | null {
 }
 
 export function shapeNewsletter(i: { sends: Send[]; prevSends: Send[]; window: Win; prevWindow: Win; sessionsBySendId: Record<string, number>; subscribers: number | null; netGrowth: number | null }): Section {
-  const cur = i.sends.filter((s) => inWindow(s.sendAt, i.window)).sort((a, b) => (a.sendAt ?? "").localeCompare(b.sendAt ?? ""));
-  const prev = i.prevSends.filter((s) => inWindow(s.sendAt, i.prevWindow));
+  const cur = groupSends(i.sends.filter((s) => inWindow(s.sendAt, i.window))).sort((a, b) => (a.sendAt ?? "").localeCompare(b.sendAt ?? ""));
+  const prev = groupSends(i.prevSends.filter((s) => inWindow(s.sendAt, i.prevWindow)));
   if (cur.length === 0) return { id: "newsletter", title: "Newsletters", available: false, reason: "No newsletters were sent this month.", metrics: [] };
-  const sessionsKnown = cur.filter((s) => s.id in i.sessionsBySendId);
+  const sessionsOf = (s: { memberIds: string[] }): number | null => (s.memberIds.some((id) => id in i.sessionsBySendId) ? s.memberIds.reduce((a, id) => a + (i.sessionsBySendId[id] ?? 0), 0) : null);
+  const sessionsKnown = cur.filter((s) => sessionsOf(s) !== null);
   return {
     id: "newsletter", title: "Newsletters", available: true,
     metrics: [
       metric("sends", "Newsletters sent", cur.length, prev.length || null, null, "int"),
       metric("openRate", "Avg. open rate", avgRate(cur, "openRate"), avgRate(prev, "openRate"), null, "pct"),
       metric("clickRate", "Avg. click rate", avgRate(cur, "clickRate"), avgRate(prev, "clickRate"), null, "pct"),
-      metric("sessions", "Site sessions from newsletters", sessionsKnown.length ? sessionsKnown.reduce((a, s) => a + i.sessionsBySendId[s.id], 0) : null, null, null, "int"),
+      metric("sessions", "Site sessions from newsletters", sessionsKnown.length ? sessionsKnown.reduce((a, s) => a + (sessionsOf(s) ?? 0), 0) : null, null, null, "int"),
       metric("subscribers", "Subscribers", i.subscribers, null, null, "int"),
       metric("netGrowth", "Net subscriber growth", i.netGrowth, null, null, "int"),
     ],
-    sends: cur.map((s) => ({ id: s.id, subject: s.subject.trim(), sendAt: s.sendAt, recipients: s.recipients ?? null, openRate: s.openRate ?? null, clickRate: s.clickRate ?? null, sessions: s.id in i.sessionsBySendId ? i.sessionsBySendId[s.id] : null })),
+    sends: cur.map((s) => ({ id: s.id, subject: s.subject.trim(), sendAt: s.sendAt, recipients: s.recipients ?? null, openRate: s.openRate ?? null, clickRate: s.clickRate ?? null, sessions: sessionsOf(s), variants: s.variants })),
   };
 }
 

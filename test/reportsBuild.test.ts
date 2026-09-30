@@ -21,6 +21,7 @@ test("buildMonthlyReport: four sections, call-outs, at most four highlights, bra
   const r = await buildMonthlyReport(client, "2026-09", collectors(), new Date("2026-10-05T12:00:00Z"));
   assert.deepEqual(r.sections.map((s) => s.id), ["traffic", "search", "newsletter", "linkedin"]);
   assert.equal(r.monthLabel, "September 2026");
+  assert.deepEqual(r.compare, { priorLabel: "August 2026", yoyLabel: "September 2025" });
   assert.equal(r.brand.accent, "#00548b");
   assert.ok(r.callouts.length >= 5);
   assert.equal(r.highlights.length, 4);

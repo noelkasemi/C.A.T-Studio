@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const storePath = () => process.env.REPORTS_STORE_PATH || path.join(__dirname, "..", "..", "data", "reports.json");
 
 export type Draft = { hidden: string[]; callouts: Record<string, string>; notes: Record<string, string>; updatedAt: string };
-const SECTIONS = ["traffic", "search", "newsletter", "linkedin"];
+const SECTIONS = ["summary", "traffic", "search", "newsletter", "linkedin"];
 const KEY_MAX = 80, CALLOUT_MAX = 1000, NOTE_MAX = 5000, CALLOUTS_MAX = 60;
 
 /** Whatever the browser sends, only known section ids and capped strings survive. */

@@ -109,12 +109,18 @@
   @page { size: A4; margin: 12mm; }
   html, body, .app-shell { background: #fff !important; display: block !important; height: auto !important; overflow: visible !important; }
   #app-sidebar, .rp-toolbar, .rp-unavailable, .rp-reset { display: none !important; }
-  .app-view, .dash-page, #reports-root { padding: 0 !important; margin: 0 !important; max-width: none !important; height: auto !important; overflow: visible !important; display: block !important; }
+  /* Only the report prints: every other view stays hidden (the display rule below must not override [hidden]). */
+  .app-view:not(#view-reports) { display: none !important; }
+  #view-reports, #view-reports .dash-page, #reports-root { padding: 0 !important; margin: 0 !important; max-width: none !important; height: auto !important; overflow: visible !important; display: block !important; }
   .rp-paper { box-shadow: none; border-radius: 0; max-width: none; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rp-cover { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rp-section { break-inside: avoid-page; padding-left: 4mm; padding-right: 4mm; }
   .rp-card, .rp-tile, .rp-callout { break-inside: avoid; }
   .rp-note:placeholder-shown { display: none; }
-  .rp-note { border: 0; background: none; padding: 0; resize: none; }
+  .rp-note { border: 0; background: none; padding: 0; resize: none; overflow: visible; }
+  .rp-banner { display: none; }
   .rp-callout span[contenteditable]:focus { box-shadow: none; }
 }
+
+.rp-note { overflow: hidden; }
+.rp-banner { margin: 0; padding: 10px 40px; background: #fff6df; color: #7a5200; border-bottom: 1px solid #f0d9a0; font-size: 13px; }

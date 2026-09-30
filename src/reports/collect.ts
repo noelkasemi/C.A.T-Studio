@@ -10,7 +10,7 @@ import { addDays, daysBetween } from "../linkedin/dates.js";
 import { loadStore, getClientData } from "../linkedin/store.js";
 import { buildLinkedinForWindow } from "../linkedin/summary.js";
 import { isPartial, type DateRange } from "./period.js";
-import { shapeLinkedin, shapeNewsletter, shapeSearch, shapeTraffic } from "./shape.js";
+import { shapeLinkedin, shapeNewsletter, shapeSearch, shapeTraffic, toFraction } from "./shape.js";
 import type { Collector, Collectors } from "./build.js";
 
 // ---------- GA4 ----------
@@ -56,7 +56,16 @@ const search: Collector = async (client, w, today) => {
 // ---------- Newsletters ----------
 const newsletter: Collector = async (client, w, today) => {
   // The Dashboard's cached list of real sends (test sends already filtered) — shared, so building a report doesn't re-hit the platform.
-  const sends = (await fetchDashboardSends()).map((b) => ({ id: b.id, subject: b.subject, sendAt: b.send_at, recipients: b.stats.recipients, openRate: b.stats.open_rate, clickRate: b.stats.click_rate }));
+  const platform = sendPlatformFor(client);
+  const sends = (await fetchDashboardSends()).map((b) => ({
+    id: b.id, subject: b.subject, sendAt: b.send_at, recipients: b.stats.recipients,
+    openRate: toFraction(platform, b.stats.open_rate),
+    // A send whose platform gave no click rate has no click rate — it is not a 0% one.
+    clickRate: b.stats.click_rate_known === false ? undefined : toFraction(platform, b.stats.click_rate),
+  }));
+  // The list is only the most recent sends; when it looks full, its oldest date is how far back the report can count.
+  const dated = sends.map((x) => x.sendAt.slice(0, 10)).filter(Boolean).sort();
+  const historyStart = sends.length >= 20 ? dated[0] ?? null : null;
   // A Kit client without OAuth tokens is served through the Claude CLI connector: every extra call there spends usage, so
   // subscriber totals and growth are only fetched for direct-API connections.
   const viaCli = sendPlatformFor(client) === "Kit" && !client.kitTokens;
@@ -78,7 +87,8 @@ const newsletter: Collector = async (client, w, today) => {
   }
   // The adapters only offer "last N days" growth, so it's exact only while the report month is (nearly) current.
   let netGrowth: number | null = null;
-  if (!viaCli && today <= addDays(w.current.end, 3)) {
+  // Growth is "since the month started" up to today, so it only describes the month while that month is current.
+  if (!viaCli && today <= w.current.end) {
     try {
       const g = await adapter.getGrowthStats(Math.max(1, daysBetween(w.current.start, today) + 1));
       netGrowth = g.newSubscribers - g.cancellations;
@@ -89,14 +99,14 @@ const newsletter: Collector = async (client, w, today) => {
   return shapeNewsletter({
     sends,
     prevSends: sends,
-    window: w.current, prevWindow: w.prior, sessionsBySendId, subscribers, netGrowth,
+    window: w.current, prevWindow: w.prior, sessionsBySendId, subscribers, netGrowth, historyStart,
   });
 };
 
 // ---------- LinkedIn ----------
 const linkedin: Collector = async (client, w) => {
   const cd = getClientData(await loadStore(), client.id, client.name);
-  return shapeLinkedin(buildLinkedinForWindow(cd, { from: w.current.start, to: w.current.end, priorFrom: w.prior.start, priorTo: w.prior.end }));
+  return shapeLinkedin(buildLinkedinForWindow(cd, { from: w.current.start, to: w.current.end, priorFrom: w.prior.start, priorTo: w.prior.end, strict: true }));
 };
 
 export const collectors: Collectors = { traffic, search, newsletter, linkedin };

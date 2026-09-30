@@ -106,3 +106,26 @@ test("shapeNewsletter: per-audience copies of one send (same subject, same day) 
   assert.equal(grouped.openRate, (100 * 0.6 + 300 * 0.2 + 100 * 0.4) / 500);
   assert.equal(grouped.sessions, 15);
 });
+
+import { toFraction } from "../src/reports/shape.js";
+
+test("toFraction: Kit reports percents (55.17), Mailchimp fractions (0.5517) — the report always works in fractions", () => {
+  assert.equal(toFraction("Kit", 55.17), 0.5517);
+  assert.equal(toFraction("Kit", 0.8), 0.008); // a 0.8% click rate is NOT 80%
+  assert.equal(toFraction("Mailchimp", 0.5517), 0.5517);
+  assert.equal(toFraction("Kit", undefined), undefined);
+  assert.equal(toFraction("Mailchimp", Number.NaN), undefined);
+});
+
+test("shapeNewsletter: a month older than the fetched send history is unavailable, and a partly-covered prior month gives no baseline", () => {
+  const base = { prevWindow: { start: "2026-08-01", end: "2026-08-31" }, sessionsBySendId: {}, subscribers: null, netGrowth: null, prevSends: [send("9", "2026-08-20T13:00:00Z", 100, 0.4, 0.1)] };
+  const tooOld = shapeNewsletter({ ...base, sends: [send("1", "2026-08-20T13:00:00Z", 100, 0.5, 0.1)], window: { start: "2026-07-01", end: "2026-07-31" }, historyStart: "2026-08-20" });
+  assert.equal(tooOld.available, false);
+  assert.match(String(tooOld.reason), /history|reach/i);
+  const partialPrior = shapeNewsletter({ ...base, sends: [send("2", "2026-09-05T13:00:00Z", 100, 0.5, 0.1)], window: { start: "2026-09-01", end: "2026-09-30" }, historyStart: "2026-08-20" });
+  assert.equal(partialPrior.available, true);
+  assert.equal(metric(partialPrior, "sends").prior, null);
+  assert.equal(metric(partialPrior, "openRate").prior, null);
+  const complete = shapeNewsletter({ ...base, sends: [send("2", "2026-09-05T13:00:00Z", 100, 0.5, 0.1)], window: { start: "2026-09-01", end: "2026-09-30" }, historyStart: null });
+  assert.equal(metric(complete, "sends").prior, 1);
+});

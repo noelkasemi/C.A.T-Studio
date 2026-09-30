@@ -49,3 +49,11 @@ test("drafts: month must be YYYY-MM", async () => {
   await assert.rejects(() => getDraft("c1", "September"), /month/i);
   delete process.env.REPORTS_STORE_PATH;
 });
+
+test("drafts: overlapping saves are serialised — none is lost and none corrupts the file", async () => {
+  await tmpStore();
+  const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`);
+  await Promise.all(months.map((m, i) => saveDraft(i % 2 ? "c1" : "c2", m, { hidden: [], callouts: {}, notes: { summary: `note ${m}` } })));
+  for (const [i, m] of months.entries()) assert.equal((await getDraft(i % 2 ? "c1" : "c2", m)).notes.summary, `note ${m}`);
+  delete process.env.REPORTS_STORE_PATH;
+});

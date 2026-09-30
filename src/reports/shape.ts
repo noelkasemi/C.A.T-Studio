@@ -57,6 +57,12 @@ export function shapeSearch(i: { totalsCur: GscRow[]; totalsPrior: GscRow[]; tot
 }
 
 // ---------- newsletters ----------
+/** Kit reports rates as percents (55.17), Mailchimp as fractions (0.5517); the report always works in fractions. */
+export function toFraction(platform: "Kit" | "Mailchimp", raw: number | undefined): number | undefined {
+  if (raw === undefined || !Number.isFinite(raw)) return undefined;
+  return platform === "Kit" ? raw / 100 : raw;
+}
+
 type Send = { id: string; subject: string; sendAt: string | null; recipients?: number; openRate?: number; clickRate?: number };
 type Win = { start: string; end: string };
 
@@ -88,7 +94,12 @@ function avgRate(sends: Send[], key: "openRate" | "clickRate"): number | null {
   return rows.reduce((a, s) => a + (s[key] as number), 0) / rows.length;
 }
 
-export function shapeNewsletter(i: { sends: Send[]; prevSends: Send[]; window: Win; prevWindow: Win; sessionsBySendId: Record<string, number>; subscribers: number | null; netGrowth: number | null }): Section {
+export function shapeNewsletter(i: { sends: Send[]; prevSends: Send[]; window: Win; prevWindow: Win; sessionsBySendId: Record<string, number>; subscribers: number | null; netGrowth: number | null; historyStart?: string | null }): Section {
+  // The platform list is only the most recent sends. A month that starts before it can't be counted, and a prior month that does can't be compared.
+  if (i.historyStart && i.window.start < i.historyStart) {
+    return { id: "newsletter", title: "Newsletters", available: false, reason: `Newsletter history only reaches back to ${i.historyStart}, so this month can't be counted reliably.`, metrics: [] };
+  }
+  const priorKnown = !(i.historyStart && i.prevWindow.start < i.historyStart);
   const cur = groupSends(i.sends.filter((s) => inWindow(s.sendAt, i.window))).sort((a, b) => (a.sendAt ?? "").localeCompare(b.sendAt ?? ""));
   const prev = groupSends(i.prevSends.filter((s) => inWindow(s.sendAt, i.prevWindow)));
   if (cur.length === 0) return { id: "newsletter", title: "Newsletters", available: false, reason: "No newsletters were sent this month.", metrics: [] };
@@ -97,11 +108,11 @@ export function shapeNewsletter(i: { sends: Send[]; prevSends: Send[]; window: W
   return {
     id: "newsletter", title: "Newsletters", available: true,
     metrics: [
-      metric("sends", "Newsletters sent", cur.length, prev.length || null, null, "int"),
-      metric("openRate", "Avg. open rate", avgRate(cur, "openRate"), avgRate(prev, "openRate"), null, "pct"),
-      metric("clickRate", "Avg. click rate", avgRate(cur, "clickRate"), avgRate(prev, "clickRate"), null, "pct"),
+      metric("sends", "Newsletters sent", cur.length, priorKnown ? prev.length || null : null, null, "int"),
+      metric("openRate", "Avg. open rate", avgRate(cur, "openRate"), priorKnown ? avgRate(prev, "openRate") : null, null, "pct"),
+      metric("clickRate", "Avg. click rate", avgRate(cur, "clickRate"), priorKnown ? avgRate(prev, "clickRate") : null, null, "pct"),
       metric("sessions", "Site sessions from newsletters", sessionsKnown.length ? sessionsKnown.reduce((a, s) => a + (sessionsOf(s) ?? 0), 0) : null, null, null, "int"),
-      metric("subscribers", "Subscribers", i.subscribers, null, null, "int"),
+      metric("subscribers", "Subscribers (today)", i.subscribers, null, null, "int"),
       metric("netGrowth", "Net subscriber growth", i.netGrowth, null, null, "int"),
     ],
     sends: cur.map((s) => ({ id: s.id, subject: s.subject.trim(), sendAt: s.sendAt, recipients: s.recipients ?? null, openRate: s.openRate ?? null, clickRate: s.clickRate ?? null, sessions: sessionsOf(s), variants: s.variants })),

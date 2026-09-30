@@ -22,6 +22,8 @@ export type Section = {
 export type Report = {
   month: string;
   monthLabel: string;
+  /** The month isn't over: comparisons against complete months would mislead, so no call-outs are generated. */
+  monthToDate: boolean;
   /** Labels of the two comparison periods, e.g. "August 2026" and "September 2025". */
   compare: { priorLabel: string; yoyLabel: string };
   client: { id: string; name: string; website: string | null };

@@ -54,7 +54,8 @@ export type BroadcastStat = {
   id: string;
   subject: string;
   send_at: string;
-  stats: { click_rate: number; open_rate?: number; recipients?: number };
+  /** `click_rate_known` is false when the platform sent no click rate (click_rate is then a placeholder 0, not a real 0%). */
+  stats: { click_rate: number; open_rate?: number; recipients?: number; click_rate_known?: boolean };
 };
 
 function toBroadcastStat(s: PlatformSend): BroadcastStat {
@@ -62,7 +63,7 @@ function toBroadcastStat(s: PlatformSend): BroadcastStat {
     id: s.id,
     subject: s.subject,
     send_at: s.sendAt ?? "",
-    stats: { click_rate: s.clickRate ?? 0, open_rate: s.openRate, recipients: s.recipients },
+    stats: { click_rate: s.clickRate ?? 0, open_rate: s.openRate, recipients: s.recipients, click_rate_known: s.clickRate !== undefined },
   };
 }
 

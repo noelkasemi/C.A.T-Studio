@@ -34,10 +34,13 @@ export async function buildMonthlyReport(client: Client, month: string, collecto
     }
   };
   const sections = await Promise.all((["traffic", "search", "newsletter", "linkedin"] as const).map(run));
-  const callouts = buildCallouts(sections);
+  // A month still in progress would read as a collapse against a full prior month — no generated claims for it.
+  const monthToDate = w.current.end >= today;
+  const callouts = monthToDate ? [] : buildCallouts(sections);
   return {
     month: w.month,
     monthLabel: w.label,
+    monthToDate,
     compare: { priorLabel: monthLabel(w.prior.month), yoyLabel: monthLabel(w.yoy.month) },
     client: { id: client.id, name: client.name, website: client.website ?? null },
     brand: brandFor(client),

@@ -107,3 +107,24 @@ test("prior values need real coverage: data that only starts inside the prior wi
   cd.page.daily["2026-08-02"] = day(100);
   assert.equal(buildLinkedinForWindow(cd, win).page.kpis.impressions.prior, 131);
 });
+
+test("strict windows (reports): partly-covered months show no totals, and top posts are limited to the month", () => {
+  const cd = emptyClient([{ id: "p", name: "P", aliases: [] }]);
+  const day = (n: number) => ({ impressionsTotal: n, impressionsOrganic: n, uniqueImpressions: 1, clicks: 0, reactions: 0, comments: 0, reposts: 0, engagementRate: 0.1 });
+  const post = (link: string, createdAt: string | null, impressions: number) => ({ link, title: link, type: "", postedBy: "", createdAt, audience: "", impressions, views: null, clicks: null, ctr: null, likes: null, comments: null, reposts: null, follows: null, engagementRate: null, contentType: "" });
+  cd.page.daily = { "2026-09-10": day(5), "2026-09-20": day(7) };
+  cd.page.posts = { a: post("a", "2026-09-05", 10), b: post("b", "2026-06-01", 999), c: post("c", null, 500) };
+  cd.persons["p"] = { ...emptyPerson(), daily: { "2026-09-10": { impressions: 5, engagements: 0 } }, posts: { x: { url: "x", publishedAt: "2026-09-02", impressions: 5, asOf: "2026-09-30" }, y: { url: "y", publishedAt: "2026-01-02", impressions: 900, asOf: "2026-09-30" } } };
+  const loose = { from: "2026-09-01", to: "2026-09-30", priorFrom: "2026-08-01", priorTo: "2026-08-31" };
+  const relaxed = buildLinkedinForWindow(cd, loose);
+  assert.equal(relaxed.page.kpis.impressions.value, 12); // the LinkedIn view keeps partial sums
+  const strict = buildLinkedinForWindow(cd, { ...loose, strict: true });
+  assert.equal(strict.page.kpis.impressions.value, null); // data covers only Sep 10–20 of September
+  assert.equal(strict.profile["p"].kpis.impressions.value, null);
+  assert.equal(strict.page.best?.link, "a");
+  assert.deepEqual(strict.profile["p"].topPosts.byImpressions.map((x) => x.url), ["x"]);
+  // fully covered month → totals appear
+  cd.page.daily["2026-09-01"] = day(1);
+  cd.page.daily["2026-09-30"] = day(1);
+  assert.equal(buildLinkedinForWindow(cd, { ...loose, strict: true }).page.kpis.impressions.value, 14);
+});

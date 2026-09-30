@@ -4,7 +4,7 @@
   const { combo, line, hbars, esc, fmt } = window.lkCharts;
 
   const SECTION_ORDER = ["traffic", "search", "newsletter", "linkedin"];
-  const state = { month: null, months: [], data: null, draft: null, hiddenBySeq: 0 };
+  const state = { month: null, months: [], data: null, draft: null };
   let seq = 0;
   let built = false;
   let saveTimer = null;
@@ -107,6 +107,10 @@
       const m = await getJson("/api/reports/months");
       if (token !== seq) return;
       state.months = m.ok ? m.months : [];
+      if (state.months.length === 0) {
+        stage.innerHTML = `<div class="dash-card rp-error"><h2 class="dash-empty-title">Couldn't load the month list</h2><p class="dash-empty-body">${esc(m.error || "Try again in a moment.")}</p></div>`;
+        return;
+      }
       const sel = root.querySelector("#rp-month");
       // Default to the last completed month — the one a client report is normally about.
       state.month = state.month || (state.months[1] ?? state.months[0])?.month;
@@ -160,6 +164,7 @@
         <div class="rp-cover-text"><span class="rp-eyebrow">Monthly marketing report</span><h1>${esc(r.client.name)}</h1><p>${esc(r.monthLabel)}</p></div>
         <div class="rp-cover-meta"><span>Prepared</span><b>${new Date(r.generatedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</b></div>
       </header>
+      ${r.monthToDate ? `<p class="rp-banner"><b>Month to date.</b> This month isn't over yet, so no comparisons or call-outs are generated — numbers will keep growing.</p>` : ""}
       ${summaryHtml(r, secs)}
       ${secs.map((s) => sectionHtml(s, r)).join("")}
       <footer class="rp-foot">Compared with ${esc(r.compare.priorLabel)} and ${esc(r.compare.yoyLabel)} where the source has that history. Figures come straight from Google Analytics, Search Console, the newsletter platform and the LinkedIn tracker.</footer>
@@ -319,14 +324,23 @@
         scheduleSave();
       }),
     );
-    root.querySelectorAll("[data-note]").forEach((ta) =>
+    root.querySelectorAll("[data-note]").forEach((ta) => {
+      autosize(ta);
       ta.addEventListener("input", () => {
+        autosize(ta);
         if (ta.value.trim()) state.draft.notes[ta.dataset.note] = ta.value;
         else delete state.draft.notes[ta.dataset.note];
         scheduleSave();
-      }),
-    );
+      });
+    });
   }
+
+  // Notes grow with their text so nothing is clipped on screen or in the PDF.
+  function autosize(ta) {
+    ta.style.height = "auto";
+    ta.style.height = `${ta.scrollHeight + 2}px`;
+  }
+  window.addEventListener("beforeprint", () => root.querySelectorAll("[data-note]").forEach(autosize));
 
   function scheduleSave() {
     setStatus("Unsaved changes…");

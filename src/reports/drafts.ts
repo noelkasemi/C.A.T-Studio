@@ -8,7 +8,7 @@ const storePath = () => process.env.REPORTS_STORE_PATH || path.join(__dirname, "
 
 export type Draft = { hidden: string[]; callouts: Record<string, string>; notes: Record<string, string>; updatedAt: string };
 const SECTIONS = ["summary", "traffic", "search", "newsletter", "linkedin"];
-const KEY_MAX = 80, CALLOUT_MAX = 1000, NOTE_MAX = 5000, CALLOUTS_MAX = 60;
+const KEY_MAX = 120, CALLOUT_MAX = 1000, NOTE_MAX = 5000, CALLOUTS_MAX = 60;
 
 /** Whatever the browser sends, only known section ids and capped strings survive. */
 export function sanitizeDraft(input: unknown): Draft {
@@ -48,14 +48,24 @@ export async function getDraft(clientId: string, month: string): Promise<Draft> 
   return (await load())[`${clientId}:${month}`] ?? { hidden: [], callouts: {}, notes: {}, updatedAt: "" };
 }
 
-export async function saveDraft(clientId: string, month: string, input: unknown): Promise<Draft> {
+// Saves run one at a time: each is load → change → write, so overlapping ones would lose updates or trample the temp file.
+let chain: Promise<unknown> = Promise.resolve();
+let tmpCounter = 0;
+
+export function saveDraft(clientId: string, month: string, input: unknown): Promise<Draft> {
+  const run = chain.then(() => doSave(clientId, month, input));
+  chain = run.catch(() => undefined);
+  return run;
+}
+
+async function doSave(clientId: string, month: string, input: unknown): Promise<Draft> {
   validMonth(month);
   const all = await load();
   const draft = sanitizeDraft(input);
   all[`${clientId}:${month}`] = draft;
   const file = storePath();
   await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${++tmpCounter}.tmp`;
   await writeFile(tmp, JSON.stringify(all), "utf-8");
   await rename(tmp, file);
   return draft;

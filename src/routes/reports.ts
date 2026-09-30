@@ -41,7 +41,8 @@ reportsRouter.put("/api/reports/draft", async (req, res) => {
   try {
     const client = await getActiveClient();
     // The client id the page was showing must still be the active one, or the edit would land on someone else's report.
-    if (typeof req.query.clientId === "string" && req.query.clientId !== client.id) return fail(res, new Error("The active client changed — reload the report before editing."), 409);
+    if (typeof req.query.clientId !== "string" || !req.query.clientId) return fail(res, new Error("clientId is required"), 400);
+    if (req.query.clientId !== client.id) return fail(res, new Error("The active client changed — reload the report before editing."), 409);
     res.json({ ok: true, clientId: client.id, draft: await saveDraft(client.id, req.query.month, req.body) });
   } catch (err) {
     fail(res, err);

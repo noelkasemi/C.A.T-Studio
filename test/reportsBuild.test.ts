@@ -54,3 +54,13 @@ test("reasonFor: platform outages read as temporary, not as raw error dumps", ()
   assert.match(reasonFor(new Error("Kit API returned 502: bad gateway")), /temporarily unavailable/i);
   assert.match(reasonFor(new Error("something odd")), /something odd/);
 });
+
+test("buildMonthlyReport: a month-to-date report makes no call-outs against complete months", async () => {
+  const mtd = await buildMonthlyReport(client, "2026-09", collectors(), new Date("2026-09-12T12:00:00Z"));
+  assert.equal(mtd.monthToDate, true);
+  assert.deepEqual(mtd.callouts, []);
+  assert.deepEqual(mtd.highlights, []);
+  const done = await buildMonthlyReport(client, "2026-09", collectors(), new Date("2026-10-05T12:00:00Z"));
+  assert.equal(done.monthToDate, false);
+  assert.ok(done.callouts.length > 0);
+});

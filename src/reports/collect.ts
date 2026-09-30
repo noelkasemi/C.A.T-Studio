@@ -1,0 +1,95 @@
+// Thin collectors: read the live sources for a month's windows and hand the rows to the pure shapers.
+import { GoogleAuthExpiredError } from "../google/googleOAuth.js";
+import { getValidGscAccessToken } from "../gsc/gscOAuth.js";
+import { queryGscSearchAnalytics } from "../gsc/gscApiClient.js";
+import { KPI_METRICS, computeKpis, getCampaignsForWindow, report } from "../ga4/ga4Data.js";
+import type { Ga4Row } from "../ga4/ga4ApiClient.js";
+import { getAdapterForClient } from "../platform/resolveAdapter.js";
+import { addDays, daysBetween } from "../linkedin/dates.js";
+import { loadStore, getClientData } from "../linkedin/store.js";
+import { buildLinkedinForWindow } from "../linkedin/summary.js";
+import { isPartial, type DateRange } from "./period.js";
+import { shapeLinkedin, shapeNewsletter, shapeSearch, shapeTraffic } from "./shape.js";
+import type { Collector, Collectors } from "./build.js";
+
+// ---------- GA4 ----------
+const ga = (r: DateRange) => ({ startDate: r.start, endDate: r.end });
+const kpisOrNull = (rows: Ga4Row[]) => (rows.length ? computeKpis(rows) : null);
+const isoFromGa = (d: string) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+
+const traffic: Collector = async (client, w, today) => {
+  const kpiReq = (r: DateRange) => report(client, { ...ga(r), dimensions: [], metrics: KPI_METRICS });
+  const channelReq = (r: DateRange) => report(client, { ...ga(r), dimensions: ["sessionDefaultChannelGroup"], metrics: KPI_METRICS, orderByMetric: "sessions", limit: 20 });
+  const [cur, prior, yoy, chCur, chPrior, daily, pages] = await Promise.all([
+    kpiReq(w.current), kpiReq(w.prior), kpiReq(w.yoy), channelReq(w.current), channelReq(w.prior),
+    report(client, { ...ga(w.current), dimensions: ["date"], metrics: ["sessions", "engagedSessions"], limit: 40 }),
+    report(client, { ...ga(w.current), dimensions: ["landingPage"], metrics: ["sessions", "engagedSessions", "keyEvents"], orderByMetric: "sessions", limit: 10 }),
+  ]);
+  const curKpis = kpisOrNull(cur);
+  if (!curKpis) return { id: "traffic", title: "Website traffic", available: false, reason: "Google Analytics recorded no traffic for this month.", metrics: [] };
+  const ch = (rows: Ga4Row[]) => rows.map((r) => ({ channel: r.dims[0], sessions: r.metrics[0], engagedSessions: r.metrics[1], keyEvents: r.metrics[2] }));
+  return shapeTraffic({
+    cur: curKpis, prior: kpisOrNull(prior), yoy: kpisOrNull(yoy),
+    channelsCur: ch(chCur), channelsPrior: ch(chPrior),
+    daily: daily.map((r) => ({ date: isoFromGa(r.dims[0]), sessions: r.metrics[0], engagedSessions: r.metrics[1] })).sort((a, b) => a.date.localeCompare(b.date)),
+    pages: pages.map((r) => ({ path: r.dims[0], sessions: r.metrics[0], engagedSessions: r.metrics[1], keyEvents: r.metrics[2] })),
+    partial: isPartial(w.current.end, today, 1),
+  });
+};
+
+// ---------- Search Console ----------
+const search: Collector = async (client, w, today) => {
+  const conn = client.gscConnection;
+  if (conn?.status === "expired") throw new GoogleAuthExpiredError();
+  if (!conn || conn.status !== "connected" || !conn.matchedSite) {
+    return { id: "search", title: "Search performance", available: false, reason: "Search Console isn't connected for this client (or no property matches the website).", metrics: [] };
+  }
+  const token = await getValidGscAccessToken(client);
+  const q = (r: DateRange, dimensions: string[], rowLimit?: number) => queryGscSearchAnalytics(token, conn.matchedSite!, { startDate: r.start, endDate: r.end, dimensions, rowLimit });
+  const [totalsCur, totalsPrior, totalsYoy, daily, pages, queriesCur, queriesPrior] = await Promise.all([
+    q(w.current, []), q(w.prior, []), q(w.yoy, []), q(w.current, ["date"], 40), q(w.current, ["page"], 10), q(w.current, ["query"], 250), q(w.prior, ["query"], 250),
+  ]);
+  return shapeSearch({ totalsCur, totalsPrior, totalsYoy, daily, pages, queriesCur, queriesPrior, partial: isPartial(w.current.end, today, 3) });
+};
+
+// ---------- Newsletters ----------
+const newsletter: Collector = async (client, w, today) => {
+  const adapter = getAdapterForClient(client);
+  const sends = await adapter.getRecentSends({ perPage: 60 });
+  const sessionsBySendId: Record<string, number> = {};
+  try {
+    const camp = await getCampaignsForWindow(client, ga(w.current));
+    for (const m of camp.matched) sessionsBySendId[m.send.id] = m.sessions;
+  } catch {
+    // GA4 not connected/expired: newsletter results still render, just without post-click sessions.
+  }
+  let subscribers: number | null = null;
+  try {
+    subscribers = await adapter.getSubscriberCount();
+  } catch {
+    subscribers = null;
+  }
+  // The adapters only offer "last N days" growth, so it's exact only while the report month is (nearly) current.
+  let netGrowth: number | null = null;
+  if (today <= addDays(w.current.end, 3)) {
+    try {
+      const g = await adapter.getGrowthStats(Math.max(1, daysBetween(w.current.start, today) + 1));
+      netGrowth = g.newSubscribers - g.cancellations;
+    } catch {
+      netGrowth = null;
+    }
+  }
+  return shapeNewsletter({
+    sends: sends.map((s) => ({ id: s.id, subject: s.subject, sendAt: s.sendAt, recipients: s.recipients, openRate: s.openRate, clickRate: s.clickRate })),
+    prevSends: sends.map((s) => ({ id: s.id, subject: s.subject, sendAt: s.sendAt, recipients: s.recipients, openRate: s.openRate, clickRate: s.clickRate })),
+    window: w.current, prevWindow: w.prior, sessionsBySendId, subscribers, netGrowth,
+  });
+};
+
+// ---------- LinkedIn ----------
+const linkedin: Collector = async (client, w) => {
+  const cd = getClientData(await loadStore(), client.id, client.name);
+  return shapeLinkedin(buildLinkedinForWindow(cd, { from: w.current.start, to: w.current.end, priorFrom: w.prior.start, priorTo: w.prior.end }));
+};
+
+export const collectors: Collectors = { traffic, search, newsletter, linkedin };

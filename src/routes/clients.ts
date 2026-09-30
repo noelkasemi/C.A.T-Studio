@@ -10,6 +10,7 @@ import {
   disconnectKit,
   disconnectMailchimp,
   disconnectGsc,
+  disconnectGa4,
   type ClientFormInput,
 } from "../clients/clientStore.js";
 import type { Client } from "../clients/types.js";
@@ -66,13 +67,14 @@ const DISCONNECT_HANDLERS: Record<string, (clientId: string) => Promise<Client>>
   kit: disconnectKit,
   mailchimp: disconnectMailchimp,
   gsc: disconnectGsc,
+  ga4: disconnectGa4,
 };
 
 /** Disconnects one platform from a client — clears its tokens/connection state so it can be reconnected (or a different platform picked) without deleting the client itself. */
 clientsRouter.post("/api/clients/:id/disconnect", async (req, res) => {
   const platform = typeof req.body?.platform === "string" ? req.body.platform : "";
   const handler = DISCONNECT_HANDLERS[platform];
-  if (!handler) return res.status(400).json({ ok: false, error: "platform must be one of: kit, mailchimp, gsc" });
+  if (!handler) return res.status(400).json({ ok: false, error: "platform must be one of: kit, mailchimp, gsc, ga4" });
   try {
     const client = await handler(req.params.id);
     res.json({ ok: true, client: toPublicClient(client) });

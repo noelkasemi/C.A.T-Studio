@@ -1,7 +1,7 @@
 import { Router, type Response } from "express";
 import { getActiveClient } from "../clients/clientStore.js";
 import { ga4ErrorResponse } from "../ga4/ga4Auth.js";
-import { discoverCampaigns } from "../ga4/ga4Data.js";
+import { discoverCampaigns, getOverview, getCampaigns, getPages, type Range } from "../ga4/ga4Data.js";
 
 export const ga4DataRouter = Router();
 
@@ -25,4 +25,12 @@ ga4DataRouter.get("/api/ga4/discovery", (req, res) =>
     const days = Math.min(365, Math.max(1, Number(req.query.days) || 90));
     return { rows: await discoverCampaigns(await getActiveClient(), days) };
   }),
+);
+
+const range = (v: unknown): Range => (v === "7d" || v === "90d" ? v : "28d");
+
+ga4DataRouter.get("/api/ga4/overview", (req, res) => withGa4(res, async () => getOverview(await getActiveClient(), range(req.query.range))));
+ga4DataRouter.get("/api/ga4/campaigns", (req, res) => withGa4(res, async () => getCampaigns(await getActiveClient(), range(req.query.range))));
+ga4DataRouter.get("/api/ga4/pages", (req, res) =>
+  withGa4(res, async () => getPages(await getActiveClient(), range(req.query.range), req.query.scope === "organic" ? "organic" : "all")),
 );

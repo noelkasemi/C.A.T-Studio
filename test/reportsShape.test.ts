@@ -75,7 +75,7 @@ test("shapeNewsletter: no sends in the month is unavailable, not zeros", () => {
 
 test("shapeLinkedin: per-person and page metrics from an explicit window; empty store is unavailable", () => {
   const cd = emptyClient([{ id: "john", name: "John", aliases: [] }]);
-  cd.persons["john"] = { ...emptyPerson(), daily: { "2026-09-10": { impressions: 100, engagements: 5 }, "2026-08-10": { impressions: 50, engagements: 1 } }, followerTotals: { "2026-09-30": 3903 }, newFollowers: { "2026-09-10": 4 } };
+  cd.persons["john"] = { ...emptyPerson(), daily: { "2026-09-10": { impressions: 100, engagements: 5 }, "2026-08-10": { impressions: 50, engagements: 1 }, "2026-08-01": { impressions: 0, engagements: 0 } }, followerTotals: { "2026-09-30": 3903 }, newFollowers: { "2026-09-10": 4 } };
   const win = { from: "2026-09-01", to: "2026-09-30", priorFrom: "2026-08-01", priorTo: "2026-08-31" };
   const s = shapeLinkedin(buildLinkedinForWindow(cd, win));
   assert.equal(s.available, true);

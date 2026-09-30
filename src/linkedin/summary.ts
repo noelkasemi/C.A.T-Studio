@@ -93,6 +93,17 @@ const sum = <T>(rec: Record<string, T>, from: Day | null, to: Day | null, pick: 
 const sumOrNull = <T>(rec: Record<string, T>, from: Day | null, to: Day | null, pick: (v: T) => number): number | null =>
   keysIn(rec, from, to).length === 0 ? null : sum(rec, from, to, pick);
 
+/**
+ * A prior-period sum, but only when the data really covers that period: an export that starts a couple of days
+ * before the prior window ends would otherwise read as "up 1500%". Coverage = the earliest record starts within
+ * `tolerance` days of the window's start.
+ */
+const priorSum = <T>(rec: Record<string, T>, from: Day | null, to: Day | null, pick: (v: T) => number, tolerance = 3): number | null => {
+  const keys = Object.keys(rec).sort();
+  if (from === null || keys.length === 0 || keys[0] > addDays(from, tolerance)) return null;
+  return sumOrNull(rec, from, to, pick);
+};
+
 const kpi = (value: number | null, prior: number | null): Kpi => ({ value, prior });
 const rate = (accepted: number, sent: number): number | null => (sent > 0 ? accepted / sent : null);
 const titleOf = (t: string): string => {
@@ -122,6 +133,7 @@ export function buildPersonSummary(p: Person, d: PersonData, range: Range, expli
   const { from, to, priorFrom, priorTo } = w;
 
   const sumDaily = (f: Day | null, t: Day | null, pick: (v: { impressions: number; engagements: number }) => number) => sumOrNull(d.daily, f, t, pick);
+  const priorDaily = (pick: (v: { impressions: number; engagements: number }) => number) => priorSum(d.daily, priorFrom, priorTo, pick);
 
   const totalsAt = (day: Day | null): number | null => (day ? reconstructFollowers(d.followerTotals, d.newFollowers, day, day)[0].total : null);
   const followerSeries = reconstructFollowers(d.followerTotals, d.newFollowers, from, to).map((x) => ({ ...x, added: d.newFollowers[x.date] ?? 0 }));
@@ -131,8 +143,10 @@ export function buildPersonSummary(p: Person, d: PersonData, range: Range, expli
   const mode: "daily" | "weekly" | "none" = dailyIn.length ? "daily" : batchesIn.length ? "weekly" : "none";
   const outreachSum = (f: Day | null, t: Day | null, which: "sent" | "accepted"): number | null =>
     mode === "daily" ? sumOrNull(d.outreachDaily, f, t, (v) => v[which]) : mode === "weekly" ? sumOrNull(d.outreachBatches, f, t, (v) => v[which]) : null;
+  const outreachPrior = (which: "sent" | "accepted"): number | null =>
+    mode === "daily" ? priorSum(d.outreachDaily, priorFrom, priorTo, (v) => v[which]) : mode === "weekly" ? priorSum(d.outreachBatches, priorFrom, priorTo, (v) => v[which], 7) : null;
   const sent = outreachSum(from, to, "sent"), accepted = outreachSum(from, to, "accepted");
-  const sentP = outreachSum(priorFrom, priorTo, "sent"), acceptedP = outreachSum(priorFrom, priorTo, "accepted");
+  const sentP = outreachPrior("sent"), acceptedP = outreachPrior("accepted");
 
   const disc = d.discovery.filter((x) => x.to >= from && x.to <= to).sort((a, b) => (a.to < b.to ? 1 : -1))[0];
 
@@ -146,9 +160,9 @@ export function buildPersonSummary(p: Person, d: PersonData, range: Range, expli
     id: p.id, name: p.name, hasData: true, from, to,
     kpis: {
       followers: kpi(totalsAt(to), totalsAt(priorTo)),
-      newFollowers: kpi(sumOrNull(d.newFollowers, from, to, (v) => v), sumOrNull(d.newFollowers, priorFrom, priorTo, (v) => v)),
-      impressions: kpi(sumDaily(from, to, (v) => v.impressions), sumDaily(priorFrom, priorTo, (v) => v.impressions)),
-      engagements: kpi(sumDaily(from, to, (v) => v.engagements), sumDaily(priorFrom, priorTo, (v) => v.engagements)),
+      newFollowers: kpi(sumOrNull(d.newFollowers, from, to, (v) => v), priorSum(d.newFollowers, priorFrom, priorTo, (v) => v)),
+      impressions: kpi(sumDaily(from, to, (v) => v.impressions), priorDaily((v) => v.impressions)),
+      engagements: kpi(sumDaily(from, to, (v) => v.engagements), priorDaily((v) => v.engagements)),
       membersReached: kpi(disc ? disc.membersReached : null, null),
       sent: kpi(sent, sentP),
       accepted: kpi(accepted, acceptedP),
@@ -191,7 +205,7 @@ export function buildPageSummary(page: ClientLinkedin["page"], range: Range, exp
   if (!w) {
     return { hasData: posts.length > 0, from: null, to: null, kpis: { impressions: nullKpi, uniqueImpressions: nullKpi, clicks: nullKpi, reactions: nullKpi, comments: nullKpi, reposts: nullKpi, engagementRate: nullKpi }, series: [], posts, best };
   }
-  const both = (pick: (v: PageDay) => number) => kpi(sumOrNull(page.daily, w.from, w.to, pick), sumOrNull(page.daily, w.priorFrom, w.priorTo, pick));
+  const both = (pick: (v: PageDay) => number) => kpi(sumOrNull(page.daily, w.from, w.to, pick), priorSum(page.daily, w.priorFrom, w.priorTo, pick));
   const weighted = (f: Day | null, t: Day | null): number | null => {
     const days = keysIn(page.daily, f, t).map((k) => page.daily[k]).filter((v) => v.engagementRate !== null);
     const imp = days.reduce((a, v) => a + v.impressionsTotal, 0);

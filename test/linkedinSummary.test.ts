@@ -93,3 +93,17 @@ test("buildLinkedinForWindow: an explicit window gives the same numbers as the r
   assert.equal(empty.profile["john"].kpis.impressions.value, null);
   assert.equal(empty.page.kpis.impressions.value, null);
 });
+
+test("prior values need real coverage: data that only starts inside the prior window doesn't produce a comparison", () => {
+  const cd = emptyClient([{ id: "p", name: "P", aliases: [] }]);
+  const day = (impressionsTotal: number) => ({ impressionsTotal, impressionsOrganic: impressionsTotal, uniqueImpressions: 1, clicks: 0, reactions: 0, comments: 0, reposts: 0, engagementRate: null });
+  cd.page.daily = { "2026-08-30": day(15), "2026-08-31": day(16), "2026-09-10": day(500) };
+  cd.persons["p"] = { ...emptyPerson(), daily: { "2026-08-31": { impressions: 3, engagements: 0 }, "2026-09-10": { impressions: 40, engagements: 2 } } };
+  const win = { from: "2026-09-01", to: "2026-09-30", priorFrom: "2026-08-01", priorTo: "2026-08-31" };
+  const s = buildLinkedinForWindow(cd, win);
+  assert.deepEqual(s.page.kpis.impressions, { value: 500, prior: null });
+  assert.deepEqual(s.profile["p"].kpis.impressions, { value: 40, prior: null });
+  // when the prior month is genuinely covered, the comparison is kept
+  cd.page.daily["2026-08-02"] = day(100);
+  assert.equal(buildLinkedinForWindow(cd, win).page.kpis.impressions.prior, 131);
+});

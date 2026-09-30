@@ -7,6 +7,7 @@
   <link rel="preload" as="image" href="/loading-cat.gif" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/dashboard.css" />
+  <link rel="stylesheet" href="/analytics.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -43,6 +44,12 @@
           <path d="M15 5 L20 5 L20 10" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="sidebar-item-label">SEO</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="analytics">
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M4 20 V10 M10 20 V4 M16 20 V13 M22 20 H2" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="sidebar-item-label">Analytics</span>
       </button>
       <button type="button" class="sidebar-item" data-view="clients">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -679,6 +686,10 @@
       </div>
     </div>
 
+    <div id="view-analytics" class="app-view" hidden>
+      <div id="analytics-root" class="dash-page"></div>
+    </div>
+
     <div id="view-clients" class="app-view" hidden>
       <div class="dash-page">
         <header class="dash-header">
@@ -801,5 +812,6 @@
   <script src="/seo.js"></script>
   <script src="/clients.js"></script>
   <script src="/profile.js"></script>
+  <script src="/analytics.js"></script>
 </body>
 </html>

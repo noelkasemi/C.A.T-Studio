@@ -4,6 +4,7 @@ const viewCompose = document.getElementById("view-compose");
 const viewDashboard = document.getElementById("view-dashboard");
 const viewAnalyze = document.getElementById("view-analyze");
 const viewSeo = document.getElementById("view-seo");
+const viewAnalytics = document.getElementById("view-analytics");
 const viewClients = document.getElementById("view-clients");
 const viewProfile = document.getElementById("view-profile");
 
@@ -15,6 +16,7 @@ function switchView(view) {
   viewDashboard.hidden = view !== "dashboard";
   viewAnalyze.hidden = view !== "analyze";
   viewSeo.hidden = view !== "seo";
+  viewAnalytics.hidden = view !== "analytics";
   viewClients.hidden = view !== "clients";
   viewProfile.hidden = view !== "profile";
   if (view === "dashboard" && !dashboardLoadedOnce) {
@@ -26,6 +28,9 @@ function switchView(view) {
   }
   if (view === "seo" && window.initSeoPage) {
     window.initSeoPage();
+  }
+  if (view === "analytics" && window.initAnalyticsPage) {
+    window.initAnalyticsPage();
   }
   if (view === "clients" && window.initClientsPage) {
     window.initClientsPage();

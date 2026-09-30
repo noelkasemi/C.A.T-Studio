@@ -156,8 +156,24 @@ async function seoFetchJson(url, options) {
     const snippet = rawText.trim().slice(0, 200);
     throw new Error(`Server returned a non-JSON response (HTTP ${res.status})${snippet ? `: ${snippet}` : " (empty body)"}`);
   }
-  if (!res.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    if (payload.code === "connection_expired") showGscExpiredBanner();
+    throw new Error(payload.error || `Request failed (${res.status})`);
+  }
   return payload;
+}
+
+/** Google Search Console refresh tokens expire in Testing mode — show the shared Reconnect banner atop Site Audit instead of leaving sections blank. */
+async function showGscExpiredBanner() {
+  const el = document.getElementById("seo-audit-gsc-expired");
+  if (!el || !window.renderReconnectBanner) return;
+  let clientId = "";
+  try {
+    const cs = (await (await fetch("/api/clients")).json()).clients;
+    clientId = (cs.find((c) => c.isActive) || {}).id || "";
+  } catch {}
+  window.renderReconnectBanner(el, "Google Search Console", `/api/gsc/authorize?clientId=${encodeURIComponent(clientId)}`);
+  if (auditEls.gscPill) auditEls.gscPill.hidden = true;
 }
 
 function seoEscapeHtml(str) {
@@ -1332,7 +1348,9 @@ async function loadSeoAuditSearchPerformance(range) {
   const el = auditEls.searchPerf;
   el.querySelector(".seo-audit-empty-note")?.remove();
   if (!payload.ok) {
-    el.insertAdjacentHTML("beforeend", `<p class="seo-audit-empty-note">${payload.reason === "not_connected" ? "Connect Search Console to see real search performance here." : "Search performance data isn't available yet."}</p>`);
+    if (payload.code === "connection_expired") showGscExpiredBanner();
+    const note = payload.code === "connection_expired" ? "Search Console connection expired — reconnect above to see search performance." : payload.reason === "not_connected" ? "Connect Search Console to see real search performance here." : "Search performance data isn't available yet.";
+    el.insertAdjacentHTML("beforeend", `<p class="seo-audit-empty-note">${note}</p>`);
     return null;
   }
   el.querySelector('[data-field="clicks"]').textContent = payload.totals.clicks.toLocaleString();

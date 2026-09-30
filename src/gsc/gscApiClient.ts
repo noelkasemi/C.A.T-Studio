@@ -30,7 +30,7 @@ export async function listGscSites(accessToken: string): Promise<string[]> {
 }
 
 /** "https://Example.com/" -> "example.com", "sc-domain:example.com" -> "example.com", "www.example.com" -> "example.com" — strips protocol, path, port, and a leading www. so a client's plain `website` field can be compared against either GSC property form. */
-function normalizeHost(input: string): string {
+export function normalizeHost(input: string): string {
   const withoutScDomain = input.replace(/^sc-domain:/i, "");
   let host: string;
   try {

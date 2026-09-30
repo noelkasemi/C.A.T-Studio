@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Client, GscIndexInspectionCache, GscTokens, KitTokens, MailchimpTokens, PublicClient } from "./types.js";
+import type { Client, Ga4Tokens, GscIndexInspectionCache, GscTokens, KitTokens, MailchimpTokens, PublicClient } from "./types.js";
 
 export type ClientFormInput = {
   name: string;
@@ -39,7 +39,7 @@ export async function listClients(): Promise<Client[]> {
 
 /** Strips OAuth tokens before a client is ever sent to the browser. */
 export function toPublicClient(client: Client): PublicClient {
-  const { kitTokens: _kitTokens, mailchimpTokens: _mailchimpTokens, gscTokens: _gscTokens, ...publicClient } = client;
+  const { kitTokens: _kitTokens, mailchimpTokens: _mailchimpTokens, gscTokens: _gscTokens, ga4Tokens: _ga4Tokens, ...publicClient } = client;
   return publicClient;
 }
 
@@ -181,6 +181,16 @@ export async function saveGscConnection(
   return client;
 }
 
+/** Google rejected the refresh token — keep the site list/match so a reconnect restores everything, but drop the dead tokens. */
+export async function markGscExpired(clientId: string): Promise<void> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.gscTokens;
+  client.gscConnection = { ...(client.gscConnection ?? {}), status: "expired" };
+  await writeAll(clients);
+}
+
 /** Called by the refresh flow after silently renewing an expired GSC access token. */
 export async function updateGscTokens(clientId: string, tokens: GscTokens): Promise<void> {
   const clients = await listClients();
@@ -202,4 +212,81 @@ export async function updateGscIndexInspectionCache(
     results: { ...client.gscIndexInspectionCache?.results, ...freshResults },
   };
   await writeAll(clients);
+}
+
+/** Clears this client's Kit tokens and resets platformConnection to not_connected — the platform label is also cleared so either Kit or Mailchimp can be picked fresh afterward. */
+export async function disconnectKit(clientId: string): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.kitTokens;
+  client.platformConnection = { platform: "", status: "not_connected" };
+  await writeAll(clients);
+  return client;
+}
+
+/** Clears this client's Mailchimp token and resets platformConnection to not_connected — same reasoning as disconnectKit. */
+export async function disconnectMailchimp(clientId: string): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.mailchimpTokens;
+  client.platformConnection = { platform: "", status: "not_connected" };
+  await writeAll(clients);
+  return client;
+}
+
+/** Clears this client's GSC tokens and connection — independent of platformConnection, since GSC isn't a newsletter-sending platform. */
+export async function disconnectGsc(clientId: string): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  delete client.gscTokens;
+  client.gscConnection = { status: "not_connected" };
+  await writeAll(clients);
+  return client;
+}
+
+async function mutateClient(clientId: string, fn: (c: Client) => void): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === clientId);
+  if (!client) throw new Error("Client not found");
+  fn(client);
+  await writeAll(clients);
+  return client;
+}
+
+/** Called once, after the GA4 OAuth callback. Independent of platformConnection, like GSC. */
+export function saveGa4Connection(
+  clientId: string,
+  tokens: Ga4Tokens,
+  accountEmail: string,
+  matched: { id: string; name: string } | null,
+): Promise<Client> {
+  return mutateClient(clientId, (c) => {
+    c.ga4Tokens = tokens;
+    c.ga4Connection = { status: "connected", accountEmail, selectedPropertyId: matched?.id ?? null, propertyName: matched?.name };
+  });
+}
+
+/** Called by the refresh flow after silently renewing an expired GA4 access token. */
+export async function updateGa4Tokens(clientId: string, tokens: Ga4Tokens): Promise<void> {
+  await mutateClient(clientId, (c) => {
+    c.ga4Tokens = tokens;
+  });
+}
+
+/** Google rejected the refresh token — keep the property list/selection so a reconnect restores everything, but drop the dead tokens. */
+export async function markGa4Expired(clientId: string): Promise<void> {
+  await mutateClient(clientId, (c) => {
+    delete c.ga4Tokens;
+    c.ga4Connection = { ...(c.ga4Connection ?? {}), status: "expired" };
+  });
+}
+
+export function disconnectGa4(clientId: string): Promise<Client> {
+  return mutateClient(clientId, (c) => {
+    delete c.ga4Tokens;
+    c.ga4Connection = { status: "not_connected" };
+  });
 }

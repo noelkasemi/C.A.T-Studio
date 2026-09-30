@@ -16,7 +16,7 @@ function isoDate(d: Date): string {
 }
 
 /** [startDate, endDate] for the selected window, ending on the latest day GSC has final data for (same cutoff the GSC UI uses). */
-function currentWindow(days: number, latest: string): { startDate: string; endDate: string } {
+export function currentWindow(days: number, latest: string): { startDate: string; endDate: string } {
   const end = new Date(latest);
   const start = new Date(end);
   start.setUTCDate(start.getUTCDate() - (days - 1));
@@ -24,7 +24,7 @@ function currentWindow(days: number, latest: string): { startDate: string; endDa
 }
 
 /** The equal-length window immediately before currentWindow, for period-over-period deltas. */
-function priorWindow(days: number, latest: string): { startDate: string; endDate: string } {
+export function priorWindow(days: number, latest: string): { startDate: string; endDate: string } {
   const cur = currentWindow(days, latest);
   const end = new Date(cur.startDate);
   end.setUTCDate(end.getUTCDate() - 1);
@@ -33,7 +33,7 @@ function priorWindow(days: number, latest: string): { startDate: string; endDate
   return { startDate: isoDate(start), endDate: isoDate(end) };
 }
 
-function summarize(rows: GscSearchAnalyticsRow[]): { clicks: number; impressions: number; ctr: number | null; position: number | null } {
+export function summarize(rows: GscSearchAnalyticsRow[]): { clicks: number; impressions: number; ctr: number | null; position: number | null } {
   const clicks = rows.reduce((s, r) => s + (r.clicks ?? 0), 0);
   const impressions = rows.reduce((s, r) => s + (r.impressions ?? 0), 0);
   // Impression-weighted average position, not a naive row average — a query

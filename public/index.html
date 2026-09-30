@@ -7,6 +7,10 @@
   <link rel="preload" as="image" href="/loading-cat.gif" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/dashboard.css" />
+  <link rel="stylesheet" href="/analytics.css" />
+  <link rel="stylesheet" href="/linkedin.css" />
+  <link rel="stylesheet" href="/linkedin-import.css" />
+  <link rel="stylesheet" href="/reports.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -43,6 +47,26 @@
           <path d="M15 5 L20 5 L20 10" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="sidebar-item-label">SEO</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="analytics">
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M4 20 V10 M10 20 V4 M16 20 V13 M22 20 H2" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="sidebar-item-label">Analytics</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="linkedin">
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke-width="1.8"/>
+          <path d="M8 10.5V16M8 7.8v.01M12 16v-3.2c0-1.4.9-2.3 2-2.3s2 .9 2 2.3V16M12 10.5V16" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="sidebar-item-label">LinkedIn</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="reports">
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M6 3h9l4 4v14H6z" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M14 3v5h5M9 13h7M9 17h7M9 9h3" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="sidebar-item-label">Reports</span>
       </button>
       <button type="button" class="sidebar-item" data-view="clients">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -186,6 +210,14 @@
       <div class="live-preview-row">
         <div class="live-preview-main">
           <p class="preview-frame-label">Live preview</p>
+          <div id="format-toolbar" class="format-toolbar" hidden>
+            <button type="button" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+            <button type="button" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+            <button type="button" data-cmd="link" title="Link the selected text (Ctrl+K)">Link</button>
+            <button type="button" data-cmd="unlink" title="Remove link from selection">Unlink</button>
+            <button type="button" data-cmd="clean" title="Strip pasted colors/fonts from the selection (or the whole body if nothing is selected)">Clean formatting</button>
+            <span class="format-toolbar-hint">Click into the body text, select, then use these. Pasting is auto-cleaned.</span>
+          </div>
           <div class="preview-frame-wrap">
             <div id="preview-scale-wrap" class="preview-scale-wrap">
               <iframe id="broadcast-frame" title="Broadcast preview"></iframe>
@@ -275,6 +307,8 @@
                 <div id="dash-kpi-badge-caption" class="dash-kpi-caption"></div>
               </div>
             </div>
+
+            <div id="dash-ga4-strip" class="dash-ga4-strip"></div>
 
             <div class="dash-card dash-chart-card">
               <div class="dash-chart-header">
@@ -509,6 +543,7 @@
             <span id="seo-audit-last-run" class="seo-audit-last-run">Last run: never</span>
             <span id="seo-audit-gsc-pill" class="sa-gsc-pill" hidden><span class="sa-gsc-dot"></span>Search Console connected</span>
           </div>
+          <div id="seo-audit-gsc-expired" class="sa-gsc-expired"></div>
           <div id="seo-audit-status-line" class="seo-audit-status-line" hidden></div>
           <div id="seo-audit-progress" class="seo-audit-progress sa-progress" hidden>
             <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
@@ -671,6 +706,18 @@
       </div>
     </div>
 
+    <div id="view-analytics" class="app-view" hidden>
+      <div id="analytics-root" class="dash-page"></div>
+    </div>
+
+    <div id="view-linkedin" class="app-view" hidden>
+      <div id="linkedin-root" class="dash-page"></div>
+    </div>
+
+    <div id="view-reports" class="app-view" hidden>
+      <div id="reports-root" class="dash-page"></div>
+    </div>
+
     <div id="view-clients" class="app-view" hidden>
       <div class="dash-page">
         <header class="dash-header">
@@ -793,5 +840,10 @@
   <script src="/seo.js"></script>
   <script src="/clients.js"></script>
   <script src="/profile.js"></script>
+  <script src="/analytics.js"></script>
+  <script src="/linkedin-charts.js"></script>
+  <script src="/linkedin.js"></script>
+  <script src="/linkedin-import.js"></script>
+  <script src="/reports.js"></script>
 </body>
 </html>

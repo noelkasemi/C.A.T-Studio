@@ -7,8 +7,13 @@ import {
   saveExistingClient,
   setActiveClient,
   toPublicClient,
+  disconnectKit,
+  disconnectMailchimp,
+  disconnectGsc,
+  disconnectGa4,
   type ClientFormInput,
 } from "../clients/clientStore.js";
+import type { Client } from "../clients/types.js";
 
 export const clientsRouter = Router();
 
@@ -56,6 +61,26 @@ clientsRouter.put("/api/clients/:id", async (req, res) => {
 clientsRouter.delete("/api/clients/:id", async (req, res) => {
   await deleteClient(req.params.id);
   res.json({ ok: true });
+});
+
+const DISCONNECT_HANDLERS: Record<string, (clientId: string) => Promise<Client>> = {
+  kit: disconnectKit,
+  mailchimp: disconnectMailchimp,
+  gsc: disconnectGsc,
+  ga4: disconnectGa4,
+};
+
+/** Disconnects one platform from a client — clears its tokens/connection state so it can be reconnected (or a different platform picked) without deleting the client itself. */
+clientsRouter.post("/api/clients/:id/disconnect", async (req, res) => {
+  const platform = typeof req.body?.platform === "string" ? req.body.platform : "";
+  const handler = DISCONNECT_HANDLERS[platform];
+  if (!handler) return res.status(400).json({ ok: false, error: "platform must be one of: kit, mailchimp, gsc, ga4" });
+  try {
+    const client = await handler(req.params.id);
+    res.json({ ok: true, client: toPublicClient(client) });
+  } catch (err) {
+    res.status(404).json({ ok: false, error: err instanceof Error ? err.message : "Not found" });
+  }
 });
 
 /** Flips which client Compose/Dashboard/Analyze/SEO currently operate against. */

@@ -11,11 +11,13 @@ import { MailchimpAdapter } from "./mailchimpAdapter.js";
  * in KitAdapter's fallback path) — a client with no real connection yet
  * still gets a KitAdapter, which itself falls back to the MCP path.
  */
+/** Which platform's sends this client actually has data from — Mailchimp only once its tokens exist, otherwise the Kit default (a client can be labelled "Mailchimp" without being connected). */
+export function sendPlatformFor(client: Client): "Kit" | "Mailchimp" {
+  return client.platformConnection.platform === "Mailchimp" && client.mailchimpTokens ? "Mailchimp" : "Kit";
+}
+
 export function getAdapterForClient(client: Client): PlatformAdapter {
-  if (client.platformConnection.platform === "Mailchimp" && client.mailchimpTokens) {
-    return new MailchimpAdapter(client);
-  }
-  return new KitAdapter(client);
+  return sendPlatformFor(client) === "Mailchimp" ? new MailchimpAdapter(client) : new KitAdapter(client);
 }
 
 /** The adapter for whichever client is currently active — see Client.isActive. */

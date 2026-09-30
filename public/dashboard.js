@@ -4,6 +4,9 @@ const viewCompose = document.getElementById("view-compose");
 const viewDashboard = document.getElementById("view-dashboard");
 const viewAnalyze = document.getElementById("view-analyze");
 const viewSeo = document.getElementById("view-seo");
+const viewAnalytics = document.getElementById("view-analytics");
+const viewLinkedin = document.getElementById("view-linkedin");
+const viewReports = document.getElementById("view-reports");
 const viewClients = document.getElementById("view-clients");
 const viewProfile = document.getElementById("view-profile");
 
@@ -15,6 +18,9 @@ function switchView(view) {
   viewDashboard.hidden = view !== "dashboard";
   viewAnalyze.hidden = view !== "analyze";
   viewSeo.hidden = view !== "seo";
+  viewAnalytics.hidden = view !== "analytics";
+  viewLinkedin.hidden = view !== "linkedin";
+  viewReports.hidden = view !== "reports";
   viewClients.hidden = view !== "clients";
   viewProfile.hidden = view !== "profile";
   if (view === "dashboard" && !dashboardLoadedOnce) {
@@ -26,6 +32,15 @@ function switchView(view) {
   }
   if (view === "seo" && window.initSeoPage) {
     window.initSeoPage();
+  }
+  if (view === "analytics" && window.initAnalyticsPage) {
+    window.initAnalyticsPage();
+  }
+  if (view === "linkedin" && window.initLinkedinPage) {
+    window.initLinkedinPage();
+  }
+  if (view === "reports" && window.initReportsPage) {
+    window.initReportsPage();
   }
   if (view === "clients" && window.initClientsPage) {
     window.initClientsPage();
@@ -208,9 +223,9 @@ function populateSendPicker() {
     });
 }
 
-document.querySelectorAll(".dash-toggle-btn").forEach((btn) => {
+document.querySelectorAll("#view-dashboard .dash-toggle-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".dash-toggle-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+    document.querySelectorAll("#view-dashboard .dash-toggle-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
     dashState.window = btn.dataset.window;
     dashEls.sendPickerWrap.style.display = dashState.window === "latest" ? "flex" : "none";
     refreshOverview();
@@ -245,11 +260,90 @@ async function refreshOverview() {
     renderRecentSends(data.recentSends);
     renderFillerUsage(data.fillerUsage);
     renderWireframeAB(data.wireframeAB);
+    renderPostClickStrip(data);
   } catch (err) {
     dashEls.trendChart.innerHTML = `<p style="color:var(--dash-negative);font-size:13px;">${err.message || "Failed to load"}</p>`;
   } finally {
     hideDashLoading();
   }
+}
+
+// --- GA4 post-click results strip: what readers did on the site after clicking ---
+let stripSeq = 0;
+
+async function renderPostClickStrip(data) {
+  const el = document.getElementById("dash-ga4-strip");
+  if (!el || !window.ga4Fetch) return;
+  const token = ++stripSeq;
+  const d = await window.ga4Fetch("/api/ga4/campaigns?range=90d");
+  if (token !== stripSeq) return; // selection or client changed while this was in flight
+
+  if (!d.ok) {
+    if (d.code === "connection_expired") {
+      let clientId = "";
+      try {
+        const cs = (await (await fetch("/api/clients")).json()).clients;
+        clientId = (cs.find((c) => c.isActive) || {}).id || "";
+      } catch {}
+      if (token !== stripSeq) return;
+      window.renderReconnectBanner(el, "Google Analytics", `/api/ga4/authorize?clientId=${encodeURIComponent(clientId)}`);
+    } else if (d.code === "ga4_not_connected" || d.code === "ga4_no_property") {
+      // A client that simply hasn't connected GA4 isn't an error — keep this quiet.
+      el.innerHTML = `<div class="pc-quiet">Post-click results need Google Analytics. <button type="button" class="pc-link" id="pc-connect">Connect it in the client profile</button></div>`;
+      el.querySelector("#pc-connect").addEventListener("click", () => {
+        switchView("profile");
+        if (window.loadActiveClientProfile) window.loadActiveClientProfile();
+      });
+    } else {
+      el.innerHTML = `<div class="pc-quiet">Post-click results unavailable: ${escapeHtml(d.error || "unknown error")}</div>`;
+    }
+    return;
+  }
+
+  const num = (x) => Number(x || 0).toLocaleString();
+  const rate = (x) => (x === null || x === undefined ? "—" : `${(x * 100).toFixed(1)}%`);
+  const metric = (label, value, note) => `<div class="pc-metric"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
+  let title = "Post-click results";
+  let body;
+
+  if (data.window === "latest") {
+    const sendId = data.kpis.selectedSendId;
+    const send = dashState.sends.find((s) => s.id === sendId);
+    const hit = d.matched.find((m) => m.send.id === sendId);
+    if (hit) {
+      body = `<div class="pc-grid">
+        ${metric("Site sessions", num(hit.sessions), hit.processing ? "Still processing — numbers will grow" : "from this send's links")}
+        ${metric("Engagement rate", rate(hit.engagementRate), "engaged ÷ sessions")}
+        ${metric("Key events", num(hit.keyEvents), "conversions in GA4")}
+        ${metric("Sessions per click", hit.clicksToSessions === null ? "—" : hit.clicksToSessions.toFixed(2), "well under 1 can mean scanner/prefetch clicks")}
+      </div>`;
+    } else if (send && Date.now() - new Date(send.sendAt).getTime() < 48 * 3_600_000) {
+      body = `<p class="pc-quiet">Sent under 48 hours ago — GA4 is still processing this send's traffic.</p>`;
+    } else {
+      body = `<p class="pc-quiet">No GA4 sessions recorded for this send in the last 90 days.</p>`;
+    }
+  } else {
+    const days = data.window === "30" ? 30 : 90;
+    const cutoff = Date.now() - days * 86_400_000;
+    const inWindow = new Set(dashState.sends.filter((s) => new Date(s.sendAt).getTime() >= cutoff).map((s) => s.id));
+    const hits = d.matched.filter((m) => inWindow.has(m.send.id));
+    title = `Post-click results · last ${days === 30 ? "30 days" : "3 months"}`;
+    if (hits.length === 0) {
+      body = `<p class="pc-quiet">No GA4 sessions matched a send in this window.</p>`;
+    } else {
+      const sessions = hits.reduce((a, h) => a + h.sessions, 0);
+      const engaged = hits.reduce((a, h) => a + h.engagedSessions, 0);
+      const keyEvents = hits.reduce((a, h) => a + h.keyEvents, 0);
+      body = `<div class="pc-grid">
+        ${metric("Site sessions", num(sessions), `across ${hits.length} of ${inWindow.size} sends`)}
+        ${metric("Avg per send", num(Math.round(sessions / hits.length)), "sessions per matched send")}
+        ${metric("Engagement rate", rate(sessions > 0 ? engaged / sessions : null), "engaged ÷ sessions")}
+        ${metric("Key events", num(keyEvents), "conversions in GA4")}
+      </div>`;
+    }
+  }
+  el.innerHTML = `<div class="dash-card pc-card"><div class="pc-head"><h3>${title}</h3><button type="button" class="pc-link" id="pc-more">Open Analytics →</button></div>${body}</div>`;
+  el.querySelector("#pc-more").addEventListener("click", () => switchView("analytics"));
 }
 
 function renderKpis(data) {

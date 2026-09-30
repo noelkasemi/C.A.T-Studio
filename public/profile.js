@@ -24,12 +24,16 @@
     { key: "ubersuggest", label: "Ubersuggest", live: false, integratedPlatformWide: true, domain: "app.neilpatel.com", accent: "#7C3AED" },
     { key: "pagespeed", label: "PageSpeed Insights", live: false, integratedPlatformWide: true, domain: "pagespeed.web.dev", accent: "#FBBC05" },
     { key: "gsc", label: "Google Search Console", live: true, standalone: true, domain: "search.google.com", accent: "#4285F4" },
+    { key: "ga4", label: "Google Analytics", live: true, standalone: true, domain: "analytics.google.com", accent: "#F9AB00" },
+    // No API: data comes from files imported in the LinkedIn tool — always "connected", clicking opens the tool.
+    { key: "linkedin", label: "LinkedIn", live: true, standalone: true, semiAutomatic: true, domain: "linkedin.com", accent: "#0A66C2" },
   ];
 
   const LIVE_OAUTH_AUTHORIZE_URL = {
     kit: "/api/kit/authorize",
     mailchimp: "/api/mailchimp/authorize",
     gsc: "/api/gsc/authorize",
+    ga4: "/api/ga4/authorize",
   };
 
   const els = {
@@ -99,6 +103,8 @@
     renderPlatformGrid();
   }
 
+  const escHtml = (t) => String(t ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
   function renderPlatformGrid() {
     const connectedKey = platformKeyFor(client.platformConnection?.platform);
     const isConnected = client.platformConnection?.status === "connected";
@@ -113,13 +119,32 @@
       const isThisOne = connectedKey === p.key;
       let statusText;
       let active = false;
-      if (p.standalone && p.key === "gsc") {
+      if (p.semiAutomatic) {
+        active = true;
+        statusText = "Connected · Semi-automatic";
+        tile.classList.add("is-semi");
+        tile.title = "No API needed — you drop LinkedIn and Waalaxy exports into the LinkedIn tool. Click to open it.";
+      } else if (p.standalone && p.key === "ga4") {
+        const c = client.ga4Connection || { status: "not_connected" };
+        active = c.status === "connected" && !!c.selectedPropertyId;
+        if (c.status === "expired") statusText = "Connection expired — click to reconnect";
+        else if (c.status === "connected") {
+          statusText = c.selectedPropertyId
+            ? `Connected as ${escHtml(c.accountEmail || "…")} — tracking ${escHtml(c.propertyName || c.selectedPropertyId)}`
+            : `Connected as ${escHtml(c.accountEmail || "…")} — no Analytics property matches this client's website`;
+          if (!c.selectedPropertyId) tile.title = "This Google account can't see a GA4 property whose site matches the website set above. Fix the website field or connect an account with access, then reconnect.";
+        } else statusText = "Not connected";
+        if (c.status === "expired") tile.classList.add("is-expired");
+      } else if (p.standalone && p.key === "gsc") {
         active = gscConnected && !!client.gscConnection.matchedSite;
-        if (gscConnected) {
+        if (client.gscConnection?.status === "expired") {
+          statusText = "Connection expired — click to reconnect";
+          tile.classList.add("is-expired");
+        } else if (gscConnected) {
           const matched = client.gscConnection.matchedSite;
           statusText = matched
-            ? `Connected as ${client.gscConnection.accountEmail || "…"} — tracking ${matched}`
-            : `Connected as ${client.gscConnection.accountEmail || "…"} — no Search Console property matches this client's website`;
+            ? `Connected as ${escHtml(client.gscConnection.accountEmail || "…")} — tracking ${escHtml(matched)}`
+            : `Connected as ${escHtml(client.gscConnection.accountEmail || "…")} — no Search Console property matches this client's website`;
           if (!matched) tile.title = "This Google account can't see a verified Search Console property matching the website set above. Verify it in Search Console, or fix the website field, then reconnect.";
         } else {
           statusText = "Not connected";
@@ -159,19 +184,69 @@
 
       els.platformGrid.appendChild(tile);
     });
+    renderGa4Panel();
+  }
+
+  function standaloneConn(key) {
+    return key === "gsc" ? client.gscConnection : key === "ga4" ? client.ga4Connection : undefined;
+  }
+
+  // Shared "connection expired" state, reused by the Analytics view and the Dashboard strip.
+  window.renderReconnectBanner = function renderReconnectBanner(container, label, authorizeUrl) {
+    container.innerHTML = `
+      <div class="reconnect-banner" role="alert">
+        <div><strong>${label} connection expired</strong><span>Google access needs to be renewed — this takes a few seconds.</span></div>
+        <a class="dash-pill-btn" href="${authorizeUrl}">Reconnect</a>
+      </div>`;
+  };
+
+  // Only the expired state needs extra room: a full-width banner under the tile grid.
+  function renderGa4Panel() {
+    let panel = document.getElementById("profile-ga4-panel");
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "profile-ga4-panel";
+      panel.className = "profile-ga4-panel";
+      els.platformGrid.insertAdjacentElement("afterend", panel);
+    }
+    const expired = client.ga4Connection?.status === "expired";
+    panel.hidden = !expired;
+    if (expired) window.renderReconnectBanner(panel, "Google Analytics", `/api/ga4/authorize?clientId=${encodeURIComponent(client.id)}`);
+  }
+
+  async function disconnectPlatform(platform) {
+    if (!window.confirm(`Disconnect ${platform.label}? You can reconnect it anytime.`)) return;
+    try {
+      const data = await api(`/api/clients/${client.id}/disconnect`, "POST", { platform: platform.key });
+      client = data.client;
+      render();
+      if (window.refreshActiveClientBadge) window.refreshActiveClientBadge();
+    } catch (err) {
+      window.alert(err.message || "Could not disconnect");
+    }
   }
 
   async function handlePlatformClick(platform) {
     // GSC is a standalone data source, not the exclusive newsletter platform —
     // no platformConnection bookkeeping to do, just go straight to its own OAuth.
+    if (platform.semiAutomatic) {
+      // Nothing to connect or disconnect — go straight to the tool where files are imported.
+      if (typeof switchView === "function") switchView("linkedin");
+      return;
+    }
     if (platform.standalone) {
-      if (client.gscConnection?.status === "connected") return; // already connected, no disconnect flow yet
+      // Expired counts as not connected here: the useful action is Reconnect, not Disconnect.
+      if (standaloneConn(platform.key)?.status === "connected") {
+        await disconnectPlatform(platform);
+        return;
+      }
       window.location.href = `${LIVE_OAUTH_AUTHORIZE_URL[platform.key]}?clientId=${encodeURIComponent(client.id)}`;
       return;
     }
-    // Already connected here — nothing to do from this click (there's no
-    // disconnect flow yet).
+    // Already connected here — clicking again offers to disconnect it, so a
+    // client can switch (or reconnect) without deleting/recreating itself.
     if (platformKeyFor(client.platformConnection?.platform) === platform.key && client.platformConnection.status === "connected") {
+      await disconnectPlatform(platform);
       return;
     }
     // Switching to a different platform than whatever's set invalidates the
@@ -274,21 +349,22 @@
   // instead of the Clients list.
   function handleGscRedirectParams() {
     const params = new URLSearchParams(window.location.search);
-    const connectedClientId = params.get("gscConnected");
-    const connectError = params.get("gscConnectError");
+    const connectedClientId = params.get("gscConnected") || params.get("ga4Connected");
+    const connectError = params.get("gscConnectError") || params.get("ga4ConnectError");
+    const which = params.get("ga4ConnectError") || params.get("ga4Connected") ? "Google Analytics" : "Google Search Console";
     if (!connectedClientId && !connectError) return;
 
     window.history.replaceState({}, "", window.location.pathname);
 
     if (connectError) {
-      window.alert(`Google Search Console connection failed: ${connectError}`);
+      window.alert(`${which} connection failed: ${connectError}`);
       return;
     }
     if (client && client.id !== connectedClientId) return; // a different client than the one shown — nothing to refresh
     render();
   }
 
-  if (/[?&](gscConnected|gscConnectError)=/.test(window.location.search) && typeof switchView === "function") {
+  if (/[?&](gscConnected|gscConnectError|ga4Connected|ga4ConnectError)=/.test(window.location.search) && typeof switchView === "function") {
     switchView("profile");
     if (window.loadActiveClientProfile) window.loadActiveClientProfile();
   }

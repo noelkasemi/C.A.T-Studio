@@ -35,10 +35,10 @@ export type PageSummary = {
 
 export type LinkedinSummary = { range: Range; people: Person[]; profile: Record<string, PersonSummary>; page: PageSummary; imports: ImportRecord[]; hasAnyData: boolean };
 
-type Window = { from: Day; to: Day; priorFrom: Day | null; priorTo: Day | null };
+export type SummaryWindow = { from: Day; to: Day; priorFrom: Day | null; priorTo: Day | null };
 
 /** The window ends at the latest data date (exports lag), not today; the prior window is adjacent and equal length. */
-export function windowFor(dates: string[], range: Range): Window | null {
+export function windowFor(dates: string[], range: Range): SummaryWindow | null {
   if (dates.length === 0) return null;
   const sorted = [...dates].sort();
   const to = sorted[sorted.length - 1];
@@ -101,12 +101,12 @@ const titleOf = (t: string): string => {
   return /^(—|-|–|\(?role not listed\)?|n\/a|none)?$/i.test(first) ? "" : first;
 };
 
-export function buildPersonSummary(p: Person, d: PersonData, range: Range): PersonSummary {
+export function buildPersonSummary(p: Person, d: PersonData, range: Range, explicit?: SummaryWindow): PersonSummary {
   const dates = [
     ...Object.keys(d.daily), ...Object.keys(d.newFollowers), ...Object.keys(d.followerTotals),
     ...Object.keys(d.outreachDaily), ...Object.keys(d.outreachBatches),
   ];
-  const w = windowFor(dates, range);
+  const w = explicit ?? windowFor(dates, range);
   const empty: PersonSummary = {
     id: p.id, name: p.name, hasData: false, from: null, to: null,
     kpis: { followers: kpi(null, null), newFollowers: kpi(null, null), impressions: kpi(null, null), engagements: kpi(null, null), membersReached: kpi(null, null), sent: kpi(null, null), accepted: kpi(null, null), acceptanceRate: kpi(null, null) },
@@ -182,11 +182,11 @@ function postsAndDemo(d: PersonData): Pick<PersonSummary, "topPosts" | "demograp
   return { topPosts: { byEngagements: top("engagements"), byImpressions: top("impressions") }, demographics };
 }
 
-export function buildPageSummary(page: ClientLinkedin["page"], range: Range): PageSummary {
+export function buildPageSummary(page: ClientLinkedin["page"], range: Range, explicit?: SummaryWindow): PageSummary {
   const dates = Object.keys(page.daily);
   const posts = Object.values(page.posts).sort((a, b) => (b.impressions ?? -1) - (a.impressions ?? -1));
   const best = posts.find((x) => x.impressions !== null) ?? null;
-  const w = windowFor(dates, range);
+  const w = explicit ?? windowFor(dates, range);
   const nullKpi = kpi(null, null);
   if (!w) {
     return { hasData: posts.length > 0, from: null, to: null, kpis: { impressions: nullKpi, uniqueImpressions: nullKpi, clicks: nullKpi, reactions: nullKpi, comments: nullKpi, reposts: nullKpi, engagementRate: nullKpi }, series: [], posts, best };
@@ -215,4 +215,13 @@ export function buildSummary(cd: ClientLinkedin, range: Range): LinkedinSummary 
   for (const p of cd.people) profile[p.id] = buildPersonSummary(p, cd.persons[p.id] ?? emptyPd(), range);
   const page = buildPageSummary(cd.page, range);
   return { range, people: cd.people, profile, page, imports: cd.imports.slice(0, 20), hasAnyData: page.hasData || Object.values(profile).some((x) => x.hasData) };
+}
+
+/** The same summary for an explicit window (e.g. a calendar month and the month before) instead of "the last N days of data". */
+export function buildLinkedinForWindow(cd: ClientLinkedin, win: SummaryWindow): LinkedinSummary {
+  const emptyPd = (): PersonData => ({ daily: {}, newFollowers: {}, followerTotals: {}, discovery: [], posts: {}, demographics: [], outreachDaily: {}, outreachBatches: {} });
+  const profile: Record<string, PersonSummary> = {};
+  for (const p of cd.people) profile[p.id] = buildPersonSummary(p, cd.persons[p.id] ?? emptyPd(), "all", win);
+  const page = buildPageSummary(cd.page, "all", win);
+  return { range: "all", people: cd.people, profile, page, imports: [], hasAnyData: page.hasData || Object.values(profile).some((x) => x.hasData) };
 }

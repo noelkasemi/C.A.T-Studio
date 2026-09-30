@@ -39,13 +39,13 @@ export function deltaOf(cur: number | null, prior: number | null): number | null
   return cur === null || prior === null ? null : cur - prior;
 }
 
-const KPI_METRICS = ["sessions", "engagedSessions", "keyEvents", "averageSessionDuration"];
+export const KPI_METRICS = ["sessions", "engagedSessions", "keyEvents", "averageSessionDuration"];
 const rate = (engaged: number, sessions: number) => (sessions > 0 ? engaged / sessions : null);
 const TTL_MS = 15 * 60 * 1000;
 const cache = new Map<string, { at: number; value: unknown }>();
 
 /** In fixture mode reports never touch Google — UI iteration without OAuth. */
-async function report(client: Client, req: Ga4ReportRequest): Promise<Ga4Row[]> {
+export async function report(client: Client, req: Ga4ReportRequest): Promise<Ga4Row[]> {
   if (process.env.GA4_FIXTURES === "1") return ga4Fixture(req.dimensions.join(","));
   const { accessToken, propertyId } = await requireGa4(client);
   const key = `${client.id}:${propertyId}:${JSON.stringify(req)}`;
@@ -105,8 +105,12 @@ export async function getOverview(client: Client, range: Range) {
 }
 
 export async function getCampaigns(client: Client, range: Range) {
+  return getCampaignsForWindow(client, rangeDates(range).current);
+}
+
+/** Newsletter sessions per send for any date window (the monthly report uses calendar months). */
+export async function getCampaignsForWindow(client: Client, current: { startDate: string; endDate: string }) {
   const platform = sendPlatformFor(client);
-  const { current } = rangeDates(range);
   const [rows, sends] = await Promise.all([
     report(client, { ...current, dimensions: ["sessionCampaignName"], metrics: ["sessions", "engagedSessions", "keyEvents"], orderByMetric: "sessions", limit: 500 }),
     fetchDashboardSends(),

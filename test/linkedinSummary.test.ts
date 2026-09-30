@@ -77,3 +77,19 @@ test("prior values are null (not 0) for 'all' and for windows with no data", () 
   assert.deepEqual(all.impressions, { value: 10, prior: null });
   assert.equal(buildSummary(cd, "28d").profile["p"].kpis.impressions.prior, null);
 });
+
+import { buildLinkedinForWindow } from "../src/linkedin/summary.js";
+
+test("buildLinkedinForWindow: an explicit window gives the same numbers as the range it equals; empty windows are null", () => {
+  const cd = emptyClient([{ id: "john", name: "John", aliases: [] }]);
+  cd.persons["john"] = { ...emptyPerson(), daily: { "2026-09-29": { impressions: 10, engagements: 1 }, "2026-09-30": { impressions: 20, engagements: 2 } } };
+  cd.page.daily = { "2026-09-30": { impressionsTotal: 7, impressionsOrganic: 7, uniqueImpressions: 3, clicks: 1, reactions: 0, comments: 0, reposts: 0, engagementRate: 0.1 } };
+  const viaRange = buildSummary(cd, "7d");
+  const win = { from: "2026-09-24", to: "2026-09-30", priorFrom: "2026-09-17", priorTo: "2026-09-23" };
+  const viaWindow = buildLinkedinForWindow(cd, win);
+  assert.deepEqual(viaWindow.profile["john"].kpis, viaRange.profile["john"].kpis);
+  assert.deepEqual(viaWindow.page.kpis, viaRange.page.kpis);
+  const empty = buildLinkedinForWindow(cd, { from: "2026-01-01", to: "2026-01-31", priorFrom: "2025-12-01", priorTo: "2025-12-31" });
+  assert.equal(empty.profile["john"].kpis.impressions.value, null);
+  assert.equal(empty.page.kpis.impressions.value, null);
+});

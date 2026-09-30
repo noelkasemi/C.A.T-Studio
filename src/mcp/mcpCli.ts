@@ -113,18 +113,25 @@ function withToolSearchPrefix(toolName: string, instruction: string): string {
   );
 }
 
+const MCP_CALL_ATTEMPTS = 3;
+
 /** Calls a single MCP tool once and returns its raw, unparaphrased JSON-parsed result. */
 export async function callMcpToolOnce<T = any>(
   toolName: string,
   instruction: string,
   timeoutMs = 60_000,
 ): Promise<T> {
-  const stdout = await runClaudeStreamJson(withToolSearchPrefix(toolName, instruction), {
-    allowedTools: ["ToolSearch", toolName],
-    timeoutMs,
-  });
-  const results = extractAllToolResults(stdout, toolName);
-  if (results.length === 0) throw new Error(`No tool_result found for ${toolName} in claude CLI output`);
+  // The small model occasionally answers without ever making the forced tool call (no tool_use at
+  // all), which is random, not a real failure — retry before giving up.
+  let results: RawToolCall[] = [];
+  for (let attempt = 1; attempt <= MCP_CALL_ATTEMPTS && results.length === 0; attempt++) {
+    const stdout = await runClaudeStreamJson(withToolSearchPrefix(toolName, instruction), {
+      allowedTools: ["ToolSearch", toolName],
+      timeoutMs,
+    });
+    results = extractAllToolResults(stdout, toolName);
+  }
+  if (results.length === 0) throw new Error(`No tool_result found for ${toolName} in claude CLI output (after ${MCP_CALL_ATTEMPTS} attempts)`);
   const resultText = results[0].resultText;
   try {
     return JSON.parse(resultText) as T;

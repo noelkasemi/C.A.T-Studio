@@ -262,6 +262,11 @@
       .map(([sid, key]) => {
         const s = secs.find((x) => x.id === sid && x.available);
         if (!s) return "";
+        // LinkedIn has one followers figure per person: every person gets a tile, not just whoever is listed first.
+        if (sid === "linkedin") {
+          const followers = s.metrics.filter((x) => x.key.endsWith(":followers") && x.value !== null);
+          if (followers.length) return followers.map((x) => tile(x, r.compare)).join("");
+        }
         const m = key ? s.metrics.find((x) => x.key === key) : s.metrics.find((x) => x.value !== null);
         return m ? tile(m, r.compare) : "";
       })

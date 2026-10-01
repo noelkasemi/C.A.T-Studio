@@ -5,7 +5,7 @@ import { queryGscSearchAnalytics } from "../gsc/gscApiClient.js";
 import { KPI_METRICS, computeKpis, getCampaignsForWindow, report } from "../ga4/ga4Data.js";
 import type { Ga4Row } from "../ga4/ga4ApiClient.js";
 import { getAdapterForClient, sendPlatformFor } from "../platform/resolveAdapter.js";
-import { fetchDashboardSends } from "../platform/platformData.js";
+import { fetchDashboardSends, fetchSendsForRange } from "../platform/platformData.js";
 import { addDays, daysBetween } from "../linkedin/dates.js";
 import { loadStore, getClientData } from "../linkedin/store.js";
 import { buildLinkedinForWindow } from "../linkedin/summary.js";
@@ -59,7 +59,10 @@ const search: Collector = async (client, w, today) => {
 const newsletter: Collector = async (client, w, today) => {
   // The Dashboard's cached list of real sends (test sends already filtered) — shared, so building a report doesn't re-hit the platform.
   const platform = sendPlatformFor(client);
-  const sends = (await fetchDashboardSends()).map((b) => ({
+  // Platforms that can filter by date (Mailchimp) are asked for exactly this period and the one before it, so a quarter or a
+  // long custom range is complete. The others fall back to the dashboard's list of recent sends, which only reaches back so far.
+  const ranged = await fetchSendsForRange(client, { start: w.prior.start, end: w.current.end });
+  const sends = (ranged ?? (await fetchDashboardSends())).map((b) => ({
     id: b.id, subject: b.subject, sendAt: b.send_at, recipients: b.stats.recipients,
     openRate: toFraction(platform, b.stats.open_rate),
     // A send whose platform gave no click rate has no click rate — it is not a 0% one.
@@ -67,7 +70,7 @@ const newsletter: Collector = async (client, w, today) => {
   }));
   // The list is only the most recent sends; when it looks full, its oldest date is how far back the report can count.
   const dated = sends.map((x) => x.sendAt.slice(0, 10)).filter(Boolean).sort();
-  const historyStart = sends.length >= 20 ? dated[0] ?? null : null;
+  const historyStart = !ranged && sends.length >= 20 ? dated[0] ?? null : null;
   // A Kit client without OAuth tokens is served through the Claude CLI connector: every extra call there spends usage, so
   // subscriber totals and growth are only fetched for direct-API connections.
   const viaCli = sendPlatformFor(client) === "Kit" && !client.kitTokens;

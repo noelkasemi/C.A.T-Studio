@@ -8,6 +8,7 @@
  * Thrive's Kit data regardless of which client was selected.
  */
 import { getActiveClient } from "../clients/clientStore.js";
+import type { Client } from "../clients/types.js";
 import { getAdapterForClient, getAdapterForActiveClient } from "./resolveAdapter.js";
 import type { PlatformAdapter } from "./adapter.js";
 import { cached } from "../kit/cache.js";
@@ -102,6 +103,20 @@ export async function fetchDashboardSends(): Promise<BroadcastStat[]> {
   const real = all.slice();
   real.sort((a, b) => new Date(a.send_at).getTime() - new Date(b.send_at).getTime());
   return real;
+}
+
+/**
+ * Real sends between two dates for a given client, or null when its platform can't filter by date (the caller then falls
+ * back to fetchDashboardSends and its limited history). Same test-send filtering as every other list here.
+ */
+export async function fetchSendsForRange(client: Client, range: { start: string; end: string }): Promise<BroadcastStat[] | null> {
+  const adapter = getAdapterForClient(client);
+  if (!adapter.supportsDateRange || !adapter.getSendsBetween) return null;
+  const getBetween = adapter.getSendsBetween.bind(adapter);
+  return cached(`${client.id}:sendsBetween:${range.start}:${range.end}`, STATS_TTL_MS, async () => {
+    const sends = await getBetween(range.start, range.end);
+    return sends.map(toBroadcastStat).filter(isRealSend).sort((a, b) => new Date(a.send_at).getTime() - new Date(b.send_at).getTime());
+  });
 }
 
 export type GrowthStats = { newSubscribers: number; cancellations: number; netGrowth: number };

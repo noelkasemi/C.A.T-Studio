@@ -21,6 +21,10 @@ import type {
 export interface PlatformAdapter {
   /** Recent completed sends, newest-fetchable-window first — callers apply their own sort/filter/ranking. */
   getRecentSends(opts?: { perPage?: number }): Promise<PlatformSend[]>;
+  /** True when the platform can list every send between two dates, so a report period isn't limited to the most recent sends. */
+  readonly supportsDateRange?: boolean;
+  /** Completed sends whose send date falls in start..end (inclusive, YYYY-MM-DD). Only when supportsDateRange. */
+  getSendsBetween?(start: string, end: string): Promise<PlatformSend[]>;
   getSendContent(id: string): Promise<PlatformSendContent>;
   createDraft(args: CreateDraftArgs): Promise<CreateDraftResult>;
   getLinkClicksForSend(id: string): Promise<PlatformLinkClick[]>;

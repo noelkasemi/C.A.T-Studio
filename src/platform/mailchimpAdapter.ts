@@ -28,9 +28,20 @@ export class MailchimpAdapter implements PlatformAdapter {
     this.tokens = client.mailchimpTokens;
   }
 
-  async getRecentSends(opts: { perPage?: number } = {}): Promise<PlatformSend[]> {
-    const campaigns = await mc.listCampaigns(this.tokens, { status: "sent", count: opts.perPage ?? 25 });
-    const reports = await Promise.all(campaigns.map((c) => mc.getCampaignReport(this.tokens, c.id).catch(() => null)));
+  readonly supportsDateRange = true;
+
+  private async toSends(campaigns: mc.MailchimpCampaign[]): Promise<PlatformSend[]> {
+    // At most 5 report calls in flight: a year of weekly sends is ~100 reports, and Mailchimp rejects bursts beyond 10 connections.
+    const reports: Array<mc.MailchimpReport | null> = new Array(campaigns.length).fill(null);
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(5, campaigns.length) }, async () => {
+        while (next < campaigns.length) {
+          const i = next++;
+          reports[i] = await mc.getCampaignReport(this.tokens, campaigns[i].id).catch(() => null);
+        }
+      }),
+    );
     return campaigns.map((c, i) => {
       const report = reports[i];
       return {
@@ -43,6 +54,17 @@ export class MailchimpAdapter implements PlatformAdapter {
         clickRate: report?.clicks.click_rate,
       };
     });
+  }
+
+  async getRecentSends(opts: { perPage?: number } = {}): Promise<PlatformSend[]> {
+    return this.toSends(await mc.listCampaigns(this.tokens, { status: "sent", count: opts.perPage ?? 25 }));
+  }
+
+  async getSendsBetween(start: string, end: string): Promise<PlatformSend[]> {
+    const dayAfter = new Date(Date.parse(`${end}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    return this.toSends(
+      await mc.listCampaignsInRange(this.tokens, { status: "sent", sinceSendTime: `${start}T00:00:00+00:00`, beforeSendTime: `${dayAfter}T00:00:00+00:00` }),
+    );
   }
 
   async getSendContent(id: string): Promise<PlatformSendContent> {

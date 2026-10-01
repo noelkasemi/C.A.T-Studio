@@ -51,7 +51,7 @@ export type MailchimpCampaign = {
 
 export async function listCampaigns(
   tokens: MailchimpTokens,
-  opts: { status?: string; count?: number } = {},
+  opts: { status?: string; count?: number; sinceSendTime?: string; beforeSendTime?: string } = {},
 ): Promise<MailchimpCampaign[]> {
   const params = new URLSearchParams({
     count: String(opts.count ?? 25),
@@ -59,8 +59,35 @@ export async function listCampaigns(
     sort_dir: "DESC",
   });
   if (opts.status) params.set("status", opts.status);
+  // Mailchimp filters on send time natively (ISO 8601), so a report period never has to be dug out of "the latest N".
+  if (opts.sinceSendTime) params.set("since_send_time", opts.sinceSendTime);
+  if (opts.beforeSendTime) params.set("before_send_time", opts.beforeSendTime);
   const parsed = await mcFetch<{ campaigns: MailchimpCampaign[] }>(tokens, `/campaigns?${params}`);
   return parsed.campaigns;
+}
+
+/** Every campaign in a send-time range, paging through Mailchimp's 1,000-per-page cap (a safety stop at 5,000). */
+export async function listCampaignsInRange(
+  tokens: MailchimpTokens,
+  opts: { status: string; sinceSendTime: string; beforeSendTime: string },
+): Promise<MailchimpCampaign[]> {
+  const pageSize = 500;
+  const out: MailchimpCampaign[] = [];
+  for (let offset = 0; offset < 5000; offset += pageSize) {
+    const params = new URLSearchParams({
+      count: String(pageSize),
+      offset: String(offset),
+      sort_field: "send_time",
+      sort_dir: "DESC",
+      status: opts.status,
+      since_send_time: opts.sinceSendTime,
+      before_send_time: opts.beforeSendTime,
+    });
+    const page = await mcFetch<{ campaigns: MailchimpCampaign[] }>(tokens, `/campaigns?${params}`);
+    out.push(...page.campaigns);
+    if (page.campaigns.length < pageSize) break;
+  }
+  return out;
 }
 
 export async function getCampaignContent(tokens: MailchimpTokens, id: string): Promise<{ html: string }> {

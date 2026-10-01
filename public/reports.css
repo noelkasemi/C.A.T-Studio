@@ -131,3 +131,7 @@
 .rp-custom { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 12px; border: 1px dashed var(--dash-dashed-border); background: rgba(79, 163, 227, .06); }
 .rp-custom-err { flex-basis: 100%; margin: 6px 0 0; text-align: right; font-size: 12px; color: var(--dash-negative); }
 @media print { .rp-custom, .rp-custom-err { display: none !important; } }
+
+/* metrics left out for lack of data: a quiet on-screen note, never printed */
+.rp-missing { margin: 10px 0 0; font-size: 11.5px; color: var(--dash-text-faint-2, #8a93a1); }
+@media print { .rp-missing { display: none !important; } }

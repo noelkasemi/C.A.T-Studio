@@ -282,7 +282,16 @@
     return `<section class="rp-section" data-sec="${esc(s.id)}">${head}${callouts}${body}${noteHtml(s.id, `Notes on ${s.title.toLowerCase()}…`)}</section>`;
   }
 
-  const tiles = (s, r, keys) => `<div class="rp-tiles">${s.metrics.filter((m) => !keys || keys.includes(m.key)).map((m) => tile(m, r.compare)).join("")}</div>`;
+  // A tile with no value is left out of the report (an empty "—" card reads as a mistake to a client). What was left out is
+  // listed in a small note that shows on screen only, never in the exported PDF.
+  const tiles = (s, r, keys) => {
+    const wanted = s.metrics.filter((m) => !keys || keys.includes(m.key));
+    const shown = wanted.filter((m) => m.value !== null && m.value !== undefined);
+    const missing = wanted.filter((m) => !shown.includes(m));
+    return `<div class="rp-tiles">${shown.map((m) => tile(m, r.compare)).join("")}</div>${
+      missing.length ? `<p class="rp-missing">Left out, no data from the source: ${missing.map((m) => esc(m.label)).join(", ")}.</p>` : ""
+    }`;
+  };
 
   function trafficHtml(s, r) {
     return `${tiles(s, r)}

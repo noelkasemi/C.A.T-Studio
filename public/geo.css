@@ -264,3 +264,11 @@
   .geo-brow, .geo-pcard, .geo-src { opacity: 1; }
 }
 .geo-src-found { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--dash-dashed-border); font-size: 11px; color: var(--dash-text-faint-2); }
+
+/* own-prompt box in the Citation Lab hero */
+.geo-own { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--geo-line); }
+.geo-own label { display: block; margin-bottom: 8px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--dash-text-faint); }
+.geo-own-row { display: flex; gap: 10px; }
+.geo-own-row input { flex: 1; min-width: 0; padding: 10px 14px; border-radius: 12px; font: inherit; font-size: 14px; color: var(--dash-text-primary); background: var(--dash-bg); border: 1px solid var(--dash-dashed-border); outline: 0; transition: border-color .15s, box-shadow .15s; }
+.geo-own-row input:focus { border-color: var(--dash-accent); box-shadow: 0 0 0 4px rgba(79, 163, 227, .14); }
+@media (max-width: 640px) { .geo-own-row { flex-direction: column; } }

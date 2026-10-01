@@ -75,12 +75,24 @@
           <span class="geo-seg-pill" id="geo-seg-pill"></span>
           <button type="button" class="geo-seg-btn is-active" role="tab" data-tab="visibility">AI Visibility</button>
           <button type="button" class="geo-seg-btn" role="tab" data-tab="lab">Citation Lab</button>
+          <button type="button" class="geo-seg-btn" role="tab" data-tab="scorecard">Page Scorecard</button>
         </div>
       </header>
       <section id="geo-visibility"></section>
-      <section id="geo-lab" hidden></section>`;
+      <section id="geo-lab" hidden></section>
+      <section id="geo-scorecard" hidden></section>`;
     root.querySelectorAll(".geo-seg-btn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
     renderLabShell();
+    window.geoScorecard.mount(document.getElementById("geo-scorecard"), {
+      api,
+      esc,
+      favicon,
+      num,
+      testPrompt: (text) => {
+        labAddPrompt(text, "tracked");
+        setTab("lab");
+      },
+    });
     window.addEventListener("resize", movePill);
   }
 
@@ -98,6 +110,8 @@
     root.querySelectorAll(".geo-seg-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
     document.getElementById("geo-visibility").hidden = tab !== "visibility";
     document.getElementById("geo-lab").hidden = tab !== "lab";
+    document.getElementById("geo-scorecard").hidden = tab !== "scorecard";
+    if (tab === "scorecard") window.geoScorecard.show();
     movePill();
     if (tab === "visibility" && state.vis.status === "idle") loadVisibility(false);
   }
@@ -379,8 +393,21 @@
           <button type="submit" class="geo-btn is-primary" id="geo-gen">Generate prompts</button>
         </form>
         <div class="geo-recent" id="geo-recent"></div>
+        <form class="geo-own" id="geo-own" autocomplete="off">
+          <label for="geo-own-text">Or test your own prompt</label>
+          <div class="geo-own-row"><input id="geo-own-text" type="text" placeholder="Write the exact question a person would ask an AI assistant" />
+          <button type="submit" class="geo-btn" id="geo-own-go">Run my prompt</button></div>
+        </form>
       </div>
       <div id="geo-lab-body"></div>`;
+    document.getElementById("geo-own").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("geo-own-text");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      labAddPrompt(text, "custom");
+    });
     document.getElementById("geo-ask").addEventListener("submit", (e) => {
       e.preventDefault();
       generatePrompts(document.getElementById("geo-topic").value);
@@ -411,7 +438,7 @@
     renderLabBody();
     try {
       const res = await api("/api/geo/prompts", { topic });
-      L.prompts = res.prompts;
+      L.prompts = [...L.prompts.filter((p) => p.intent === "custom" || p.intent === "tracked"), ...res.prompts];
       L.status = "ready";
       saveRecent(topic);
       renderRecent();
@@ -423,11 +450,11 @@
     renderLabBody();
   }
 
-  function labAddPrompt(text) {
+  function labAddPrompt(text, intent = "tracked") {
     const L = state.lab;
     let idx = L.prompts.findIndex((p) => p.text === text);
     if (idx < 0) {
-      L.prompts.unshift({ text, intent: "tracked" });
+      L.prompts.unshift({ text, intent });
       idx = 0;
     }
     L.status = "ready";
@@ -503,7 +530,7 @@
       return;
     }
     el.innerHTML = `<div class="geo-lab-grid">
-      <aside class="geo-rail"><div class="geo-rail-head"><span>Prompts for</span><b>${esc(L.topic)}</b></div><div id="geo-cards"></div>
+      <aside class="geo-rail"><div class="geo-rail-head"><span>Prompts for</span><b>${esc(L.topic || "Your prompts")}</b></div><div id="geo-cards"></div>
         <p class="geo-fine">Each run is one live Claude search and uses some of your Claude usage, so prompts only run when you click one. Results are saved for a week.</p></aside>
       <div class="geo-result" id="geo-result"></div></div>`;
     renderPromptCards();
@@ -706,6 +733,7 @@
         state.vis = { status: "idle", data: null, fetchedAt: null, error: null, filter: "", onlyOwn: false, showAllBrands: false, open: new Set() };
         state.lab = { topic: "", status: "idle", prompts: [], error: null, selected: -1, runs: {}, explains: {}, view: "citations", filter: "all" };
         document.getElementById("geo-topic").value = "";
+        window.geoScorecard.reset();
         renderLabBody();
       }
       state.clientId = ctx.clientId;

@@ -26,3 +26,11 @@ export async function geoCached<T>(key: string, ttlMs: number, fetcher: () => Pr
   await writeFile(CACHE_FILE, JSON.stringify(s), "utf8");
   return { value, savedAt, cached: false };
 }
+
+/** Every cached entry whose key starts with `prefix` (e.g. "run:"), read-only; used to spot pages already cited in earlier Citation Lab runs. */
+export async function geoCachedEntries(prefix: string): Promise<Array<{ key: string; value: unknown; savedAt: number }>> {
+  const s = await load();
+  return Object.entries(s)
+    .filter(([k]) => k.startsWith(prefix))
+    .map(([key, e]) => ({ key, value: e.value, savedAt: e.savedAt }));
+}

@@ -54,3 +54,6 @@ list_broadcasts, get_stats_for_a_list_of_broadcasts, get_link_clicks_for_a_broad
 create_broadcast, update_broadcast, list_forms, filter_subscribers,
 list_subscribers, get_growth_stats — full broadcast HTML content is fetched
 via list_broadcasts(include=["content"]).
+
+## Backlog
+Things deliberately left for later live in docs/TODO.md. Check it before suggesting new work, and update it when something is finished or newly deferred.

@@ -263,3 +263,4 @@
   #geo-root *, #geo-root *::before { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .geo-brow, .geo-pcard, .geo-src { opacity: 1; }
 }
+.geo-src-found { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--dash-dashed-border); font-size: 11px; color: var(--dash-text-faint-2); }

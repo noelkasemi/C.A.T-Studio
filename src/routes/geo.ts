@@ -114,16 +114,18 @@ geoRouter.post("/api/geo/explain", async (req, res) => {
   try {
     const client = await getActiveClient();
     const own = await getOwnDomain();
-    // Cited pages first, never the client's own (they're judged in the gap advice), capped so the run stays affordable.
-    const pages = incoming
-      .filter((s) => typeof s.url === "string" && /^https?:\/\//.test(s.url))
-      .filter((s) => {
-        const n = normalizeUrl(s.url);
-        return n && !isOwnDomain(n.domain, own);
-      })
-      .sort((a, b) => Number(Boolean(b.cited)) - Number(Boolean(a.cited)))
-      .slice(0, EXPLAIN_MAX_PAGES);
-    if (pages.length === 0) {
+    // Cited external pages first, capped so the run stays affordable. The client's own pages that appeared are read too
+    // (cited ones first), otherwise the analysis can't compare against them and wrongly says the client has no page.
+    const valid = incoming.filter((s) => typeof s.url === "string" && /^https?:\/\//.test(s.url));
+    const isOwn = (s: { url: string }) => {
+      const n = normalizeUrl(s.url);
+      return Boolean(n && isOwnDomain(n.domain, own));
+    };
+    const byCited = (a: { cited?: boolean }, b: { cited?: boolean }) => Number(Boolean(b.cited)) - Number(Boolean(a.cited));
+    const external = valid.filter((s) => !isOwn(s)).sort(byCited).slice(0, EXPLAIN_MAX_PAGES);
+    const ownPages = valid.filter(isOwn).sort(byCited).slice(0, 2);
+    const pages = [...external, ...ownPages];
+    if (external.length === 0) {
       res.status(400).json({ ok: false, error: "No external pages to analyse" });
       return;
     }
@@ -133,7 +135,7 @@ geoRouter.post("/api/geo/explain", async (req, res) => {
       const template = await readFile(path.join(PROMPTS_DIR, "geo-explain.md"), "utf8");
       const filled = fillTemplate(template, {
         prompt,
-        pages: pages.map((p) => `- ${p.url}${p.title ? ` (${p.title})` : ""}`).join("\n"),
+        pages: pages.map((p) => `- ${p.url}${p.title ? ` (${p.title})` : ""}${isOwn(p) ? ` [CLIENT'S OWN${p.cited ? ", CITED" : ", surfaced only"}]` : ""}`).join("\n"),
         client_name: client.name,
         client_domain: own,
         own_status: ownStatus,

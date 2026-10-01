@@ -652,7 +652,7 @@
     } else {
       const a = exp.analysis;
       analysisHtml = `<div class="geo-analysis"><div class="geo-analysis-sum"><span class="geo-insight-icon">✦</span><p>${esc(a.summary)}</p></div>
-        ${a.gaps.length ? `<h4>What ${esc(d.client.name)} needs to compete</h4><ul class="geo-gaps">${a.gaps.map((g) => `<li><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg><span>${esc(g)}</span></li>`).join("")}</ul>` : ""}</div>`;
+        ${a.gaps.length ? `<h4>${d.ownCited || d.ownSurfaced ? "How to make your page win more often" : `What ${esc(d.client.name)} needs to compete`}</h4><ul class="geo-gaps">${a.gaps.map((g) => `<li><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg><span>${esc(g)}</span></li>`).join("")}</ul>` : ""}</div>`;
     }
     v.innerHTML = `${analysisHtml}
       <div class="geo-filters">${[["all", "All", d.sources.length], ["cited", "Cited", cited.length], ["surfaced", "Only surfaced", d.sources.length - cited.length]]
@@ -668,8 +668,8 @@
             /* keep empty */
           }
           return `<a class="geo-src${s.own ? " is-own" : ""}${s.cited ? " is-cited" : ""}" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer" style="--d:${Math.min(i, 12) * 35}ms">
-            <span class="geo-src-rank">${s.rank}</span><img src="${favicon(s.domain)}" alt="" loading="lazy" />
-            <span class="geo-src-main"><span class="geo-src-title">${esc(s.title)}</span><span class="geo-src-url">${esc(s.domain)}<em>${esc(path.length > 46 ? path.slice(0, 46) + "…" : path)}</em></span>
+            <span class="geo-src-rank" title="Position ${i + 1} in this list. Found #${s.rank} in Claude's raw search results.">${i + 1}</span><img src="${favicon(s.domain)}" alt="" loading="lazy" />
+            <span class="geo-src-main"><span class="geo-src-title">${esc(s.title)}</span><span class="geo-src-url">${esc(s.domain)}<em>${esc(path.length > 46 ? path.slice(0, 46) + "…" : path)}</em><span class="geo-src-found">search #${s.rank}</span></span>
               ${info ? `<span class="geo-src-traits">${info.traits.map((t) => `<b>${esc(t)}</b>`).join("")}</span>${info.note ? `<span class="geo-src-note">${esc(info.note)}</span>` : ""}` : ""}</span>
             <span class="geo-src-badges">${s.own ? `<b class="is-own">Your site</b>` : ""}<b class="${s.cited ? "is-cited" : "is-soft"}">${s.cited ? "Cited" : "Surfaced"}</b></span></a>`;
         })

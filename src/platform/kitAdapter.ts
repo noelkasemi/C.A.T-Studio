@@ -177,6 +177,13 @@ export class KitAdapter implements PlatformAdapter {
     return history;
   }
 
+  /** Kit's growth endpoint takes a start and end date, so any finished period can be answered exactly — but only over the direct API, not the Claude connector (every call there spends usage). */
+  async getGrowthBetween(start: string, end: string): Promise<PlatformGrowthStats> {
+    if (!this.client.kitTokens) throw new Error("Growth for a date range needs Kit connected through OAuth");
+    const stats = await kitApiClient.getGrowthStats(await this.accessToken(), { starting: start, ending: end });
+    return { newSubscribers: stats.new_subscribers, cancellations: stats.cancellations };
+  }
+
   async getGrowthStats(days: number): Promise<PlatformGrowthStats> {
     const end = new Date();
     const start = new Date(end.getTime() - days * 86_400_000);

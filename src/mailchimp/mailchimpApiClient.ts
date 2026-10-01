@@ -183,9 +183,12 @@ export async function getCampaignClickDetails(tokens: MailchimpTokens, id: strin
   return parsed.urls_clicked;
 }
 
-export type MailchimpMember = { email_address: string; merge_fields?: { FNAME?: string }; timestamp_opt: string };
+export type MailchimpMember = { email_address: string; merge_fields?: { FNAME?: string }; timestamp_opt: string; last_changed?: string };
 
-/** New (status=subscribed) or unsubscribed members of a list since a given timestamp. */
+/**
+ * Members of a list who joined (status=subscribed, by opt-in time) or left (status=unsubscribed, by the time their status last
+ * changed) since a given timestamp. Opt-in time is the wrong clock for people who left: it says when they joined, not when they left.
+ */
 export async function listMembersSince(
   tokens: MailchimpTokens,
   listId: string,
@@ -193,9 +196,37 @@ export async function listMembersSince(
 ): Promise<MailchimpMember[]> {
   const params = new URLSearchParams({
     status: opts.status,
-    since_timestamp_opt: opts.since,
-    count: "200",
+    count: "1000",
+    sort_field: "last_changed",
+    sort_dir: "DESC",
   });
+  params.set(opts.status === "unsubscribed" ? "since_last_changed" : "since_timestamp_opt", opts.since);
   const parsed = await mcFetch<{ members: MailchimpMember[] }>(tokens, `/lists/${listId}/members?${params}`);
   return parsed.members;
+}
+
+/** How many members match a filter, read from Mailchimp's total_items so thousands of members never have to be paged through. */
+async function countMembers(tokens: MailchimpTokens, listId: string, filters: Record<string, string>): Promise<number> {
+  const params = new URLSearchParams({ count: "1", fields: "total_items", ...filters });
+  const parsed = await mcFetch<{ total_items?: number }>(tokens, `/lists/${listId}/members?${params}`);
+  return parsed.total_items ?? 0;
+}
+
+/**
+ * Sign-ups and unsubscribes for one list between two instants. New = everyone who opted in during the range (including people who
+ * have since left again, who still joined). Cancellations = people now unsubscribed whose status last changed in the range, which is
+ * when they left unless their record was edited afterwards.
+ */
+export async function countGrowthInRange(
+  tokens: MailchimpTokens,
+  listId: string,
+  range: { since: string; before: string },
+): Promise<{ newSubscribers: number; cancellations: number }> {
+  const optin = { since_timestamp_opt: range.since, before_timestamp_opt: range.before };
+  const [stillSubscribed, leftAgain, left] = await Promise.all([
+    countMembers(tokens, listId, { status: "subscribed", ...optin }),
+    countMembers(tokens, listId, { status: "unsubscribed", ...optin }),
+    countMembers(tokens, listId, { status: "unsubscribed", since_last_changed: range.since, before_last_changed: range.before }),
+  ]);
+  return { newSubscribers: stillSubscribed + leftAgain, cancellations: left };
 }

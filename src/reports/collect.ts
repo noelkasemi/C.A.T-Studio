@@ -90,21 +90,26 @@ const newsletter: Collector = async (client, w, today) => {
       subscribers = null;
     }
   }
-  // The adapters only offer "last N days" growth, so it's exact only while the report month is (nearly) current.
+  // Net growth = sign-ups minus unsubscribes inside the period, counted from the platform's member data for that exact range
+  // (and for the period before it, as the comparison). A period still running is counted up to today.
   let netGrowth: number | null = null;
-  // Growth is "since the month started" up to today, so it only describes the month while that month is current.
-  if (!viaCli && today <= w.current.end) {
-    try {
-      const g = await adapter.getGrowthStats(Math.max(1, daysBetween(w.current.start, today) + 1));
-      netGrowth = g.newSubscribers - g.cancellations;
-    } catch {
-      netGrowth = null;
-    }
+  let priorNetGrowth: number | null = null;
+  if (!viaCli && adapter.getGrowthBetween) {
+    const netFor = async (r: DateRange): Promise<number | null> => {
+      if (r.start > today) return null;
+      try {
+        const g = await adapter.getGrowthBetween!(r.start, r.end > today ? today : r.end);
+        return g.newSubscribers - g.cancellations;
+      } catch {
+        return null;
+      }
+    };
+    [netGrowth, priorNetGrowth] = await Promise.all([netFor(w.current), netFor(w.prior)]);
   }
   return shapeNewsletter({
     sends,
     prevSends: sends,
-    window: w.current, prevWindow: w.prior, sessionsBySendId, subscribers, netGrowth, historyStart,
+    window: w.current, prevWindow: w.prior, sessionsBySendId, subscribers, netGrowth, priorNetGrowth, historyStart,
   });
 };
 

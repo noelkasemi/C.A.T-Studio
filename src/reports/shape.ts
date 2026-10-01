@@ -94,7 +94,7 @@ function avgRate(sends: Send[], key: "openRate" | "clickRate"): number | null {
   return rows.reduce((a, s) => a + (s[key] as number), 0) / rows.length;
 }
 
-export function shapeNewsletter(i: { sends: Send[]; prevSends: Send[]; window: Win; prevWindow: Win; sessionsBySendId: Record<string, number>; subscribers: number | null; netGrowth: number | null; historyStart?: string | null }): Section {
+export function shapeNewsletter(i: { sends: Send[]; prevSends: Send[]; window: Win; prevWindow: Win; sessionsBySendId: Record<string, number>; subscribers: number | null; netGrowth: number | null; priorNetGrowth?: number | null; historyStart?: string | null }): Section {
   // The platform list is only the most recent sends. A period that starts before it can't be counted, and a prior period that does can't be compared.
   if (i.historyStart && i.window.start < i.historyStart) {
     return { id: "newsletter", title: "Newsletters", available: false, reason: `Newsletter history only reaches back to ${i.historyStart}, so this period can't be counted reliably.`, metrics: [] };
@@ -113,7 +113,8 @@ export function shapeNewsletter(i: { sends: Send[]; prevSends: Send[]; window: W
       metric("clickRate", "Avg. click rate", avgRate(cur, "clickRate"), priorKnown ? avgRate(prev, "clickRate") : null, null, "pct"),
       metric("sessions", "Site sessions from newsletters", sessionsKnown.length ? sessionsKnown.reduce((a, s) => a + (sessionsOf(s) ?? 0), 0) : null, null, null, "int"),
       metric("subscribers", "Subscribers (today)", i.subscribers, null, null, "int"),
-      metric("netGrowth", "Net subscriber growth", i.netGrowth, null, null, "int"),
+      // Only a positive prior gives a sensible percentage change; a zero or negative one would turn a recovery into a "fall".
+      metric("netGrowth", "Net subscriber growth", i.netGrowth, i.priorNetGrowth != null && i.priorNetGrowth > 0 ? i.priorNetGrowth : null, null, "int"),
     ],
     sends: cur.map((s) => ({ id: s.id, subject: s.subject.trim(), sendAt: s.sendAt, recipients: s.recipients ?? null, openRate: s.openRate ?? null, clickRate: s.clickRate ?? null, sessions: sessionsOf(s), variants: s.variants })),
   };

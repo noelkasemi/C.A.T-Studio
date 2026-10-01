@@ -31,6 +31,8 @@ export interface PlatformAdapter {
   /** Aggregated click counts per URL across every completed send this account has ever sent. */
   getLinkClickHistory(): Promise<Map<string, number>>;
   getGrowthStats(days: number): Promise<PlatformGrowthStats>;
+  /** Sign-ups and cancellations between two dates (inclusive, YYYY-MM-DD), for reports on a finished period. Absent when the platform connection can't answer for a range. */
+  getGrowthBetween?(start: string, end: string): Promise<PlatformGrowthStats>;
   getSubscribersForWindow(kind: "new" | "unsubscribed", days: number): Promise<PlatformSubscriberRow[]>;
   getSubscriberCount(): Promise<number>;
   listAudiences(): Promise<PlatformAudience[]>;

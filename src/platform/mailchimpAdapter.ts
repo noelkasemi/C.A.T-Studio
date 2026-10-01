@@ -115,31 +115,33 @@ export class MailchimpAdapter implements PlatformAdapter {
     return history;
   }
 
-  private async primaryListId(): Promise<string | null> {
-    const lists = await mc.listAudiences(this.tokens);
-    return lists[0]?.id ?? null;
+  /** Every audience on the account. A client that sends to several audiences (Troncoso has three) is counted across all of them, matching getSubscriberCount. */
+  private async listIds(): Promise<string[]> {
+    return (await mc.listAudiences(this.tokens)).map((l) => l.id);
+  }
+
+  async getGrowthBetween(start: string, end: string): Promise<PlatformGrowthStats> {
+    const dayAfter = new Date(Date.parse(`${end}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const range = { since: `${start}T00:00:00+00:00`, before: `${dayAfter}T00:00:00+00:00` };
+    const perList = await Promise.all((await this.listIds()).map((id) => mc.countGrowthInRange(this.tokens, id, range)));
+    return { newSubscribers: perList.reduce((a, g) => a + g.newSubscribers, 0), cancellations: perList.reduce((a, g) => a + g.cancellations, 0) };
   }
 
   async getGrowthStats(days: number): Promise<PlatformGrowthStats> {
-    const listId = await this.primaryListId();
-    if (!listId) return { newSubscribers: 0, cancellations: 0 };
-    const since = new Date(Date.now() - days * 86_400_000).toISOString();
-    const [newMembers, unsubbed] = await Promise.all([
-      mc.listMembersSince(this.tokens, listId, { status: "subscribed", since }),
-      mc.listMembersSince(this.tokens, listId, { status: "unsubscribed", since }),
-    ]);
-    return { newSubscribers: newMembers.length, cancellations: unsubbed.length };
+    const today = new Date();
+    const start = new Date(today.getTime() - days * 86_400_000);
+    return this.getGrowthBetween(start.toISOString().slice(0, 10), today.toISOString().slice(0, 10));
   }
 
   async getSubscribersForWindow(kind: "new" | "unsubscribed", days: number): Promise<PlatformSubscriberRow[]> {
-    const listId = await this.primaryListId();
-    if (!listId) return [];
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
-    const members = await mc.listMembersSince(this.tokens, listId, {
-      status: kind === "new" ? "subscribed" : "unsubscribed",
-      since,
-    });
-    return members.map((m) => ({ email: m.email_address, name: m.merge_fields?.FNAME, date: m.timestamp_opt }));
+    const perList = await Promise.all(
+      (await this.listIds()).map((id) => mc.listMembersSince(this.tokens, id, { status: kind === "new" ? "subscribed" : "unsubscribed", since })),
+    );
+    return perList
+      .flat()
+      .map((m) => ({ email: m.email_address, name: m.merge_fields?.FNAME, date: kind === "new" ? m.timestamp_opt : m.last_changed ?? m.timestamp_opt }))
+      .sort((a, b) => b.date.localeCompare(a.date));
   }
 
   async getSubscriberCount(): Promise<number> {

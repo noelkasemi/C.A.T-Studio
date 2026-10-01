@@ -1,10 +1,11 @@
-// --- Reports view: an editable, branded monthly report (data from /api/reports/monthly, edits saved as a draft) ---
+// --- Reports view: an editable, branded report for a month, quarter, last 90 days or custom range (data from /api/reports/monthly, edits saved as a draft) ---
 (function () {
   const root = document.getElementById("reports-root");
   const { combo, line, hbars, esc, fmt } = window.lkCharts;
 
   const SECTION_ORDER = ["traffic", "search", "newsletter", "linkedin"];
-  const state = { month: null, months: [], data: null, draft: null };
+  // `month` holds the period key (a month, quarter, "last90" or "custom:START_END"); the name is historical.
+  const state = { month: null, periods: null, data: null, draft: null };
   let seq = 0;
   let built = false;
   let saveTimer = null;
@@ -28,7 +29,7 @@
   const safeUrl = (u) => (/^https?:\/\//i.test(String(u)) ? u : "#");
   const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
 
-  function chip(m, base, label) {
+  function chip(m, base, label, full) {
     if (m.value === null || m.value === undefined || base === null || base === undefined) return "";
     let arrow, text, good;
     if (m.format === "position") {
@@ -51,25 +52,35 @@
       text = `${Math.abs(d * 100).toFixed(Math.abs(d) < 0.1 ? 1 : 0)}%`;
       good = d > 0;
     }
-    return `<span class="rp-chip ${good ? "is-up" : "is-down"}" title="Compared with ${esc(label)}">${arrow} ${text}<em>vs ${esc(label)}</em></span>`;
+    return `<span class="rp-chip ${good ? "is-up" : "is-down"}" title="Compared with ${esc(full || label)}">${arrow} ${text}<em>vs ${esc(label)}</em></span>`;
   }
 
   function tile(m, cmp) {
-    const chips = [chip(m, m.prior, cmp.priorLabel), chip(m, m.yoy, cmp.yoyLabel)].filter(Boolean).join("");
+    const chips = [chip(m, m.prior, cmp.priorLabel, cmp.priorRange), chip(m, m.yoy, cmp.yoyLabel, cmp.yoyRange)].filter(Boolean).join("");
     return `<div class="rp-tile"><span class="rp-tile-label">${esc(m.label)}</span><strong>${esc(fmtMetric(m.value, m.format))}</strong><div class="rp-chips">${chips || `<span class="rp-nochip">${m.value === null ? "no data" : "no comparison"}</span>`}</div></div>`;
   }
 
   // ---------- shell ----------
+  const CUSTOM = "__custom__";
+  const isCustom = (p) => typeof p === "string" && p.startsWith("custom:");
+  const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
   function build() {
     built = true;
     root.innerHTML = `
       <header class="dash-header rp-toolbar">
-        <div><h1 class="dash-title">Reports</h1><p class="dash-subtitle" id="rp-sub">Monthly client report</p></div>
+        <div><h1 class="dash-title">Reports</h1><p class="dash-subtitle" id="rp-sub">Client report</p></div>
         <div class="rp-controls">
-          <label class="rp-month"><span>Month</span><select id="rp-month"></select></label>
+          <label class="rp-month"><span>Period</span><select id="rp-month"></select></label>
+          <div class="rp-custom" id="rp-custom" hidden>
+            <label class="rp-month"><span>From</span><input type="date" id="rp-from" /></label>
+            <label class="rp-month"><span>To</span><input type="date" id="rp-to" /></label>
+            <button type="button" class="rp-btn" id="rp-apply">Apply</button>
+          </div>
           <button type="button" class="rp-btn" id="rp-refresh" title="Rebuild from live data">↻ Refresh</button>
           <button type="button" class="rp-btn is-primary" id="rp-print">Export PDF</button>
         </div>
+        <p class="rp-custom-err" id="rp-custom-err" hidden></p>
       </header>
       <div class="rp-bar rp-toolbar">
         <div class="rp-toggles" id="rp-toggles" aria-label="Sections in the report"></div>
@@ -77,11 +88,55 @@
       </div>
       <div id="rp-stage"></div>`;
     root.querySelector("#rp-month").addEventListener("change", (e) => {
+      if (e.target.value === CUSTOM) {
+        showCustom(true);
+        return;
+      }
+      showCustom(false);
       state.month = e.target.value;
       load();
     });
+    root.querySelector("#rp-apply").addEventListener("click", applyCustom);
+    root.querySelectorAll("#rp-from, #rp-to").forEach((i) => i.addEventListener("keydown", (e) => e.key === "Enter" && applyCustom()));
     root.querySelector("#rp-refresh").addEventListener("click", () => load());
     root.querySelector("#rp-print").addEventListener("click", () => window.print());
+  }
+
+  const customErr = (msg) => {
+    const el = root.querySelector("#rp-custom-err");
+    el.textContent = msg || "";
+    el.hidden = !msg;
+  };
+
+  /** Shows the From/To inputs, filled from the current custom range or, failing that, the last 30 complete days. */
+  function showCustom(show) {
+    root.querySelector("#rp-custom").hidden = !show;
+    customErr("");
+    if (!show) return;
+    const from = root.querySelector("#rp-from");
+    const to = root.querySelector("#rp-to");
+    const today = state.periods?.today;
+    if (today) from.max = to.max = today;
+    if (isCustom(state.month)) {
+      [from.value, to.value] = state.month.slice("custom:".length).split("_");
+    } else if (!from.value || !to.value) {
+      to.value = today ? addDays(today, -1) : "";
+      from.value = today ? addDays(today, -30) : "";
+    }
+  }
+
+  function applyCustom() {
+    const from = root.querySelector("#rp-from").value;
+    const to = root.querySelector("#rp-to").value;
+    const today = state.periods?.today;
+    const max = state.periods?.maxCustomDays ?? 366;
+    if (!from || !to) return customErr("Pick both a start and an end date.");
+    if (from > to) return customErr("The start date must be on or before the end date.");
+    if (today && to > today) return customErr("The end date can't be in the future.");
+    if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > max) return customErr(`A custom range can cover at most ${max} days.`);
+    customErr("");
+    state.month = `custom:${from}_${to}`;
+    load();
   }
 
   const setStatus = (t) => {
@@ -98,27 +153,42 @@
     }
   }
 
+  function fillPeriods(p) {
+    const sel = root.querySelector("#rp-month");
+    const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
+    sel.innerHTML =
+      `<optgroup label="Quick range">${p.rolling.map((x) => opt(x.period, x.label)).join("")}</optgroup>` +
+      `<optgroup label="Quarters">${p.quarters.map((x) => opt(x.period, `${x.label}${x.partial ? " (in progress)" : ""}`)).join("")}</optgroup>` +
+      `<optgroup label="Months">${p.months.map((x) => opt(x.month, `${x.label}${x.partial ? " (month to date)" : ""}`)).join("")}</optgroup>` +
+      `<optgroup label="Other">${opt(CUSTOM, "Custom range…")}</optgroup>`;
+  }
+
   async function load() {
     const token = ++seq;
     const stage = root.querySelector("#rp-stage");
     stage.innerHTML = `<div class="rp-loading"><img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" /><p>Building the report from live data…</p></div>`;
     setStatus("");
-    if (state.months.length === 0) {
+    if (!state.periods) {
       const m = await getJson("/api/reports/months");
       if (token !== seq) return;
-      state.months = m.ok ? m.months : [];
-      if (state.months.length === 0) {
-        stage.innerHTML = `<div class="dash-card rp-error"><h2 class="dash-empty-title">Couldn't load the month list</h2><p class="dash-empty-body">${esc(m.error || "Try again in a moment.")}</p></div>`;
+      if (!m.ok || !m.months || m.months.length === 0) {
+        stage.innerHTML = `<div class="dash-card rp-error"><h2 class="dash-empty-title">Couldn't load the period list</h2><p class="dash-empty-body">${esc(m.error || "Try again in a moment.")}</p></div>`;
         return;
       }
-      const sel = root.querySelector("#rp-month");
+      state.periods = m;
+      fillPeriods(m);
       // Default to the last completed month — the one a client report is normally about.
-      state.month = state.month || (state.months[1] ?? state.months[0])?.month;
-      sel.innerHTML = state.months.map((x) => `<option value="${esc(x.month)}">${esc(x.label)}${x.partial ? " (month to date)" : ""}</option>`).join("");
+      state.month = state.month || (m.months[1] ?? m.months[0]).month;
     }
-    root.querySelector("#rp-month").value = state.month;
-    const res = await getJson(`/api/reports/monthly?month=${encodeURIComponent(state.month)}`);
-    if (token !== seq) return; // month or client changed meanwhile
+    const sel = root.querySelector("#rp-month");
+    if (isCustom(state.month)) {
+      sel.value = CUSTOM;
+      showCustom(true);
+    } else {
+      sel.value = state.month;
+    }
+    const res = await getJson(`/api/reports/monthly?period=${encodeURIComponent(state.month)}`);
+    if (token !== seq) return; // period or client changed meanwhile
     if (!res.ok) {
       stage.innerHTML = `<div class="dash-card rp-error"><h2 class="dash-empty-title">Couldn't build this report</h2><p class="dash-empty-body">${esc(res.error || "Something went wrong.")}</p></div>`;
       return;
@@ -161,13 +231,13 @@
     return `<article class="rp-paper" style="--rp-accent:${accent}">
       <header class="rp-cover">
         <div class="rp-logo">${r.brand.logoUrl ? `<img src="${esc(r.brand.logoUrl)}" alt="" />` : esc(r.client.name.slice(0, 1))}</div>
-        <div class="rp-cover-text"><span class="rp-eyebrow">Monthly marketing report</span><h1>${esc(r.client.name)}</h1><p>${esc(r.monthLabel)}</p></div>
+        <div class="rp-cover-text"><span class="rp-eyebrow">${r.kind === "month" ? "Monthly marketing report" : r.kind === "quarter" ? "Quarterly marketing report" : "Marketing report"}</span><h1>${esc(r.client.name)}</h1><p>${esc(r.monthLabel)}</p></div>
         <div class="rp-cover-meta"><span>Prepared</span><b>${new Date(r.generatedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</b></div>
       </header>
-      ${r.monthToDate ? `<p class="rp-banner"><b>Month to date.</b> This month isn't over yet, so no comparisons or call-outs are generated — numbers will keep growing.</p>` : ""}
+      ${r.monthToDate ? `<p class="rp-banner"><b>${r.kind === "month" ? "Month to date." : "Period in progress."}</b> ${r.kind === "month" ? "This month" : "This period"} isn't over yet, so no comparisons or call-outs are generated — numbers will keep growing.</p>` : ""}
       ${summaryHtml(r, secs)}
       ${secs.map((s) => sectionHtml(s, r)).join("")}
-      <footer class="rp-foot">Compared with ${esc(r.compare.priorLabel)} and ${esc(r.compare.yoyLabel)} where the source has that history. Figures come straight from Google Analytics, Search Console, the newsletter platform and the LinkedIn tracker.</footer>
+      <footer class="rp-foot">Compared with ${esc(r.compare.priorRange || r.compare.priorLabel)} and ${esc(r.compare.yoyRange || r.compare.yoyLabel)} where the source has that history. Figures come straight from Google Analytics, Search Console, the newsletter platform and the LinkedIn tracker.</footer>
     </article>`;
   }
 
@@ -198,12 +268,12 @@
       .join("");
     const shown = r.highlights.filter((c) => secs.some((s) => s.id === c.section));
     return `<section class="rp-section rp-summary"><h2>At a glance</h2>${glance ? `<div class="rp-tiles">${glance}</div>` : ""}${
-      shown.length ? `<h3>Highlights</h3>${calloutsHtml(shown)}` : `<p class="rp-quiet">No metric moved enough month over month to call out.</p>`
+      shown.length ? `<h3>Highlights</h3>${calloutsHtml(shown)}` : `<p class="rp-quiet">No metric moved enough versus the previous period to call out.</p>`
     }${noteHtml("summary", "Add your own summary for the client…")}</section>`;
   }
 
   function sectionHtml(s, r) {
-    const head = `<div class="rp-sec-head"><h2>${esc(s.title)}</h2>${s.partial ? `<span class="rp-partial" title="The last days of the month may not be final yet">latest days still settling</span>` : ""}</div>`;
+    const head = `<div class="rp-sec-head"><h2>${esc(s.title)}</h2>${s.partial ? `<span class="rp-partial" title="The last days of the period may not be final yet">latest days still settling</span>` : ""}</div>`;
     if (!s.available) {
       return `<section class="rp-section rp-unavailable" data-sec="${esc(s.id)}">${head}<div class="rp-empty"><b>Not available</b><p>${esc(s.reason || "No data for this section.")}</p></div></section>`;
     }
@@ -268,7 +338,7 @@
 
   /** cells are trusted HTML built above from escaped values; numericCols right-aligns. */
   function table(head, rows, numericCols = []) {
-    if (!rows.length) return `<p class="rp-quiet">Nothing to show for this month.</p>`;
+    if (!rows.length) return `<p class="rp-quiet">Nothing to show for this period.</p>`;
     const cls = (i) => (numericCols.includes(i) ? ' class="is-num"' : "");
     return `<table class="rp-table"><thead><tr>${head.map((h, i) => `<th${cls(i)}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((c, i) => `<td${cls(i)}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
@@ -347,7 +417,7 @@
     clearTimeout(saveTimer);
     const snapshot = { month: state.month, clientId: state.data?.clientId, body: JSON.stringify(state.draft) };
     saveTimer = setTimeout(async () => {
-      const res = await getJson(`/api/reports/draft?month=${encodeURIComponent(snapshot.month)}&clientId=${encodeURIComponent(snapshot.clientId ?? "")}`, {
+      const res = await getJson(`/api/reports/draft?period=${encodeURIComponent(snapshot.month)}&clientId=${encodeURIComponent(snapshot.clientId ?? "")}`, {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: snapshot.body,
       });
       if (snapshot.month !== state.month) return;

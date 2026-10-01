@@ -1,4 +1,4 @@
-// Thin collectors: read the live sources for a month's windows and hand the rows to the pure shapers.
+// Thin collectors: read the live sources for a period's windows and hand the rows to the pure shapers.
 import { GoogleAuthExpiredError } from "../google/googleOAuth.js";
 import { getValidGscAccessToken } from "../gsc/gscOAuth.js";
 import { queryGscSearchAnalytics } from "../gsc/gscApiClient.js";
@@ -15,6 +15,8 @@ import type { Collector, Collectors } from "./build.js";
 
 // ---------- GA4 ----------
 const ga = (r: DateRange) => ({ startDate: r.start, endDate: r.end });
+/** One row per day of the period, so long periods (a quarter, a custom year) aren't cut off at a month's worth. */
+const dailyLimit = (days: number) => Math.max(40, days + 5);
 const kpisOrNull = (rows: Ga4Row[]) => (rows.length ? computeKpis(rows) : null);
 const isoFromGa = (d: string) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
 
@@ -23,11 +25,11 @@ const traffic: Collector = async (client, w, today) => {
   const channelReq = (r: DateRange) => report(client, { ...ga(r), dimensions: ["sessionDefaultChannelGroup"], metrics: KPI_METRICS, orderByMetric: "sessions", limit: 20 });
   const [cur, prior, yoy, chCur, chPrior, daily, pages] = await Promise.all([
     kpiReq(w.current), kpiReq(w.prior), kpiReq(w.yoy), channelReq(w.current), channelReq(w.prior),
-    report(client, { ...ga(w.current), dimensions: ["date"], metrics: ["sessions", "engagedSessions"], limit: 40 }),
+    report(client, { ...ga(w.current), dimensions: ["date"], metrics: ["sessions", "engagedSessions"], limit: dailyLimit(w.days) }),
     report(client, { ...ga(w.current), dimensions: ["landingPage"], metrics: ["sessions", "engagedSessions", "keyEvents"], orderByMetric: "sessions", limit: 10 }),
   ]);
   const curKpis = kpisOrNull(cur);
-  if (!curKpis) return { id: "traffic", title: "Website traffic", available: false, reason: "Google Analytics recorded no traffic for this month.", metrics: [] };
+  if (!curKpis) return { id: "traffic", title: "Website traffic", available: false, reason: "Google Analytics recorded no traffic for this period.", metrics: [] };
   const ch = (rows: Ga4Row[]) => rows.map((r) => ({ channel: r.dims[0], sessions: r.metrics[0], engagedSessions: r.metrics[1], keyEvents: r.metrics[2] }));
   return shapeTraffic({
     cur: curKpis, prior: kpisOrNull(prior), yoy: kpisOrNull(yoy),
@@ -48,7 +50,7 @@ const search: Collector = async (client, w, today) => {
   const token = await getValidGscAccessToken(client);
   const q = (r: DateRange, dimensions: string[], rowLimit?: number) => queryGscSearchAnalytics(token, conn.matchedSite!, { startDate: r.start, endDate: r.end, dimensions, rowLimit });
   const [totalsCur, totalsPrior, totalsYoy, daily, pages, queriesCur, queriesPrior] = await Promise.all([
-    q(w.current, []), q(w.prior, []), q(w.yoy, []), q(w.current, ["date"], 40), q(w.current, ["page"], 10), q(w.current, ["query"], 250), q(w.prior, ["query"], 250),
+    q(w.current, []), q(w.prior, []), q(w.yoy, []), q(w.current, ["date"], dailyLimit(w.days)), q(w.current, ["page"], 10), q(w.current, ["query"], 250), q(w.prior, ["query"], 250),
   ]);
   return shapeSearch({ totalsCur, totalsPrior, totalsYoy, daily, pages, queriesCur, queriesPrior, partial: isPartial(w.current.end, today, 3) });
 };

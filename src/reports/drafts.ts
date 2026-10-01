@@ -7,6 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const storePath = () => process.env.REPORTS_STORE_PATH || path.join(__dirname, "..", "..", "data", "reports.json");
 
 export type Draft = { hidden: string[]; callouts: Record<string, string>; notes: Record<string, string>; updatedAt: string };
+import { isPeriodKey, PERIOD_HELP } from "./period.js";
 const SECTIONS = ["summary", "traffic", "search", "newsletter", "linkedin"];
 const KEY_MAX = 120, CALLOUT_MAX = 1000, NOTE_MAX = 5000, CALLOUTS_MAX = 60;
 
@@ -28,7 +29,7 @@ export function sanitizeDraft(input: unknown): Draft {
 }
 
 const validMonth = (m: string) => {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new Error(`"${m}" is not a valid month (expected YYYY-MM)`);
+  if (!isPeriodKey(m)) throw new Error(`"${m}" is not a valid report period (${PERIOD_HELP})`);
 };
 
 /** A missing file is a fresh start; a corrupt one throws so the user's edits are never silently discarded. */

@@ -10,9 +10,9 @@ export type Section = {
   id: SectionId;
   title: string;
   available: boolean;
-  /** Plain-language reason when unavailable ("GA4 connection expired", "No LinkedIn data for this month"…). */
+  /** Plain-language reason when unavailable ("GA4 connection expired", "No LinkedIn data for this period"…). */
   reason?: string;
-  /** The month's end is still inside the source's reporting lag, so the latest days may be incomplete. */
+  /** The period's end is still inside the source's reporting lag, so the latest days may be incomplete. */
   partial?: boolean;
   metrics: Metric[];
   /** Section-specific tables and series (channels, pages, queries, sends, people…). */
@@ -20,12 +20,17 @@ export type Section = {
 };
 
 export type Report = {
+  /** The period key: "2026-09", "2026-Q3", "last90" or "custom:START_END". (Named `month` for historical reasons.) */
   month: string;
+  /** Human label of the period, e.g. "September 2026" or "Q3 2026 (Jul – Sep)". */
   monthLabel: string;
-  /** The month isn't over: comparisons against complete months would mislead, so no call-outs are generated. */
+  /** The period isn't over: comparisons against complete periods would mislead, so no call-outs are generated. */
   monthToDate: boolean;
-  /** Labels of the two comparison periods, e.g. "August 2026" and "September 2025". */
-  compare: { priorLabel: string; yoyLabel: string };
+  kind: "month" | "quarter" | "last90" | "custom";
+  /** First and last day covered. */
+  range: { start: string; end: string };
+  /** Labels of the two comparison periods, e.g. "August 2026" and "September 2025", or date ranges for rolling and custom periods. */
+  compare: { priorLabel: string; yoyLabel: string; priorRange?: string; yoyRange?: string };
   client: { id: string; name: string; website: string | null };
   brand: { accent: string; logoUrl: string | null };
   generatedAt: string;

@@ -6,7 +6,8 @@ import { KPI_METRICS, computeKpis, getCampaignsForWindow, report } from "../ga4/
 import type { Ga4Row } from "../ga4/ga4ApiClient.js";
 import { getAdapterForClient, sendPlatformFor } from "../platform/resolveAdapter.js";
 import { fetchDashboardSends, fetchSendsForRange } from "../platform/platformData.js";
-import { addDays, daysBetween } from "../linkedin/dates.js";
+import { addDays } from "../linkedin/dates.js";
+import { geoCached } from "../geo/geoCache.js";
 import { loadStore, getClientData } from "../linkedin/store.js";
 import { buildLinkedinForWindow } from "../linkedin/summary.js";
 import { isPartial, type DateRange } from "./period.js";
@@ -71,9 +72,13 @@ const newsletter: Collector = async (client, w, today) => {
   // The list is only the most recent sends; when it looks full, its oldest date is how far back the report can count.
   const dated = sends.map((x) => x.sendAt.slice(0, 10)).filter(Boolean).sort();
   const historyStart = !ranged && sends.length >= 20 ? dated[0] ?? null : null;
-  // A Kit client without OAuth tokens is served through the Claude CLI connector: every extra call there spends usage, so
-  // subscriber totals and growth are only fetched for direct-API connections.
+  // A Kit client without OAuth tokens is served through the Claude CLI connector, where every call spends Claude usage. That
+  // path is allowed here (reports need subscriber totals and growth), but its answers are cached on disk: a finished period never
+  // changes, so it is fetched once, and the "subscribers today" total is reused for a few hours.
   const viaCli = sendPlatformFor(client) === "Kit" && !client.kitTokens;
+  const HOUR = 60 * 60 * 1000;
+  const cliCached = <T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> =>
+    viaCli ? geoCached(`kit:${client.id}:${key}`, ttlMs, fn).then((r) => r.value) : fn();
   const adapter = getAdapterForClient(client);
   const sessionsBySendId: Record<string, number> = {};
   try {
@@ -83,28 +88,31 @@ const newsletter: Collector = async (client, w, today) => {
     // GA4 not connected/expired: newsletter results still render, just without post-click sessions.
   }
   let subscribers: number | null = null;
-  if (!viaCli) {
-    try {
-      subscribers = await adapter.getSubscriberCount();
-    } catch {
-      subscribers = null;
-    }
+  try {
+    subscribers = await cliCached("subscribers", 6 * HOUR, () => adapter.getSubscriberCount());
+  } catch {
+    subscribers = null;
   }
   // Net growth = sign-ups minus unsubscribes inside the period, counted from the platform's member data for that exact range
   // (and for the period before it, as the comparison). A period still running is counted up to today.
   let netGrowth: number | null = null;
   let priorNetGrowth: number | null = null;
-  if (!viaCli && adapter.getGrowthBetween) {
+  if (adapter.getGrowthBetween) {
     const netFor = async (r: DateRange): Promise<number | null> => {
       if (r.start > today) return null;
+      const end = r.end > today ? today : r.end;
+      // Up to a few days back the platform may still be settling, so those are only reused briefly; older periods are final.
+      const settled = end < addDays(today, -3);
       try {
-        const g = await adapter.getGrowthBetween!(r.start, r.end > today ? today : r.end);
+        const g = await cliCached(`growth:${r.start}:${end}`, settled ? 30 * 24 * HOUR : HOUR, () => adapter.getGrowthBetween!(r.start, end));
         return g.newSubscribers - g.cancellations;
       } catch {
         return null;
       }
     };
-    [netGrowth, priorNetGrowth] = await Promise.all([netFor(w.current), netFor(w.prior)]);
+    // One at a time: concurrent headless CLI calls on the same login have been unreliable.
+    netGrowth = await netFor(w.current);
+    priorNetGrowth = await netFor(w.prior);
   }
   return shapeNewsletter({
     sends,

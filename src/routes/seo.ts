@@ -45,7 +45,7 @@ const FALLBACK_DOMAIN = "example.com";
 const FALLBACK_OWN_AUTHORITY = 18;
 
 /** The active client's own site, bare hostname — falls back to a placeholder if no website is on file. */
-async function getOwnDomain(): Promise<string> {
+export async function getOwnDomain(): Promise<string> {
   const client = await getActiveClient();
   if (!client.website) return FALLBACK_DOMAIN;
   return client.website.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
@@ -54,7 +54,7 @@ async function getOwnDomain(): Promise<string> {
 const GUIDELINES_PROMPT_CAP = 8000;
 
 /** The active client's website + latest guidelines, as the {{client_website}} / {{client_guidelines}} prompt values every SEO prompt shares. */
-function clientPromptContext(client: Awaited<ReturnType<typeof getActiveClient>>): { client_website: string; client_guidelines: string } {
+export function clientPromptContext(client: Awaited<ReturnType<typeof getActiveClient>>): { client_website: string; client_guidelines: string } {
   const guidelines = client.guidelines.at(-1)?.content?.trim() ?? "";
   return {
     client_website: client.website?.trim() || "not on file",

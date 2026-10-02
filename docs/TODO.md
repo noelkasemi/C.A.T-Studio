@@ -71,7 +71,7 @@ as such and sit beside (not replace) the Ubersuggest, Citation Lab and Page Scor
   everything (there is no login today and `data/clients.json` holds OAuth tokens), a persistent volume for `data/` and `.cache/`, the
   Claude CLI installed and logged in there (check Anthropic's terms for subscription logins on a server), `PUBLIC_BASE_URL` set, and
   the redirect URLs re-registered in the Kit, Google and Mailchimp apps. Vercel doesn't fit (no persistent disk, request time limits).
-- [ ] Merge or open a PR for the `report-generator` branch (about 64 commits ahead of `master`, none pushed).
+- [ ] Review and merge PR #8 (`report-generator` into `master`, 17 commits, https://github.com/noelkasemi/C.A.T-Studio/pull/8).
 
 ## Done
 

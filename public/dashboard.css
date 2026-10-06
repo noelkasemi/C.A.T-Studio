@@ -1418,10 +1418,6 @@
   display: none;
 }
 
-.seo-audit-progress .loader-gif {
-  flex-shrink: 0;
-}
-
 .seo-audit-progress-body {
   flex: 1;
   min-width: 0;

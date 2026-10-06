@@ -166,7 +166,8 @@
   async function load() {
     const token = ++seq;
     const stage = root.querySelector("#rp-stage");
-    stage.innerHTML = `<div class="rp-loading"><img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" /><p>Building the report from live data…</p></div>`;
+    stage.innerHTML = `<div class="rp-loading" id="rp-loader"></div>`;
+    seoLoader.show(stage.firstChild, "reports");
     setStatus("");
     if (!state.periods) {
       const m = await getJson("/api/reports/months");

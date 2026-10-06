@@ -109,6 +109,7 @@ window.refreshActiveClientBadge = async function refreshActiveClientBadge(client
     activeClientBadgeEls.name.textContent = active.name;
     const seoTitle = document.getElementById("seo-client-title");
     if (seoTitle) seoTitle.textContent = active.name;
+    if (window.refreshSeoTopicExample) window.refreshSeoTopicExample(); // example topic follows the active client
     window.renderClientAvatar(activeClientBadgeEls.avatar, activeClientBadgeEls.avatarFallback, active);
   } catch (err) {
     console.error("[active-client-badge] failed to load", err);

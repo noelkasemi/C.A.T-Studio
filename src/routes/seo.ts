@@ -62,6 +62,34 @@ export function clientPromptContext(client: Awaited<ReturnType<typeof getActiveC
   };
 }
 
+// Placeholder topic for the generator's input, written from the active client's own guidelines so it fits their niche.
+// Cached per client + guidelines version so switching back and forth doesn't spend a model call each time.
+const topicExampleCache = new Map<string, Promise<string>>(); // promises, so two simultaneous page loads share one model call
+seoRouter.get("/api/seo/topic-example", async (_req, res) => {
+  try {
+    const client = await getActiveClient();
+    const key = `${client.id}:${client.guidelines.at(-1)?.id ?? "none"}`;
+    let pending = topicExampleCache.get(key);
+    if (!pending) {
+      pending = (async () => {
+        const template = await readFile(path.join(PROMPTS_DIR, "seo-topic-example.md"), "utf8");
+        const filled = fillTemplate(template, { client_name: client.name, ...clientPromptContext(client) });
+        const result = await runSeoAgent(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 60_000 });
+        const value = parseJsonLoose(result.resultText) as any;
+        const topic = typeof value?.topic === "string" ? value.topic.trim().slice(0, 80) : "";
+        if (!topic) throw new Error("empty topic");
+        return topic;
+      })();
+      topicExampleCache.set(key, pending);
+      pending.catch(() => topicExampleCache.delete(key)); // don't cache failures
+    }
+    res.json({ ok: true, topic: await pending });
+  } catch (err) {
+    console.error("[seo/topic-example]", err);
+    res.json({ ok: true, topic: null }); // the placeholder is cosmetic: fall back to the generic text
+  }
+});
+
 // --- Section 1/2: title suggestions — pure Claude synthesis, no Ubersuggest dependency ---
 seoRouter.post("/api/seo/titles", async (req, res) => {
   const { topic } = req.body ?? {};

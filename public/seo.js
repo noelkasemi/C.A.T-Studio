@@ -182,6 +182,17 @@ function seoEscapeHtml(str) {
   return div.innerHTML;
 }
 
+// The topic box's example text comes from the active client's own guidelines (see /api/seo/topic-example).
+window.refreshSeoTopicExample = async function refreshSeoTopicExample() {
+  try {
+    const payload = await seoFetchJson("/api/seo/topic-example");
+    if (payload.topic) seoEls.topicInput.placeholder = "e.g. " + payload.topic;
+  } catch {
+    /* keep the generic placeholder */
+  }
+};
+window.refreshSeoTopicExample();
+
 // --- Section 1/2: topic + title suggestions ---
 
 async function seoSuggestTitles() {
@@ -282,7 +293,7 @@ seoEls.skipBtn.addEventListener("click", () => {
 // --- Section 3: keyword research ---
 
 async function loadSeoKeywords() {
-  seoEls.keywordsLoading.hidden = false;
+  seoLoader.show(seoEls.keywordsLoading, "keywords");
   seoEls.keywordsBody.hidden = true;
   seoEls.primaryKeyword.hidden = true;
   seoEls.keywordsQuotaBanner.hidden = true;
@@ -311,6 +322,7 @@ async function loadSeoKeywords() {
 
     renderSeoKeywords();
 
+    seoLoader.hide(seoEls.keywordsLoading); // competitors load next with their own loader
     if (seoState.primaryKeyword) {
       seoEls.competitorsCard.hidden = false;
       // Awaited — concurrent headless CLI calls against the same
@@ -323,7 +335,7 @@ async function loadSeoKeywords() {
     seoEls.keywordsBody.hidden = false;
     seoEls.kwRows.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
   } finally {
-    seoEls.keywordsLoading.hidden = true;
+    seoLoader.hide(seoEls.keywordsLoading);
   }
 }
 
@@ -452,7 +464,7 @@ async function loadSeoAeoPrompts() {
     return;
   }
 
-  seoEls.aeoLoading.hidden = false;
+  seoLoader.show(seoEls.aeoLoading, "aeo");
   seoEls.aeoList.innerHTML = "";
   seoEls.aeoMoreBtn.hidden = true;
 
@@ -470,7 +482,7 @@ async function loadSeoAeoPrompts() {
   } catch (err) {
     seoEls.aeoList.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
   } finally {
-    seoEls.aeoLoading.hidden = true;
+    seoLoader.hide(seoEls.aeoLoading);
   }
 }
 
@@ -509,7 +521,7 @@ seoEls.aeoMoreBtn.addEventListener("click", () => {
 // --- Section 5: competitor snapshot ---
 
 async function loadSeoCompetitors(keyword) {
-  seoEls.competitorsLoading.hidden = false;
+  seoLoader.show(seoEls.competitorsLoading, "competitors");
   seoEls.competitorsBody.hidden = true;
 
   try {
@@ -524,7 +536,7 @@ async function loadSeoCompetitors(keyword) {
     seoEls.competitorsBody.hidden = false;
     seoEls.competitorsBody.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
   } finally {
-    seoEls.competitorsLoading.hidden = true;
+    seoLoader.hide(seoEls.competitorsLoading);
   }
 }
 
@@ -779,9 +791,11 @@ function seoAuditUpdateProgressBar(crawlCount, crawlMaxPages) {
     auditEls.progressFill.style.width = `${pct}%`;
     auditEls.progressFill.style.marginLeft = "0";
     auditEls.progressFill.classList.remove("is-indeterminate");
+    seoCrawlMap.set(document.getElementById("seo-audit-crawl-map"), pct);
     auditEls.progressCount.textContent = `${crawlCount} / ${crawlMaxPages} pages crawled`;
   } else {
     auditEls.progressFill.classList.add("is-indeterminate");
+    seoCrawlMap.set(document.getElementById("seo-audit-crawl-map"), null);
     auditEls.progressCount.textContent = "Starting crawl…";
   }
 }
@@ -1125,7 +1139,7 @@ function pagespeedDeviceCard(label, metrics) {
 }
 
 async function loadSeoAuditVitals() {
-  auditEls.pagespeedRow.innerHTML = `<p class="seo-empty-text">Loading page speed…</p>`;
+  seoLoader.show(auditEls.pagespeedRow, "pagespeed");
   auditEls.vitalsRow.innerHTML = "";
   try {
     const payload = await seoFetchJson("/api/seo/site-audit/pagespeed");
@@ -1431,7 +1445,7 @@ function renderSeoAuditCompetitors() {
 }
 
 async function loadSeoAuditCompetitors() {
-  auditEls.competitorsBody.innerHTML = `<p class="seo-empty-text">Loading competitors…</p>`;
+  seoLoader.show(auditEls.competitorsBody, "auditCompetitors");
   try {
     const payload = await seoFetchJson("/api/seo/site-audit/competitors");
     if (payload.degraded) {

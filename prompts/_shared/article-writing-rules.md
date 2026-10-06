@@ -39,8 +39,9 @@ SEO AND GEO (the page must work for search engines and AI assistants)
 
 FACTS AND HONESTY
 - Use only facts from the research dossier and the brief. Quote figures exactly and name the source the way the dossier names it.
-- If a needed figure is not in the dossier, write "NEEDS DATA: [what is needed]" in the text at that spot. Never invent a figure, quote, study, statistic, case study or source.
-- Never name, cite, or link a competitor of the client.
+- If a needed figure is not in the dossier or the verified extra facts, do not leave a gap in the article and do not invent it: use the formula, a clearly labelled illustration with round numbers, or a qualitative statement, and never tell the reader that data is missing. Use "NEEDS DATA: [what is needed]" only for a fact that only the client can supply (their own numbers, a byline link, a credential), once per fact. Never invent a figure, quote, study, statistic, case study or source.
+- When a figure covers a wider group than the article's audience (for example all industries instead of financial advisors), say so in the sentence.
+- Never name, cite, or link a competitor of the client. A competitor is a business that sells what the client sells. Research bodies, publishers, regulators, universities and industry associations are not competitors, even when they cover the same field, and are good sources.
 - State limits and risks plainly. No guarantees, no promises of results.
 
 INTERNAL LINKS

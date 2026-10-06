@@ -237,7 +237,7 @@ export function runRuleChecks(input: RuleInput): RuleCheck[] {
   });
 
   // --- unfinished markers ---
-  const markers = [...body.matchAll(/(NEEDS DATA|VERIFY)[^\n.|)]{0,100}/g)].map((m) => m[0].trim());
+  const markers = [...new Map([...body.matchAll(/(NEEDS DATA|VERIFY)[^\n.|)]{0,100}/g)].map((m) => [m[0].trim().toLowerCase(), m[0].trim()])).values()];
   add({
     key: "markers", label: "No unfinished facts", weight: 8,
     value: markers.length ? clamp(1 - markers.length / 4) : 1,

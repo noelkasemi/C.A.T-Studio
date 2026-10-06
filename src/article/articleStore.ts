@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ArticleMeta } from "./markdown.js";
 import type { ArticleScore } from "./scoring.js";
+import type { GapFact, GapResult, UnavailableFact } from "./gapResearch.js";
 
 export type SavedBrief = {
   id: string;
@@ -17,6 +18,10 @@ export type SavedBrief = {
   competitorVerdict: string;
   keywordPool: { keyword: string; volume: number | null; isFallback?: boolean }[];
   aeoPrompts: string[];
+  /** Public figures found (and confirmed on their source page) after the brief was written, for the brief's NEEDS DATA requests. */
+  gapFacts?: GapFact[];
+  /** Requests searched for and not found: the writer writes around these instead of leaving a marker. */
+  unavailable?: UnavailableFact[];
   createdAt: string;
 };
 
@@ -82,6 +87,20 @@ export function createArticleStore(filePath: string = DEFAULT_PATH) {
         const saved: SavedBrief = { ...brief, id: randomUUID(), createdAt: new Date().toISOString() };
         bucket(db, clientId).briefs.push(saved);
         return saved;
+      });
+    },
+    /** Remembers fact-finding results on the brief so a re-write or revise doesn't search for the same things again. */
+    addBriefGaps(clientId: string, briefId: string, result: GapResult): Promise<SavedBrief | undefined> {
+      return mutate((db) => {
+        const brief = bucket(db, clientId).briefs.find((b) => b.id === briefId);
+        if (!brief) return undefined;
+        const key = (s: string) => s.toLowerCase();
+        const facts = [...(brief.gapFacts ?? []).filter((f) => !result.facts.some((n) => key(n.need) === key(f.need))), ...result.facts];
+        const foundNeeds = new Set(facts.map((f) => key(f.need)));
+        const unavailable = [...(brief.unavailable ?? []), ...result.unavailable].filter((u, i, all) => !foundNeeds.has(key(u.need)) && all.findIndex((x) => key(x.need) === key(u.need)) === i);
+        brief.gapFacts = facts;
+        brief.unavailable = unavailable;
+        return brief;
       });
     },
     deleteBrief(clientId: string, id: string): Promise<void> {

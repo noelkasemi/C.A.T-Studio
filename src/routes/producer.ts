@@ -11,6 +11,7 @@ import { fetchRankingArticles, type RankingArticle } from "../article/competitor
 import { buildScore, prepareDraft, type ArticleScore } from "../article/scoring.js";
 import { judgeArticle, reviseArticle, ruleSummaryFor, writeArticle, WRITER_EFFORT, WRITER_MODEL, type AgentContext } from "../article/articleAgent.js";
 import { formatDraft, markdownToHtml, parseDraft, type ArticleMeta, type ParsedDraft } from "../article/markdown.js";
+import { extractNeeds, extraFactsBlock, researchGaps } from "../article/gapResearch.js";
 import { normalizeUrl } from "../article/ruleChecks.js";
 import { getOwnDomain } from "./seo.js";
 
@@ -99,6 +100,7 @@ async function buildContext(client: Client, brief: SavedBrief, advance?: (n: num
       brief,
       linkLibrary: pickLinkCandidates(pages, query, 30),
       competitors,
+      extraFacts: extraFactsBlock(brief.gapFacts ?? [], brief.unavailable ?? []),
       today: new Date().toISOString().slice(0, 10),
     },
     siteUrl,
@@ -106,6 +108,33 @@ async function buildContext(client: Client, brief: SavedBrief, advance?: (n: num
     known: new Set(pages.map((p) => normalizeUrl(p.url, ownDomain))),
     ownDomain,
   };
+}
+
+/**
+ * Searches the web for the brief's NEEDS DATA requests that haven't been resolved yet, keeps only figures confirmed on their
+ * source page, and remembers the outcome on the brief. A failed search never stops the job: the writer just gets what is known.
+ */
+async function fillGaps(client: Client, built: Built, extraText = "", advance?: (n: number) => void, searchStage = 0): Promise<{ found: number; missing: number }> {
+  const brief = built.ctx.brief;
+  const resolved = new Set([...(brief.gapFacts ?? []).map((f) => f.need), ...(brief.unavailable ?? []).map((u) => u.need)].map((s) => s.toLowerCase()));
+  const needs = extractNeeds(`${brief.markdown}\n${extraText}`).researchable.filter((n) => !resolved.has(n.toLowerCase()));
+  let found = 0;
+  let missing = 0;
+  if (needs.length) {
+    advance?.(searchStage);
+    try {
+      const avoid = [built.ownDomain, ...built.ctx.competitors.map((c) => c.domain)];
+      const result = await researchGaps({ clientName: client.name, keyword: brief.primaryKeyword, needs, avoidDomains: avoid, model: WRITER_MODEL });
+      found = result.facts.length;
+      missing = result.unavailable.length;
+      const updated = await articleStore.addBriefGaps(client.id, brief.id, result);
+      if (updated) built.ctx.brief = updated;
+    } catch (err) {
+      console.error("[producer gap research]", err instanceof Error ? err.message : err);
+    }
+  }
+  built.ctx.extraFacts = extraFactsBlock(built.ctx.brief.gapFacts ?? [], built.ctx.brief.unavailable ?? []);
+  return { found, missing };
 }
 
 /** Rule + structure score, then the editorial judgement, then the final combined score. */
@@ -169,7 +198,7 @@ producerRouter.get("/api/producer/briefs/:id", async (req, res) => {
   const client = await getActiveClient();
   const brief = await articleStore.getBrief(client.id, req.params.id);
   if (!brief) return bad(res, "Brief not found", 404);
-  res.json({ ok: true, brief: { id: brief.id, title: brief.title, primaryKeyword: brief.primaryKeyword, markdown: brief.markdown, createdAt: brief.createdAt } });
+  res.json({ ok: true, brief: { id: brief.id, title: brief.title, primaryKeyword: brief.primaryKeyword, markdown: brief.markdown, createdAt: brief.createdAt, gapFacts: brief.gapFacts ?? [], unavailable: brief.unavailable ?? [] } });
 });
 
 producerRouter.delete("/api/producer/briefs/:id", async (req, res) => {
@@ -207,8 +236,9 @@ producerRouter.post("/api/producer/blog-index/refresh", async (_req, res) => {
 
 // ---------------- write / revise / score jobs ----------------
 
-const WRITE_STAGES = ["Reading the brief and guidelines", "Checking the blog for internal links", "Reading the top-ranking articles", "Writing the article", "Running the rule checks", "Editorial review", "Final score"];
+const WRITE_STAGES = ["Reading the brief and guidelines", "Checking the blog for internal links", "Reading the top-ranking articles", "Finding the facts the brief is missing", "Writing the article", "Running the rule checks", "Editorial review", "Final score"];
 const REVISE_STAGES = ["Collecting what needs fixing", "Checking the blog for internal links", "Reading the top-ranking articles", "Rewriting the article", "Running the rule checks", "Editorial review", "Final score"];
+const FIND_STAGES = ["Reading what is missing", "Searching the web for sources", "Confirming each figure on its source page", "Rewriting with the verified facts", "Running the rule checks", "Editorial review", "Final score"];
 const SCORE_STAGES = ["Checking the blog for internal links", "Reading the top-ranking articles", "Running the rule checks", "Editorial review", "Final score"];
 
 producerRouter.post("/api/producer/write", async (req, res) => {
@@ -219,8 +249,10 @@ producerRouter.post("/api/producer/write", async (req, res) => {
   const job = startJob(client.id, "write", WRITE_STAGES, async (advance) => {
     const built = await buildContext(client, brief, advance, { index: 1, competitors: 2 });
     advance(3);
+    await fillGaps(client, built, "", advance, 3);
+    advance(4);
     const draft = await writeArticle(built.ctx);
-    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 });
+    const score = await scoreDraft(built, draft, advance, { rules: 5, editorial: 6, final: 7 });
     const article = await articleStore.createArticle(client.id, { briefId: brief.id, title: brief.title, primaryKeyword: brief.primaryKeyword }, { kind: "write", meta: draft.meta, body: draft.body, score });
     return { articleId: article.id, versionId: article.versions[0].id };
   });
@@ -284,6 +316,34 @@ producerRouter.post("/api/producer/articles/:id/rescore", async (req, res) => {
     const score = await scoreDraft(built, draftOf(version), advance, { rules: 2, editorial: 3, final: 4 });
     await articleStore.setVersionScore(client.id, article.id, version.id, score);
     return { articleId: article.id, versionId: version.id };
+  });
+  res.json({ ok: true, job: publicJob(job) });
+});
+
+/**
+ * For an article that still has NEEDS DATA markers: search the web for those figures, confirm each on its source page,
+ * then revise so every marker is either replaced by a verified fact or written around.
+ */
+producerRouter.post("/api/producer/articles/:id/find-facts", async (req, res) => {
+  const client = await getActiveClient();
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  if (!article) return bad(res, "Article not found", 404);
+  const base = article.versions.find((v) => v.id === req.body?.versionId) ?? article.versions[article.versions.length - 1];
+  const brief = await articleStore.getBrief(client.id, article.briefId);
+  if (!brief) return bad(res, "The brief this article was written from was deleted.", 404);
+  const job = startJob(client.id, "revise", FIND_STAGES, async (advance) => {
+    advance(0);
+    const built = await buildContext(client, brief, undefined);
+    // Searching again for something already searched is wasted time: forget earlier "not found" results so this run retries them.
+    built.ctx.brief = { ...built.ctx.brief, unavailable: [] };
+    await fillGaps(client, built, base.body, advance, 1);
+    advance(3);
+    const current = base.score ?? buildScore({ meta: base.meta, body: base.body, primaryKeyword: brief.primaryKeyword, siteUrl: built.siteUrl, siteHost: built.siteHost, knownInternalUrls: built.known, competitors: built.ctx.competitors, editorial: null });
+    const instruction = "Resolve every NEEDS DATA marker: use a verified extra fact (name its source and scope in the sentence) where one covers it, otherwise remove the marker and write around it. Keep a marker only for something the client must supply.";
+    const draft = await reviseArticle(built.ctx, draftOf(base), current, instruction);
+    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 });
+    const v = await articleStore.addVersion(client.id, article.id, { kind: "revise", instruction: "Found the missing facts on the web and rewrote with them", meta: draft.meta, body: draft.body, score });
+    return { articleId: article.id, versionId: v.id };
   });
   res.json({ ok: true, job: publicJob(job) });
 });

@@ -28,7 +28,7 @@ Score each dimension 0-100 with a one-sentence reason that quotes or points to t
 - brand_fit: does it follow the brand guidelines and the client's article guidelines (voice, vocabulary, structure, audience, compliance posture)?
 - geo_fit: could an AI assistant lift a correct, self-contained answer from each section? Are entities named, answers first, FAQ answers direct?
 - depth_and_originality: does it cover what the top-ranking articles cover, plus something they skip, with real specifics and examples instead of generalities?
-- trust: are the claims sourced and exact, are limits and risks stated, is there nothing invented or promotional?
+- trust: are the claims sourced and exact, are limits and risks stated, is there nothing invented or promotional? (A competitor is a business that sells what the client sells. A research publisher, regulator, university or association is not a competitor and is a fine source; do not flag citing one.)
 
 Then list:
 - strengths: 2 to 4 specific things the draft does well.

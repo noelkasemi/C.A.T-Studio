@@ -85,7 +85,7 @@ export function buildScore(input: ScoreInput): ArticleScore {
   const comps = input.competitors.filter((c) => c.kind === "article").map((c) => ({ label: c.domain, url: c.url, words: c.words, outline: c.outline.length, tables: c.tables, hasFaq: c.hasFaq, figures: c.figures, score: c.score }));
   const text = markdownToText(input.body);
   const aiPhrases = [...new Set(findBannedLanguage(text).map((h) => h.phrase))];
-  const needsInput = [...input.body.matchAll(/(NEEDS DATA|VERIFY)[^\n.|)]{0,160}/g)].map((m) => m[0].trim());
+  const needsInput = [...new Map([...input.body.matchAll(/(NEEDS DATA|VERIFY)[^\n.|)]{0,160}/g)].map((m) => [m[0].trim().toLowerCase(), m[0].trim()])).values()];
   return {
     overall,
     band: bandOf(overall),

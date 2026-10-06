@@ -657,6 +657,7 @@ seoEls.briefBtn.addEventListener("click", onCreateSeoBriefClick);
 window.openSeoTab = function openSeoTab(name) {
   document.querySelectorAll(".seo-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.seoTab === name));
   document.querySelectorAll(".seo-tab-panel").forEach((p) => (p.hidden = p.id !== `seo-tab-${name}`));
+  document.querySelector("#view-seo .dash-page").classList.toggle("is-wide", name === "producer");
   if (name === "producer" && window.producerOnOpen) window.producerOnOpen();
 };
 document.querySelectorAll(".seo-tab").forEach((btn) => {

@@ -33,6 +33,8 @@ export type AgentContext = {
   brief: SavedBrief;
   linkLibrary: BlogPage[];
   competitors: RankingArticle[];
+  /** Verified extra facts and the needs with no public source (see gapResearch.extraFactsBlock). */
+  extraFacts: string;
   today: string;
 };
 
@@ -82,6 +84,7 @@ async function sharedValues(ctx: AgentContext): Promise<Record<string, string>> 
     brief: ctx.brief.markdown.slice(0, BRIEF_CAP),
     research_dossier: dossier || "No research dossier. Mark every fact that needs a source as NEEDS DATA; invent nothing.",
     internal_links: internalLinksBlock(ctx.linkLibrary),
+    extra_facts: ctx.extraFacts,
     competitor_articles: competitorsBlock(ctx.competitors),
     primary_keyword: ctx.brief.primaryKeyword,
   };

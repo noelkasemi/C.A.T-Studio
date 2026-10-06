@@ -54,10 +54,13 @@ as such and sit beside (not replace) the Ubersuggest, Citation Lab and Page Scor
 - [ ] Use Search Console queries that read like full AI prompts (e.g. "I own a small business in Ocala, FL and plan to retire...") as a
   Citation Lab prompt source.
 - [ ] Share of authority in Citation Lab: aggregate who gets cited across several prompts for a topic, not just one.
-- [ ] Draft writer (brief → draft in the client's voice) and draft scorer (check any draft against the SEO rules).
+- [x] Draft writer and scorer: built as the Article Producer tab (2026-10-06). See `docs/superpowers/specs/2026-10-06-article-producer-design.md`.
 - [ ] Content refresh finder (pages losing traffic, from Search Console + Analytics).
 
-## Article generator
+## Article Planner / Article Producer
+
+- [ ] Run the Producer on a real brief for each client and read the output; tune `prompts/_shared/article-writing-rules.md` and the score weights (`src/article/scoring.ts`) from what it gets wrong.
+- [ ] Producer scorer: the structure part reuses the GEO page analyzer, so its thresholds were calibrated for finished web pages. Check them against a few published articles.
 
 - [ ] Cache the research step per keyword so a repeat brief skips about 3.5 of its 8 minutes.
 - [ ] Verify the research facts: open each source URL and confirm the number appears there.

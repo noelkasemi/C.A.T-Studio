@@ -1,0 +1,328 @@
+// Article Producer API: saved briefs, article guidelines, the blog link library, and background jobs that
+// write, revise and score articles. A job reports its real stage so the UI can show true progress, and its
+// result is saved to disk, so a page reload doesn't lose a 5-minute write.
+import { randomUUID } from "node:crypto";
+import { Router } from "express";
+import { getActiveClient, latestArticleGuidelines, saveArticleGuidelines } from "../clients/clientStore.js";
+import type { Client } from "../clients/types.js";
+import { articleStore, type ArticleVersion, type SavedBrief } from "../article/articleStore.js";
+import { getCachedBlogIndex, pickLinkCandidates, refreshBlogIndex, siteOrigin, type BlogIndex } from "../article/blogCrawler.js";
+import { fetchRankingArticles, type RankingArticle } from "../article/competitorArticles.js";
+import { buildScore, prepareDraft, type ArticleScore } from "../article/scoring.js";
+import { judgeArticle, reviseArticle, ruleSummaryFor, writeArticle, WRITER_EFFORT, WRITER_MODEL, type AgentContext } from "../article/articleAgent.js";
+import { formatDraft, markdownToHtml, parseDraft, type ArticleMeta, type ParsedDraft } from "../article/markdown.js";
+import { normalizeUrl } from "../article/ruleChecks.js";
+import { getOwnDomain } from "./seo.js";
+
+export const producerRouter = Router();
+
+const bad = (res: import("express").Response, msg: string, status = 400) => res.status(status).json({ ok: false, error: msg });
+const hostOf = (domain: string) => domain.replace(/^www\./, "").toLowerCase();
+
+// ---------------- jobs ----------------
+
+type Job = {
+  id: string;
+  clientId: string;
+  kind: "write" | "revise" | "score";
+  stages: string[];
+  stage: number;
+  status: "running" | "done" | "error";
+  error?: string;
+  articleId?: string;
+  versionId?: string;
+  startedAt: number;
+};
+const jobs = new Map<string, Job>();
+
+function startJob(clientId: string, kind: Job["kind"], stages: string[], run: (advance: (stage: number) => void, job: Job) => Promise<{ articleId: string; versionId: string }>): Job {
+  const job: Job = { id: randomUUID(), clientId, kind, stages, stage: 0, status: "running", startedAt: Date.now() };
+  jobs.set(job.id, job);
+  run((s) => (job.stage = s), job)
+    .then(({ articleId, versionId }) => {
+      job.articleId = articleId;
+      job.versionId = versionId;
+      job.status = "done";
+      job.stage = stages.length;
+    })
+    .catch((err) => {
+      console.error(`[producer ${kind}]`, err);
+      job.status = "error";
+      job.error = err instanceof Error ? err.message : "Unknown error";
+    })
+    .finally(() => setTimeout(() => jobs.delete(job.id), 60 * 60 * 1000));
+  return job;
+}
+
+const publicJob = (j: Job) => ({ id: j.id, kind: j.kind, stages: j.stages, stage: j.stage, status: j.status, error: j.error, articleId: j.articleId, versionId: j.versionId, elapsedMs: Date.now() - j.startedAt });
+
+// ---------------- context ----------------
+
+async function linkIndex(client: Client): Promise<BlogIndex | null> {
+  const cached = await getCachedBlogIndex(client.id);
+  if (cached && cached.pages.length) return cached; // an empty result is retried: the crawler or the site may have changed
+  if (!client.website) return null;
+  try {
+    return await refreshBlogIndex(client.id, client.website);
+  } catch (err) {
+    console.error("[producer blog index]", err);
+    return null;
+  }
+}
+
+async function topCompetitors(keyword: string, ownDomain: string, withExcerpt: boolean): Promise<RankingArticle[]> {
+  try {
+    return await fetchRankingArticles(keyword, { limit: 3, ownDomain, withExcerpt, onlyArticles: true });
+  } catch (err) {
+    console.error("[producer competitors]", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+type Built = { ctx: AgentContext; siteUrl: string; siteHost: string; known: Set<string>; ownDomain: string };
+
+async function buildContext(client: Client, brief: SavedBrief, advance?: (n: number) => void, stages?: { index: number; competitors: number }): Promise<Built> {
+  const ownDomain = client.website ? hostOf(client.website.replace(/^https?:\/\//, "").replace(/\/.*$/, "")) : await getOwnDomain();
+  const siteUrl = client.website ? siteOrigin(client.website) : `https://${ownDomain}`;
+  advance?.(stages?.index ?? 0);
+  const index = await linkIndex(client);
+  const pages = index?.pages ?? [];
+  const query = `${brief.title} ${brief.primaryKeyword} ${brief.keywordPool.slice(0, 6).map((k) => k.keyword).join(" ")}`;
+  advance?.(stages?.competitors ?? 0);
+  const competitors = await topCompetitors(brief.primaryKeyword, ownDomain, true);
+  return {
+    ctx: {
+      clientName: client.name,
+      clientDomain: ownDomain,
+      brandGuidelines: client.guidelines.at(-1)?.content?.trim() ?? "",
+      articleGuidelines: latestArticleGuidelines(client),
+      brief,
+      linkLibrary: pickLinkCandidates(pages, query, 30),
+      competitors,
+      today: new Date().toISOString().slice(0, 10),
+    },
+    siteUrl,
+    siteHost: ownDomain,
+    known: new Set(pages.map((p) => normalizeUrl(p.url, ownDomain))),
+    ownDomain,
+  };
+}
+
+/** Rule + structure score, then the editorial judgement, then the final combined score. */
+async function scoreDraft(b: Built, draft: ParsedDraft, advance?: (n: number) => void, stages?: { rules: number; editorial: number; final: number }): Promise<ArticleScore> {
+  const input = { meta: draft.meta, body: draft.body, primaryKeyword: b.ctx.brief.primaryKeyword, siteUrl: b.siteUrl, siteHost: b.siteHost, knownInternalUrls: b.known, competitors: b.ctx.competitors };
+  advance?.(stages?.rules ?? 0);
+  const prelim = buildScore({ ...input, editorial: null });
+  advance?.(stages?.editorial ?? 0);
+  const editorial = await judgeArticle(b.ctx, draft, ruleSummaryFor(prelim));
+  advance?.(stages?.final ?? 0);
+  return buildScore({ ...input, editorial });
+}
+
+const draftOf = (v: ArticleVersion): ParsedDraft => ({ meta: v.meta, body: v.body });
+
+// ---------------- state ----------------
+
+producerRouter.get("/api/producer/state", async (_req, res) => {
+  try {
+    const client = await getActiveClient();
+    const [briefs, articles, index] = await Promise.all([articleStore.listBriefs(client.id), articleStore.listArticles(client.id), getCachedBlogIndex(client.id)]);
+    const guidelines = client.articleGuidelines ?? [];
+    res.json({
+      ok: true,
+      client: { id: client.id, name: client.name, website: client.website ?? "" },
+      model: { name: WRITER_MODEL, effort: WRITER_EFFORT },
+      briefs: briefs.map((b) => ({ id: b.id, title: b.title, primaryKeyword: b.primaryKeyword, createdAt: b.createdAt, articleCount: articles.filter((a) => a.briefId === b.id).length })),
+      articles: articles.map((a) => {
+        const last = a.versions[a.versions.length - 1];
+        return { id: a.id, briefId: a.briefId, title: a.title, primaryKeyword: a.primaryKeyword, createdAt: a.createdAt, versions: a.versions.length, score: last?.score?.overall ?? null, updatedAt: last?.createdAt ?? a.createdAt };
+      }),
+      articleGuidelines: { content: latestArticleGuidelines(client), versions: guidelines.length, updatedAt: guidelines.at(-1)?.createdAt ?? null },
+      blogIndex: index ? { crawledAt: index.crawledAt, source: index.source, count: index.pages.length } : null,
+    });
+  } catch (err) {
+    console.error("[producer state]", err);
+    bad(res, err instanceof Error ? err.message : "Unknown error", 500);
+  }
+});
+
+// ---------------- briefs ----------------
+
+producerRouter.post("/api/producer/briefs", async (req, res) => {
+  const b = req.body ?? {};
+  if (typeof b.markdown !== "string" || !b.markdown.trim() || typeof b.title !== "string") return bad(res, "title and markdown are required");
+  const client = await getActiveClient();
+  const pool = Array.isArray(b.keywordPool) ? b.keywordPool.slice(0, 30).map((k: any) => ({ keyword: String(k.keyword ?? ""), volume: typeof k.volume === "number" ? k.volume : null, isFallback: Boolean(k.isFallback) })) : [];
+  const saved = await articleStore.saveBrief(client.id, {
+    title: b.title,
+    primaryKeyword: typeof b.primaryKeyword === "string" && b.primaryKeyword ? b.primaryKeyword : b.title,
+    markdown: b.markdown,
+    dossier: b.dossier && typeof b.dossier === "object" ? b.dossier : null,
+    competitorVerdict: typeof b.competitorVerdict === "string" ? b.competitorVerdict : "",
+    keywordPool: pool,
+    aeoPrompts: Array.isArray(b.aeoPrompts) ? b.aeoPrompts.map(String).slice(0, 40) : [],
+  });
+  res.json({ ok: true, briefId: saved.id });
+});
+
+producerRouter.get("/api/producer/briefs/:id", async (req, res) => {
+  const client = await getActiveClient();
+  const brief = await articleStore.getBrief(client.id, req.params.id);
+  if (!brief) return bad(res, "Brief not found", 404);
+  res.json({ ok: true, brief: { id: brief.id, title: brief.title, primaryKeyword: brief.primaryKeyword, markdown: brief.markdown, createdAt: brief.createdAt } });
+});
+
+producerRouter.delete("/api/producer/briefs/:id", async (req, res) => {
+  const client = await getActiveClient();
+  await articleStore.deleteBrief(client.id, req.params.id);
+  res.json({ ok: true });
+});
+
+// ---------------- article guidelines + blog library ----------------
+
+producerRouter.put("/api/producer/article-guidelines", async (req, res) => {
+  const content = typeof req.body?.content === "string" ? req.body.content : null;
+  if (content === null) return bad(res, "content is required");
+  if (content.length > 20_000) return bad(res, "Article guidelines are too long (20,000 characters max).");
+  const client = await getActiveClient();
+  const saved = await saveArticleGuidelines(client.id, content);
+  res.json({ ok: true, articleGuidelines: { content: latestArticleGuidelines(saved), versions: saved.articleGuidelines?.length ?? 0, updatedAt: saved.articleGuidelines?.at(-1)?.createdAt ?? null } });
+});
+
+producerRouter.get("/api/producer/blog-index", async (_req, res) => {
+  const client = await getActiveClient();
+  const index = await getCachedBlogIndex(client.id);
+  res.json({ ok: true, index });
+});
+
+producerRouter.post("/api/producer/blog-index/refresh", async (_req, res) => {
+  const client = await getActiveClient();
+  if (!client.website) return bad(res, "This client has no website on file. Add it on the Profile page so the blog can be crawled.");
+  try {
+    res.json({ ok: true, index: await refreshBlogIndex(client.id, client.website) });
+  } catch (err) {
+    bad(res, err instanceof Error ? err.message : "Crawl failed", 500);
+  }
+});
+
+// ---------------- write / revise / score jobs ----------------
+
+const WRITE_STAGES = ["Reading the brief and guidelines", "Checking the blog for internal links", "Reading the top-ranking articles", "Writing the article", "Running the rule checks", "Editorial review", "Final score"];
+const REVISE_STAGES = ["Collecting what needs fixing", "Checking the blog for internal links", "Reading the top-ranking articles", "Rewriting the article", "Running the rule checks", "Editorial review", "Final score"];
+const SCORE_STAGES = ["Checking the blog for internal links", "Reading the top-ranking articles", "Running the rule checks", "Editorial review", "Final score"];
+
+producerRouter.post("/api/producer/write", async (req, res) => {
+  const briefId = typeof req.body?.briefId === "string" ? req.body.briefId : "";
+  const client = await getActiveClient();
+  const brief = await articleStore.getBrief(client.id, briefId);
+  if (!brief) return bad(res, "Brief not found", 404);
+  const job = startJob(client.id, "write", WRITE_STAGES, async (advance) => {
+    const built = await buildContext(client, brief, advance, { index: 1, competitors: 2 });
+    advance(3);
+    const draft = await writeArticle(built.ctx);
+    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 });
+    const article = await articleStore.createArticle(client.id, { briefId: brief.id, title: brief.title, primaryKeyword: brief.primaryKeyword }, { kind: "write", meta: draft.meta, body: draft.body, score });
+    return { articleId: article.id, versionId: article.versions[0].id };
+  });
+  res.json({ ok: true, job: publicJob(job) });
+});
+
+producerRouter.post("/api/producer/articles/:id/revise", async (req, res) => {
+  const client = await getActiveClient();
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  if (!article) return bad(res, "Article not found", 404);
+  const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
+  if (instruction.length > 300) return bad(res, "Keep the instruction short: 300 characters at most.");
+  const base = article.versions.find((v) => v.id === req.body?.versionId) ?? article.versions[article.versions.length - 1];
+  const brief = await articleStore.getBrief(client.id, article.briefId);
+  if (!brief) return bad(res, "The brief this article was written from was deleted.", 404);
+  const job = startJob(client.id, "revise", REVISE_STAGES, async (advance) => {
+    advance(0);
+    const built = await buildContext(client, brief, advance, { index: 1, competitors: 2 });
+    // The reviser needs the current gaps; a version saved without a score (or after a failed judge) is re-scored first.
+    const current = base.score ?? buildScore({ meta: base.meta, body: base.body, primaryKeyword: brief.primaryKeyword, siteUrl: built.siteUrl, siteHost: built.siteHost, knownInternalUrls: built.known, competitors: built.ctx.competitors, editorial: null });
+    advance(3);
+    const draft = await reviseArticle(built.ctx, draftOf(base), current, instruction);
+    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 });
+    const v = await articleStore.addVersion(client.id, article.id, { kind: "revise", instruction: instruction || undefined, meta: draft.meta, body: draft.body, score });
+    return { articleId: article.id, versionId: v.id };
+  });
+  res.json({ ok: true, job: publicJob(job) });
+});
+
+/** Save the reader's own edits as a new version and score it. */
+producerRouter.post("/api/producer/articles/:id/edit", async (req, res) => {
+  const client = await getActiveClient();
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  if (!article) return bad(res, "Article not found", 404);
+  const text = typeof req.body?.text === "string" ? req.body.text : "";
+  if (text.trim().length < 200) return bad(res, "That's too short to be an article.");
+  const brief = await articleStore.getBrief(client.id, article.briefId);
+  if (!brief) return bad(res, "The brief this article was written from was deleted.", 404);
+  const draft = parseDraft(text);
+  const prev = article.versions[article.versions.length - 1];
+  if (!draft.meta.titleTag && !draft.meta.metaDescription && !draft.meta.slug) draft.meta = prev.meta;
+  const job = startJob(client.id, "score", SCORE_STAGES, async (advance) => {
+    const built = await buildContext(client, brief, advance, { index: 0, competitors: 1 });
+    const score = await scoreDraft(built, draft, advance, { rules: 2, editorial: 3, final: 4 });
+    const v = await articleStore.addVersion(client.id, article.id, { kind: "edit", meta: draft.meta, body: draft.body, score });
+    return { articleId: article.id, versionId: v.id };
+  });
+  res.json({ ok: true, job: publicJob(job) });
+});
+
+/** Re-run the scorer on an existing version (e.g. after the blog library was refreshed). */
+producerRouter.post("/api/producer/articles/:id/rescore", async (req, res) => {
+  const client = await getActiveClient();
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  if (!article) return bad(res, "Article not found", 404);
+  const version = article.versions.find((v) => v.id === req.body?.versionId) ?? article.versions[article.versions.length - 1];
+  const brief = await articleStore.getBrief(client.id, article.briefId);
+  if (!brief) return bad(res, "The brief this article was written from was deleted.", 404);
+  const job = startJob(client.id, "score", SCORE_STAGES, async (advance) => {
+    const built = await buildContext(client, brief, advance, { index: 0, competitors: 1 });
+    const score = await scoreDraft(built, draftOf(version), advance, { rules: 2, editorial: 3, final: 4 });
+    await articleStore.setVersionScore(client.id, article.id, version.id, score);
+    return { articleId: article.id, versionId: version.id };
+  });
+  res.json({ ok: true, job: publicJob(job) });
+});
+
+producerRouter.get("/api/producer/jobs/:id", (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return bad(res, "Job not found (the server may have restarted).", 404);
+  res.json({ ok: true, job: publicJob(job) });
+});
+
+// ---------------- articles ----------------
+
+producerRouter.get("/api/producer/articles/:id", async (req, res) => {
+  const client = await getActiveClient();
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  if (!article) return bad(res, "Article not found", 404);
+  res.json({ ok: true, article });
+});
+
+producerRouter.delete("/api/producer/articles/:id", async (req, res) => {
+  const client = await getActiveClient();
+  await articleStore.deleteArticle(client.id, req.params.id);
+  res.json({ ok: true });
+});
+
+/** Everything needed to publish a version: markdown, full HTML, and the JSON-LD blocks. */
+producerRouter.get("/api/producer/articles/:id/export/:versionId", async (req, res) => {
+  const client = await getActiveClient();
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  const version = article?.versions.find((v) => v.id === req.params.versionId);
+  if (!article || !version) return bad(res, "Version not found", 404);
+  const siteUrl = client.website ? siteOrigin(client.website) : `https://${await getOwnDomain()}`;
+  const prepared = prepareDraft(version.meta, version.body, { siteUrl, today: version.createdAt.slice(0, 10) });
+  res.json({
+    ok: true,
+    markdown: formatDraft(version.meta, version.body),
+    html: markdownToHtml(version.body),
+    jsonLd: prepared.jsonLd,
+    meta: version.meta as ArticleMeta,
+  });
+});
+

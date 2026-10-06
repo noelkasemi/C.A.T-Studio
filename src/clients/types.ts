@@ -124,6 +124,8 @@ export type Client = {
    */
   website?: string;
   guidelines: GuidelinesSnapshot[];
+  /** Optional rules for how this client's long-form articles are written (separate from brand guidelines). Empty = the universal default rules apply. Versioned like `guidelines`. */
+  articleGuidelines?: GuidelinesSnapshot[];
   platformConnection: PlatformConnection;
   kitTokens?: KitTokens;
   mailchimpTokens?: MailchimpTokens;

@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/reports.css" />
   <link rel="stylesheet" href="/brief.css" />
   <link rel="stylesheet" href="/loaders.css" />
+  <link rel="stylesheet" href="/producer.css" />
   <link rel="stylesheet" href="/geo.css" />
   <link rel="stylesheet" href="/geo-scorecard.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -465,7 +466,8 @@
         </header>
 
         <div class="seo-tabs" role="tablist">
-          <button type="button" class="seo-tab is-active" data-seo-tab="generator">Article Generator</button>
+          <button type="button" class="seo-tab is-active" data-seo-tab="generator">Article Planner</button>
+          <button type="button" class="seo-tab" data-seo-tab="producer">Article Producer</button>
           <button type="button" class="seo-tab" data-seo-tab="audit">Site Audit</button>
         </div>
 
@@ -523,8 +525,8 @@
           </div>
 
           <div id="seo-competitors-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Competitor snapshot <button type="button" class="dash-info-btn" data-seo-tooltip="competitor-snapshot" aria-label="What is this?">i</button></h2>
-            <p class="dash-card-subtitle">Real top-10 results for this exact phrase</p>
+            <h2 class="dash-card-title">Ranking articles <button type="button" class="dash-info-btn" data-seo-tooltip="competitor-snapshot" aria-label="What is this?">i</button></h2>
+            <p class="dash-card-subtitle">The top 10 pages ranking for this exact phrase, measured, so you know what an article has to beat</p>
             <div id="seo-competitors-loading" class="seo-loading" hidden>
             </div>
             <div id="seo-competitors-body" hidden></div>
@@ -533,6 +535,10 @@
           <button id="seo-brief-btn" type="button" class="seo-cta-btn seo-brief-btn" hidden>Create Article Brief</button>
 
           <div id="seo-brief-card" class="dash-card seo-card" hidden></div>
+        </div>
+
+        <div id="seo-tab-producer" class="seo-tab-panel" hidden>
+          <div id="producer-root"></div>
         </div>
 
         <div id="seo-tab-audit" class="seo-tab-panel" hidden>
@@ -833,6 +839,15 @@
         </div>
 
         <div class="profile-section-heading-row">
+          <h2 class="dash-title profile-section-title">Article guidelines</h2>
+          <button type="button" class="clients-active-badge profile-editable-pill" data-profile-tooltip="articleGuidelines">Optional</button>
+        </div>
+        <div class="dash-card profile-guidelines-card">
+          <textarea id="profile-article-guidelines-input" class="clients-guidelines-textarea profile-guidelines-textarea" rows="8" placeholder="Optional. How this client's long-form articles should be written: structure, length, point of view, required sections, CTA wording, words to use or avoid. Leave empty to use the built-in defaults."></textarea>
+          <div id="profile-article-guidelines-history" class="clients-guidelines-history"></div>
+        </div>
+
+        <div class="profile-section-heading-row">
           <h2 class="dash-title profile-section-title">Connected Tools</h2>
         </div>
         <p class="dash-subtitle profile-tools-subtitle">Kit, Mailchimp, and Google Search Console connect for real, per client. Ubersuggest and PageSpeed Insights already power the SEO page platform-wide.</p>
@@ -852,6 +867,7 @@
   <script src="/loaders.js"></script>
   <script src="/seo.js"></script>
   <script src="/seo-brief.js"></script>
+  <script src="/producer.js"></script>
   <script src="/geo-scorecard.js"></script>
   <script src="/geo.js"></script>
   <script src="/clients.js"></script>

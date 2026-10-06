@@ -21,8 +21,13 @@ at that scale and used regularly. Skip tools that only pay off on huge sites
   article, filler articles) and push it to the client's platform as a draft.
 - **Dashboard / Analyze** — send history and per-newsletter performance from
   the platform (Kit or Mailchimp), plus pattern analysis of what wins/loses.
-- **SEO** — Article Generator (keywords, competitors, research, brief) and
-  Site Audit (crawl + Google Search Console data).
+- **SEO** — three tabs. **Article Planner** (topic, titles, keywords, AEO
+  questions, the top-10 ranking articles measured, research, brief; briefs are
+  saved per client). **Article Producer** (writes the full article from a saved
+  brief with Sonnet 5.5 at high effort, scores it, compares it with the top 3
+  ranking articles, revises it; per-client optional article guidelines, internal
+  links only from a crawled blog library). **Site Audit** (crawl + Google Search
+  Console data). Code: `src/article/`, `src/routes/producer.ts`, `public/producer.js`.
 - **GEO** — AI visibility: citation probing, page scorecards, AI-search prompts.
 - **Analytics** — post-click results from GA4 beside the platform's opens/clicks.
 - **LinkedIn** — drag-and-drop export import (no LinkedIn API), per-person and

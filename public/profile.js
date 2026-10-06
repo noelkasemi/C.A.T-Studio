@@ -4,6 +4,7 @@
 
   const TOOLTIP_COPY = {
     website: "The client's own site. Drives the favicon shown as their avatar here and in the sidebar. Optional — later, this is also what a future AI pass could read directly to understand the client's brand and business.",
+    articleGuidelines: "Optional rules for how this client's long-form articles are written in the Article Producer: structure, length, point of view, required sections, CTA language, words to use or avoid. Kept separate from the brand guidelines above, which describe the brand's voice in general. Leave it empty and the Producer still uses a strong built-in default. Each save keeps the previous version.",
     guidelines: "Free-text, no required structure. This is the raw material future AI tooling will read to build this client's voice profile and content-generation prompts, so the more real detail (voice, compliance limits, past do's/don'ts, audience notes) the better. Each save keeps the previous version rather than overwriting it.",
   };
 
@@ -45,6 +46,8 @@
     websiteInput: document.getElementById("profile-website-input"),
     guidelinesInput: document.getElementById("profile-guidelines-input"),
     guidelinesHistory: document.getElementById("profile-guidelines-history"),
+    articleGuidelinesInput: document.getElementById("profile-article-guidelines-input"),
+    articleGuidelinesHistory: document.getElementById("profile-article-guidelines-history"),
     platformGrid: document.getElementById("profile-platform-grid"),
     statusDot: document.getElementById("profile-status-dot"),
     statusText: document.getElementById("profile-status-text"),
@@ -86,6 +89,14 @@
 
     const latestGuidelines = client.guidelines[client.guidelines.length - 1];
     els.guidelinesInput.value = latestGuidelines ? latestGuidelines.content : "";
+    els.articleGuidelinesInput.value = (client.articleGuidelines || []).at(-1)?.content || "";
+    els.articleGuidelinesHistory.innerHTML = "";
+    if ((client.articleGuidelines || []).length > 1) {
+      const label = document.createElement("p");
+      label.className = "dash-card-subtitle";
+      label.textContent = `${client.articleGuidelines.length} versions saved`;
+      els.articleGuidelinesHistory.appendChild(label);
+    }
     els.guidelinesHistory.innerHTML = "";
     if (client.guidelines.length > 1) {
       const label = document.createElement("p");
@@ -278,6 +289,7 @@
         name,
         website: els.websiteInput.value.trim(),
         guidelinesContent: els.guidelinesInput.value,
+        articleGuidelinesContent: els.articleGuidelinesInput.value,
         platform: client.platformConnection?.platform || "",
       });
       client = data.client;

@@ -26,7 +26,9 @@ function parseFormInput(body: unknown): ClientFormInput | { error: string } {
   const guidelinesContent = typeof b.guidelinesContent === "string" ? b.guidelinesContent : "";
   const platform = typeof b.platform === "string" ? b.platform : "";
 
-  return { name, website, guidelinesContent, platform };
+  const articleGuidelinesContent = typeof b.articleGuidelinesContent === "string" ? b.articleGuidelinesContent : undefined;
+
+  return { name, website, guidelinesContent, platform, articleGuidelinesContent };
 }
 
 clientsRouter.get("/api/clients", async (_req, res) => {

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { ArticleMeta } from "./markdown.js";
 import type { ArticleScore } from "./scoring.js";
 import type { GapFact, GapResult, UnavailableFact } from "./gapResearch.js";
+import type { RevisionReport } from "./revisionReport.js";
 
 export type SavedBrief = {
   id: string;
@@ -34,6 +35,8 @@ export type ArticleVersion = {
   meta: ArticleMeta;
   body: string;
   score: ArticleScore | null;
+  /** For revisions and edits: what changed against the previous version, measured. */
+  report?: RevisionReport;
 };
 
 export type SavedArticle = {

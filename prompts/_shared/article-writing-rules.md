@@ -48,6 +48,7 @@ INTERNAL LINKS
 - Use only URLs from the INTERNAL LINK LIBRARY given to you. Never invent a URL or link to a page that is not listed.
 - Add 3 to 6 internal links, each one on descriptive anchor text that names what the target page covers. The sentence before the link sets up the topic so the link reads as the next natural step.
 - Never use "click here", "read more", "learn more", "this page" or "here" as anchor text.
+- Anchor text is 2-6 words that name the target page. Never make a whole sentence or clause the link.
 - If the library is empty, add no internal links and do not guess URLs.
 
 LENGTH

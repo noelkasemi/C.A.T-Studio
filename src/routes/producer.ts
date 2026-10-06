@@ -8,7 +8,8 @@ import type { Client } from "../clients/types.js";
 import { articleStore, type ArticleVersion, type SavedBrief } from "../article/articleStore.js";
 import { getCachedBlogIndex, pickLinkCandidates, refreshBlogIndex, siteOrigin, type BlogIndex } from "../article/blogCrawler.js";
 import { fetchRankingArticles, type RankingArticle } from "../article/competitorArticles.js";
-import { buildScore, prepareDraft, type ArticleScore } from "../article/scoring.js";
+import { buildScore, collectGaps, prepareDraft, type ArticleScore } from "../article/scoring.js";
+import { buildReport } from "../article/revisionReport.js";
 import { judgeArticle, reviseArticle, ruleSummaryFor, writeArticle, WRITER_EFFORT, WRITER_MODEL, type AgentContext } from "../article/articleAgent.js";
 import { formatDraft, markdownToHtml, parseDraft, type ArticleMeta, type ParsedDraft } from "../article/markdown.js";
 import { extractNeeds, extraFactsBlock, researchGaps } from "../article/gapResearch.js";
@@ -138,12 +139,21 @@ async function fillGaps(client: Client, built: Built, extraText = "", advance?: 
 }
 
 /** Rule + structure score, then the editorial judgement, then the final combined score. */
-async function scoreDraft(b: Built, draft: ParsedDraft, advance?: (n: number) => void, stages?: { rules: number; editorial: number; final: number }): Promise<ArticleScore> {
+/**
+ * What the editor is asked to verify next time: the editor's own major problems from the previous version. Rule and structure
+ * problems are measured exactly by the revision report, so the editor isn't asked about them (that would count them twice).
+ */
+function flaggedProblems(prev: ArticleScore | null | undefined): string[] {
+  if (!prev) return [];
+  return collectGaps(prev).filter((g) => g.source === "editorial").map((g) => `${g.issue}. Wanted: ${g.fix}`);
+}
+
+async function scoreDraft(b: Built, draft: ParsedDraft, advance?: (n: number) => void, stages?: { rules: number; editorial: number; final: number }, previous?: ArticleScore | null): Promise<ArticleScore> {
   const input = { meta: draft.meta, body: draft.body, primaryKeyword: b.ctx.brief.primaryKeyword, siteUrl: b.siteUrl, siteHost: b.siteHost, knownInternalUrls: b.known, competitors: b.ctx.competitors };
   advance?.(stages?.rules ?? 0);
   const prelim = buildScore({ ...input, editorial: null });
   advance?.(stages?.editorial ?? 0);
-  const editorial = await judgeArticle(b.ctx, draft, ruleSummaryFor(prelim));
+  const editorial = await judgeArticle(b.ctx, draft, ruleSummaryFor(prelim), flaggedProblems(previous));
   advance?.(stages?.final ?? 0);
   return buildScore({ ...input, editorial });
 }
@@ -275,8 +285,8 @@ producerRouter.post("/api/producer/articles/:id/revise", async (req, res) => {
     const current = base.score ?? buildScore({ meta: base.meta, body: base.body, primaryKeyword: brief.primaryKeyword, siteUrl: built.siteUrl, siteHost: built.siteHost, knownInternalUrls: built.known, competitors: built.ctx.competitors, editorial: null });
     advance(3);
     const draft = await reviseArticle(built.ctx, draftOf(base), current, instruction);
-    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 });
-    const v = await articleStore.addVersion(client.id, article.id, { kind: "revise", instruction: instruction || undefined, meta: draft.meta, body: draft.body, score });
+    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 }, current);
+    const v = await articleStore.addVersion(client.id, article.id, { kind: "revise", instruction: instruction || undefined, meta: draft.meta, body: draft.body, score, report: buildReport(current, score) });
     return { articleId: article.id, versionId: v.id };
   });
   res.json({ ok: true, job: publicJob(job) });
@@ -296,8 +306,8 @@ producerRouter.post("/api/producer/articles/:id/edit", async (req, res) => {
   if (!draft.meta.titleTag && !draft.meta.metaDescription && !draft.meta.slug) draft.meta = prev.meta;
   const job = startJob(client.id, "score", SCORE_STAGES, async (advance) => {
     const built = await buildContext(client, brief, advance, { index: 0, competitors: 1 });
-    const score = await scoreDraft(built, draft, advance, { rules: 2, editorial: 3, final: 4 });
-    const v = await articleStore.addVersion(client.id, article.id, { kind: "edit", meta: draft.meta, body: draft.body, score });
+    const score = await scoreDraft(built, draft, advance, { rules: 2, editorial: 3, final: 4 }, prev.score);
+    const v = await articleStore.addVersion(client.id, article.id, { kind: "edit", meta: draft.meta, body: draft.body, score, ...(prev.score ? { report: buildReport(prev.score, score) } : {}) });
     return { articleId: article.id, versionId: v.id };
   });
   res.json({ ok: true, job: publicJob(job) });
@@ -341,8 +351,8 @@ producerRouter.post("/api/producer/articles/:id/find-facts", async (req, res) =>
     const current = base.score ?? buildScore({ meta: base.meta, body: base.body, primaryKeyword: brief.primaryKeyword, siteUrl: built.siteUrl, siteHost: built.siteHost, knownInternalUrls: built.known, competitors: built.ctx.competitors, editorial: null });
     const instruction = "Resolve every NEEDS DATA marker: use a verified extra fact (name its source and scope in the sentence) where one covers it, otherwise remove the marker and write around it. Keep a marker only for something the client must supply.";
     const draft = await reviseArticle(built.ctx, draftOf(base), current, instruction);
-    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 });
-    const v = await articleStore.addVersion(client.id, article.id, { kind: "revise", instruction: "Found the missing facts on the web and rewrote with them", meta: draft.meta, body: draft.body, score });
+    const score = await scoreDraft(built, draft, advance, { rules: 4, editorial: 5, final: 6 }, current);
+    const v = await articleStore.addVersion(client.id, article.id, { kind: "revise", instruction: "Found the missing facts on the web and rewrote with them", meta: draft.meta, body: draft.body, score, report: buildReport(current, score) });
     return { articleId: article.id, versionId: v.id };
   });
   res.json({ ok: true, job: publicJob(job) });

@@ -406,9 +406,10 @@
     const out = [];
     for (const r of score.rules) if (r.value < 0.8 && r.key !== "markers") out.push({ source: "Rules", issue: r.label, detail: r.detail, fix: r.advice, items: r.items, weight: r.weight * (1 - r.value) });
     for (const c of score.structure.gaps.filter((x) => x.key !== "search")) out.push({ source: "Structure", issue: c.label, detail: c.detail, fix: c.advice, items: [], weight: c.weight * (1 - c.value) });
-    for (const g of (score.editorial && score.editorial.gaps) || []) out.push({ source: "Editor", issue: g.issue, detail: g.where, fix: g.fix, items: [], weight: 10 });
+    for (const g of ((score.editorial && score.editorial.gaps) || []).filter((x) => x.severity !== "minor")) out.push({ source: "Editor", issue: g.issue, detail: g.where, fix: g.fix, items: [], weight: 10 });
     return out.sort((a, b) => b.weight - a.weight);
   }
+  const polishGaps = (score) => ((score.editorial && score.editorial.gaps) || []).filter((g) => g.severity === "minor");
 
   /** Each distinct request once (older stored scores list a repeated marker several times). */
   const uniqueNeeds = (score) => [...new Map(score.needsInput.map((s) => [s.toLowerCase(), s])).values()];
@@ -473,13 +474,41 @@
     const part = (label, value) => `<div class="pr-mini"><div class="pr-mini-top"><span>${label}</span><b>${value === null ? "n/a" : value}</b></div>${value === null ? "" : bar(value / 100)}</div>`;
     return `<div class="pr-ahead-score">
       <div class="sc-gauge-wrap">${gauge(score.overall, band)}<div class="sc-band" style="--c:${BAND[band].color}">${BAND[band].label}</div>${delta !== null ? `<div class="pr-delta ${delta >= 0 ? "is-up" : "is-down"}">${delta >= 0 ? "+" : ""}${delta} since v${P.article.versions.indexOf(prev) + 1}</div>` : ""}</div>
-      <div class="pr-minis">${part("Structure and GEO", score.parts.structure)}${part("Rules and SEO", score.parts.rules)}${part("Editor review", score.parts.editorial)}</div>
+      <div class="pr-minis">${part("Structure and GEO", score.parts.structure)}${part("Rules and SEO", score.parts.rules)}${part("Editor review", score.parts.editorial)}${headerReport()}</div>
+    </div>`;
+  }
+
+  /** One line under the sub-scores: what the last revision really fixed. */
+  function headerReport() {
+    const r = version().report;
+    if (!r) return "";
+    const fixed = r.problems.filter((p) => p.status === "resolved").length;
+    return `<button type="button" class="pr-reportline" data-goto="score" title="Open the revision report">${r.problems.length ? `${fixed} of ${r.problems.length} flagged fixed` : "No flagged problems"}${r.regressed.length ? ` · ${r.regressed.length} worse` : ""} &rsaquo;</button>`;
+  }
+
+  /** The honest before/after of a revision: which flagged problems were fixed, which checks moved. */
+  function reportCard(v) {
+    const r = v.report;
+    if (!r) return "";
+    const idx = P.article.versions.indexOf(v);
+    const chip = (label, [b, a]) => (b === null || a === null ? "" : `<div class="pr-rep-num"><span>${label}</span><b>${b} <i>&rarr;</i> ${a}</b><em class="${a > b ? "is-up" : a < b ? "is-down" : ""}">${a - b > 0 ? "+" : ""}${a - b}</em></div>`);
+    const ICON = { resolved: checkIcon(1), partial: checkIcon(0.5), unresolved: checkIcon(0) };
+    const WORD = { resolved: "Fixed", partial: "Partly", unresolved: "Not fixed" };
+    const move = (m, up) => `<div class="pr-move ${up ? "is-up" : "is-down"}"><span>${up ? "&uarr;" : "&darr;"}</span><b>${esc(m.label)}</b><i>${m.source}</i><em>${m.before} &rarr; ${m.after}</em></div>`;
+    return `<div class="pr-report">
+      <div class="pr-report-head"><h3>What this revision changed</h3><span>v${idx} &rarr; v${idx + 1}</span></div>
+      <p class="pr-report-sum">${esc(r.summary)}</p>
+      <div class="pr-rep-nums">${chip("Overall", [r.overallBefore, r.overallAfter])}${chip("Structure", r.parts.structure)}${chip("Rules", r.parts.rules)}${chip("Editor", r.parts.editorial)}</div>
+      <div class="pr-two-col pr-rep-cols">
+        <div><h4>Problems flagged before</h4>${r.problems.length ? r.problems.map((p) => `<div class="pr-prob is-${p.status}"><span>${ICON[p.status]}</span><div><b>${esc(p.issue)}</b> <i class="pr-src">${p.source}</i><u>${WORD[p.status]}</u>${p.note ? `<em>${esc(p.note)}</em>` : ""}</div></div>`).join("") : '<p class="pr-muted">Nothing was flagged before this version.</p>'}</div>
+        <div><h4>Checks that moved</h4>${r.improved.length || r.regressed.length ? r.regressed.map((m) => move(m, false)).join("") + r.improved.map((m) => move(m, true)).join("") : '<p class="pr-muted">No check moved by 5 points or more.</p>'}</div>
+      </div>
     </div>`;
   }
 
   function bodyFor(v, score, gaps, needs, h1) {
     if (!score && P.tab !== "read" && P.tab !== "meta") return `<div class="pr-empty"><b>This version has no score yet.</b><button type="button" class="geo-btn is-primary" id="pr-rescore2">Score it now</button></div>`;
-    if (P.tab === "score") return scoreTab(score, gaps);
+    if (P.tab === "score") return scoreTab(score, gaps, v);
     if (P.tab === "revise") return reviseTab(score, gaps, needs);
     if (P.tab === "meta") return metaTab(v);
     if (P.tab === "input") return inputTab(v, needs);
@@ -511,7 +540,7 @@
   }
 
   // ----- scorecard -----
-  function scoreTab(score, gaps) {
+  function scoreTab(score, gaps, v) {
     const doing = [];
     for (const s of (score.editorial && score.editorial.strengths) || []) doing.push(s);
     for (const c of score.structure.strengths.filter((x) => x.key !== "search")) doing.push(`${c.label}: ${c.detail}`);
@@ -520,12 +549,13 @@
     const line = (icon, label, right, value, detail, items) =>
       `<div class="sc-line"><span class="sc-line-ico">${icon}</span><div class="sc-line-main"><div class="sc-line-top"><b>${esc(label)}</b><span>${right}</span></div>${bar(value)}<div class="sc-line-detail">${esc(detail)}</div>${items && items.length ? `<ul class="pr-items">${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}</div></div>`;
     return `<div class="pr-score-page">
-      <p class="sc-note">An estimate against our SEO and GEO rules and the pages ranking today. It doesn't predict rankings, and a person should still read the article before it is published.</p>
+      ${reportCard(v)}
+      <p class="sc-note">An estimate against our SEO and GEO rules and the pages ranking today. It doesn't predict rankings, and a person should still read the article before it is published. The editor part is a model's judgement and can move a few points between runs; the rule and structure checks are exact.</p>
       <div class="pr-two-col">
         <div class="sc-box is-good"><h4>Doing well</h4>${doing.length ? doing.slice(0, 7).map((d) => `<div class="sc-pt">${checkIcon(1)}<span>${esc(d)}</span></div>`).join("") : `<p class="geo-muted">Nothing scores strongly yet.</p>`}</div>
         <div class="sc-box is-gap"><h4>To fix${gaps.length ? ` (${gaps.length})` : ""}</h4>${
-          gaps.length ? gaps.map((g) => `<div class="sc-pt">${checkIcon(0)}<span><b>${esc(g.issue)}</b> <i class="pr-src">${g.source}</i>${g.detail ? ` ${esc(g.detail)}.` : ""}<em>${esc(g.fix)}</em></span></div>`).join("") : `<p class="geo-muted">No problems found.</p>`
-        }</div>
+          gaps.length ? gaps.map((g) => `<div class="sc-pt">${checkIcon(0)}<span><b>${esc(g.issue)}</b> <i class="pr-src">${g.source}</i>${g.detail ? ` ${esc(g.detail)}.` : ""}<em>${esc(g.fix)}</em></span></div>`).join("") : `<p class="geo-muted">Nothing major left to fix.</p>`
+        }${polishGaps(score).length ? `<h5 class="pr-polish-title">Polish, optional (${polishGaps(score).length})</h5>${polishGaps(score).map((g) => `<div class="sc-pt">${checkIcon(0.5)}<span><b>${esc(g.issue)}</b>${g.where ? ` ${esc(g.where)}.` : ""}<em>${esc(g.fix)}</em></span></div>`).join("")}` : ""}</div>
       </div>
       ${compareBlock(score)}
       ${score.editorial ? `<div class="pr-section"><h3>Editor review</h3><div class="pr-dims">${score.editorial.dimensions.map((d) => `<div class="pr-dim-card"><div class="pr-dim-top"><b>${esc(d.label)}</b>${miniRing(d.score)}</div><p>${esc(d.note)}</p></div>`).join("")}</div></div>` : ""}

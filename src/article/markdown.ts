@@ -231,6 +231,6 @@ export function buildJsonLd(opts: { headline: string; description: string; autho
 
 /** The byline the writer was told to include ("By Jane Doe, CFP"), or "". */
 export function findByline(body: string): string {
-  const m = body.match(/(?:^|\n)\s*(?:\*\*|_|\*)?By\s+([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){1,3})/);
+  const m = body.match(/(?:^|\n)\s*(?:\*\*|_|\*)?By\s+\[?([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){1,3})/);
   return m ? m[1] : "";
 }

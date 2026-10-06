@@ -236,6 +236,16 @@ export function runRuleChecks(input: RuleInput): RuleCheck[] {
     items: [...unknown.map((l) => `Not in the blog library: ${l.href}`), ...badAnchors.map((l) => `Weak anchor "${l.text}" -> ${l.href}`)].slice(0, 8),
   });
 
+  // --- anchor text: short and descriptive, never a whole sentence ---
+  const longAnchors = links.filter((l) => l.text.trim().split(/\s+/).length > 7 || l.text.trim().length > 70);
+  add({
+    key: "anchors", label: "Short, descriptive link anchors", weight: 6,
+    value: links.length ? clamp(1 - (longAnchors.length / links.length) * 1.5) : 1,
+    detail: links.length ? `${links.length - longAnchors.length} of ${links.length} link anchors are short (2-6 words)${longAnchors.length ? `; ${longAnchors.length} read as whole sentences` : ""}` : "No links to check",
+    advice: "Link only 2-6 words that name the target page, never a whole sentence or clause. Keep the rest of the sentence outside the link.",
+    items: longAnchors.slice(0, 6).map((l) => `"${l.text}"`),
+  });
+
   // --- unfinished markers ---
   const markers = [...new Map([...body.matchAll(/(NEEDS DATA|VERIFY)[^\n.|)]{0,100}/g)].map((m) => [m[0].trim().toLowerCase(), m[0].trim()])).values()];
   add({

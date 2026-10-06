@@ -74,6 +74,12 @@ test("headings, links, FAQ and byline extraction", () => {
   assert.equal(findByline(body), "Jane Doe");
 });
 
+test("findByline reads a plain or a linked name", () => {
+  assert.equal(findByline("# H\n\nBy Jane Doe, CFP | Last updated"), "Jane Doe");
+  assert.equal(findByline("# H\n\nBy [Jane Doe, CFP®](https://linkedin.com/in/x) | Last updated"), "Jane Doe");
+  assert.equal(findByline("# H\n\nNo byline here"), "");
+});
+
 test("buildJsonLd adds FAQPage only when there is a FAQ", () => {
   const body = parseDraft(RAW).body;
   const withFaq = buildJsonLd({ headline: "H", description: "D", author: "Jane Doe", siteUrl: "https://x.com", slug: "s", body, today: "2026-10-06" });

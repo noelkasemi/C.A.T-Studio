@@ -111,9 +111,12 @@ export async function reviseArticle(ctx: AgentContext, current: ParsedDraft, sco
     .slice(0, 18)
     .map((g, i) => `${i + 1}. [${g.source}] ${g.issue}\n   Fix: ${g.fix}${g.items?.length ? `\n   Found: ${g.items.slice(0, 6).join(" ;; ")}` : ""}`)
     .join("\n");
+  // Problems an earlier round tried to fix and the editor says are still there: say so, so this round doesn't repeat the same shallow attempt.
+  const open = (score.editorial?.fixCheck ?? []).filter((f) => f.status !== "resolved");
+  const stillOpen = open.length ? `\nSTILL OPEN FROM THE PREVIOUS ROUND (the last attempt did not fix these; fix them properly this time):\n${open.map((f) => `- ${f.issue} (${f.status}: ${f.note})`).join("\n")}` : "";
   const prompt = fillTemplate(template, {
     ...(await sharedValues(ctx)),
-    gaps: gaps || "No automatic problems were found. Improve the weakest dimensions of voice and depth without changing what works.",
+    gaps: (gaps || "No automatic problems were found. Improve the weakest dimensions of voice and depth without changing what works.") + stillOpen,
     instruction: instruction.trim() || "None.",
     article: formatDraft(current.meta, current.body),
   });
@@ -127,7 +130,8 @@ export async function reviseArticle(ctx: AgentContext, current: ParsedDraft, sco
 type JudgeJson = {
   dimensions?: { key?: string; score?: number; note?: string }[];
   strengths?: string[];
-  gaps?: { issue?: string; where?: string; fix?: string }[];
+  gaps?: { issue?: string; where?: string; fix?: string; severity?: string }[];
+  fix_check?: { issue?: string; status?: string; note?: string }[];
   vs_competitors?: string[];
 };
 
@@ -140,10 +144,10 @@ const DIMENSION_LABELS: Record<string, string> = {
 };
 
 /** Claude's editorial read of the draft. Returns null (never throws) if the call or its JSON fails, so a score is still produced from the other two parts. */
-export async function judgeArticle(ctx: AgentContext, draft: ParsedDraft, ruleSummary: string): Promise<Editorial | null> {
+export async function judgeArticle(ctx: AgentContext, draft: ParsedDraft, ruleSummary: string, previousGaps: string[] = []): Promise<Editorial | null> {
   try {
     const template = await read("article-judge.md");
-    const prompt = fillTemplate(template, { ...(await sharedValues(ctx)), brief: ctx.brief.markdown.slice(0, 9000), rule_summary: ruleSummary, article: formatDraft(draft.meta, draft.body) });
+    const prompt = fillTemplate(template, { ...(await sharedValues(ctx)), brief: ctx.brief.markdown.slice(0, 9000), rule_summary: ruleSummary, previous_gaps: previousGaps.length ? previousGaps.map((g, i) => `${i + 1}. ${g}`).join("\n") : "None. This is the first version.", article: formatDraft(draft.meta, draft.body) });
     const result = await runExclusive(() => runAgentCli(prompt, { model: WRITER_MODEL, effort: "medium", disallowedTools: NO_TOOLS, timeoutMs: 420_000 }));
     return parseJudge(parseJsonLoose(result.resultText) as JudgeJson);
   } catch (err) {
@@ -161,7 +165,10 @@ export function parseJudge(json: JudgeJson | null | undefined): Editorial | null
   return {
     dimensions,
     strengths: (json.strengths ?? []).filter((s) => typeof s === "string" && s.trim()).slice(0, 5),
-    gaps: (json.gaps ?? []).filter((g) => g && g.issue && g.fix).map((g) => ({ issue: String(g.issue), where: String(g.where ?? ""), fix: String(g.fix) })).slice(0, 8),
+    gaps: (json.gaps ?? []).filter((g) => g && g.issue && g.fix).map((g) => ({ issue: String(g.issue), where: String(g.where ?? ""), fix: String(g.fix), severity: g.severity === "minor" ? ("minor" as const) : ("major" as const) })).slice(0, 5),
+    fixCheck: (json.fix_check ?? [])
+      .filter((f) => f && f.issue && (f.status === "resolved" || f.status === "partial" || f.status === "unresolved"))
+      .map((f) => ({ issue: String(f.issue), status: f.status as "resolved" | "partial" | "unresolved", note: String(f.note ?? "") })),
     vsCompetitors: (json.vs_competitors ?? []).filter((s) => typeof s === "string" && s.trim()).slice(0, 5),
     score: editorialScore(dimensions),
   };

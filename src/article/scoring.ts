@@ -8,8 +8,11 @@ import { findBannedLanguage, rulesScore, runRuleChecks, type RuleCheck } from ".
 import type { RankingArticle } from "./competitorArticles.js";
 
 export type EditorialDimension = { key: string; label: string; score: number; note: string };
-export type EditorialGap = { issue: string; where: string; fix: string };
-export type Editorial = { dimensions: EditorialDimension[]; strengths: string[]; gaps: EditorialGap[]; vsCompetitors: string[]; score: number };
+/** major = would hurt rankings, trust, accuracy or the brand if published; minor = polish. Older stored scores have no severity and count as major. */
+export type EditorialGap = { issue: string; where: string; fix: string; severity?: "major" | "minor" };
+/** The editor's verdict on a problem flagged on the previous version. */
+export type FixCheckItem = { issue: string; status: "resolved" | "partial" | "unresolved"; note: string };
+export type Editorial = { dimensions: EditorialDimension[]; strengths: string[]; gaps: EditorialGap[]; fixCheck?: FixCheckItem[]; vsCompetitors: string[]; score: number };
 
 export type ComparisonRow = { label: string; url?: string; words: number; outline: number; tables: number; hasFaq: boolean; figures: number; score: number };
 
@@ -110,6 +113,6 @@ export function collectGaps(score: ArticleScore): { source: "rules" | "structure
   const out: { source: "rules" | "structure" | "editorial"; issue: string; fix: string; items?: string[]; weight: number }[] = [];
   for (const r of score.rules) if (r.value < 0.8 && r.key !== "markers") out.push({ source: "rules", issue: `${r.label}: ${r.detail}`, fix: r.advice, items: r.items, weight: r.weight * (1 - r.value) });
   for (const c of score.structure.gaps.filter((x) => x.key !== "search")) out.push({ source: "structure", issue: `${c.label}: ${c.detail}`, fix: c.advice, weight: c.weight * (1 - c.value) });
-  for (const g of score.editorial?.gaps ?? []) out.push({ source: "editorial", issue: `${g.issue}${g.where ? ` (${g.where})` : ""}`, fix: g.fix, weight: 10 });
+  for (const g of (score.editorial?.gaps ?? []).filter((x) => x.severity !== "minor")) out.push({ source: "editorial", issue: `${g.issue}${g.where ? ` (${g.where})` : ""}`, fix: g.fix, weight: 10 });
   return out.sort((a, b) => b.weight - a.weight).map(({ weight: _w, ...rest }) => rest);
 }

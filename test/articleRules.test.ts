@@ -65,6 +65,15 @@ test("proseSentences ignores headings, table rows and the byline", () => {
   assert.deepEqual(proseSentences(md), ["This is a real sentence here.", "And another real one follows it.", "A list item with enough words to count."]);
 });
 
+test("anchor check flags whole-sentence anchors and credits short ones", () => {
+  const bad = runRuleChecks({ ...base, body: "# T\n\nRead [advisor marketing metrics: lead-to-client conversion, client acquisition cost, and referral rate](/blog/email) now and [a short one](/blog/ads)." });
+  const a = bad.find((c) => c.key === "anchors")!;
+  assert.ok(a.value < 1);
+  assert.equal(a.items.length, 1);
+  const good = runRuleChecks({ ...base, body: "# T\n\nSee [email metrics](/blog/email) and [ad costs](/blog/ads)." });
+  assert.equal(good.find((c) => c.key === "anchors")!.value, 1);
+});
+
 test("rulesScore is a weighted 0-100", () => {
   const checks = runRuleChecks({ ...base, body: "# T\n\nOk." });
   const s = rulesScore(checks);

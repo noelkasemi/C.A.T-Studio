@@ -607,3 +607,12 @@ function escapeHtml(str) {
   div.textContent = str ?? "";
   return div.innerHTML;
 }
+
+// After a client switch the app reloads itself; land back on the view that triggered it.
+window.addEventListener("load", () => {
+  try {
+    const view = sessionStorage.getItem("cat-view");
+    sessionStorage.removeItem("cat-view");
+    if (view) switchView(view);
+  } catch {}
+});

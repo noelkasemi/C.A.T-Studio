@@ -20,7 +20,7 @@
   // logo recreation) for the tile icon. `accent` is that platform's real
   // brand color, used for the tile's active-state border/tint.
   const PLATFORMS = [
-    { key: "kit", label: "Kit", live: true, domain: "kit.com", accent: "#000000" },
+    { key: "kit", label: "Kit", live: true, domain: "kit.com", accent: "#3B9CE9" },
     { key: "mailchimp", label: "Mailchimp", live: true, domain: "mailchimp.com", accent: "#FFE01B" },
     { key: "ubersuggest", label: "Ubersuggest", live: false, integratedPlatformWide: true, domain: "app.neilpatel.com", accent: "#7C3AED" },
     { key: "pagespeed", label: "PageSpeed Insights", live: false, integratedPlatformWide: true, domain: "pagespeed.web.dev", accent: "#FBBC05" },
@@ -162,7 +162,8 @@
         }
       } else if (p.live && isThisOne && isConnected) {
         active = true;
-        statusText = `Connected as ${client.platformConnection.accountName || "…"}`;
+        const via = { "api-key": "API key", oauth: "OAuth" }[client.platformConnection.method];
+        statusText = `Connected as ${client.platformConnection.accountName || "…"}${via ? ` · via ${via}` : ""}`;
       } else if (p.live) {
         statusText = "Not connected";
       } else if (p.integratedPlatformWide) {
@@ -274,8 +275,86 @@
         throw err;
       });
     }
+    if (platform.key === "kit" && !(await window.promptKitApiKey(client.id))) return;
     window.location.href = `${LIVE_OAUTH_AUTHORIZE_URL[platform.key]}?clientId=${encodeURIComponent(client.id)}`;
   }
+
+  /** Kit connection chooser (shared with the Clients page). Resolves true only when the user picks the OAuth login; an API key is submitted from inside the dialog. */
+  window.promptKitApiKey = function promptKitApiKey(clientId) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.className = "modal-overlay kit-connect-overlay";
+      overlay.innerHTML = `
+        <div class="kit-connect-card" role="dialog" aria-modal="true" aria-labelledby="kit-connect-title">
+          <h2 id="kit-connect-title">Connect Kit</h2>
+          <p class="kit-connect-sub">Choose how this client's Kit account gets linked.</p>
+          <label class="kit-connect-opt">
+            <input type="radio" name="kit-connect-mode" value="key" checked>
+            <span class="kit-connect-opt-body">
+              <strong>API key <em>simple</em></strong>
+              <span>Paste a key from the client's Kit account (Settings → Developer → API Keys). No login or approval step, never expires unless revoked, and it works for any account you hold a key for.</span>
+            </span>
+          </label>
+          <label class="kit-connect-opt">
+            <input type="radio" name="kit-connect-mode" value="oauth">
+            <span class="kit-connect-opt-body">
+              <strong>Log in with Kit (OAuth)</strong>
+              <span>Sign in to the client's Kit account and approve access, like "Log in with Google". Tokens renew automatically, but the Kit app has to be allowed for that account.</span>
+            </span>
+          </label>
+          <div class="kit-connect-key">
+            <input type="password" class="kit-connect-input" placeholder="Paste Kit API key" autocomplete="off" spellcheck="false">
+          </div>
+          <p class="kit-connect-error" hidden></p>
+          <div class="kit-connect-actions">
+            <button type="button" class="dash-pill-btn kit-connect-cancel">Cancel</button>
+            <button type="button" class="action-btn kit-connect-go">Connect</button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+      const $ = (sel) => overlay.querySelector(sel);
+      const input = $(".kit-connect-input");
+      const errorEl = $(".kit-connect-error");
+      const goBtn = $(".kit-connect-go");
+      const mode = () => overlay.querySelector('input[name="kit-connect-mode"]:checked').value;
+      const done = (useOAuth) => {
+        document.removeEventListener("keydown", onKey);
+        overlay.remove();
+        resolve(useOAuth);
+      };
+      const onKey = (e) => { if (e.key === "Escape") done(false); };
+      const sync = () => {
+        $(".kit-connect-key").hidden = mode() !== "key";
+        goBtn.textContent = mode() === "key" ? "Connect" : "Continue to Kit";
+        errorEl.hidden = true;
+      };
+      document.addEventListener("keydown", onKey);
+      overlay.addEventListener("change", sync);
+      overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) done(false); });
+      $(".kit-connect-cancel").addEventListener("click", () => done(false));
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") goBtn.click(); });
+      goBtn.addEventListener("click", async () => {
+        if (mode() === "oauth") return done(true);
+        const apiKey = input.value.trim();
+        if (!apiKey) { errorEl.textContent = "Paste the API key first."; errorEl.hidden = false; return; }
+        goBtn.disabled = true;
+        goBtn.textContent = "Checking…";
+        try {
+          const r = await fetch("/api/kit/api-key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, apiKey }) });
+          const body = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(body.error || r.statusText);
+          window.location.href = `/?kitConnected=${encodeURIComponent(clientId)}`;
+        } catch (err) {
+          errorEl.textContent = `Kit rejected that: ${err.message}`;
+          errorEl.hidden = false;
+          goBtn.disabled = false;
+          goBtn.textContent = "Connect";
+        }
+      });
+      sync();
+      input.focus();
+    });
+  };
 
   els.saveBtn.addEventListener("click", async () => {
     if (!client) return;

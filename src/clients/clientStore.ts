@@ -157,7 +157,7 @@ export async function saveKitConnection(clientId: string, tokens: KitTokens, acc
   const client = clients.find((c) => c.id === clientId);
   if (!client) throw new Error("Client not found");
   client.kitTokens = tokens;
-  client.platformConnection = { platform: "Kit", status: "connected", accountName };
+  client.platformConnection = { platform: "Kit", status: "connected", accountName, method: tokens.apiKey ? "api-key" : "oauth" };
   await writeAll(clients);
   return client;
 }

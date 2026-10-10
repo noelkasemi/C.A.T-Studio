@@ -1,6 +1,7 @@
 import { getClient, updateKitTokens } from "../clients/clientStore.js";
 import type { Client, KitTokens } from "../clients/types.js";
 import { KIT_OAUTH_REDIRECT_URI } from "./oauthConfig.js";
+import { API_KEY_PREFIX } from "./kitApiClient.js";
 
 const KIT_AUTHORIZE_URL = "https://api.kit.com/v4/oauth/authorize";
 const KIT_TOKEN_URL = "https://api.kit.com/v4/oauth/token";
@@ -85,6 +86,7 @@ export async function getValidKitAccessToken(client: Client): Promise<string> {
   if (!client.kitTokens) {
     throw new Error(`${client.name} has not connected Kit yet`);
   }
+  if (client.kitTokens.apiKey) return API_KEY_PREFIX + client.kitTokens.accessToken;
   if (new Date(client.kitTokens.expiresAt) > new Date()) {
     return client.kitTokens.accessToken;
   }

@@ -11,6 +11,10 @@
   <link rel="stylesheet" href="/linkedin.css" />
   <link rel="stylesheet" href="/linkedin-import.css" />
   <link rel="stylesheet" href="/reports.css" />
+  <link rel="stylesheet" href="/brief.css" />
+  <link rel="stylesheet" href="/loaders.css" />
+  <link rel="stylesheet" href="/geo.css" />
+  <link rel="stylesheet" href="/geo-scorecard.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -47,6 +51,13 @@
           <path d="M15 5 L20 5 L20 10" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="sidebar-item-label">SEO</span>
+      </button>
+      <button type="button" class="sidebar-item" data-view="geo">
+        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M12 3 L13.8 9.2 L20 11 L13.8 12.8 L12 19 L10.2 12.8 L4 11 L10.2 9.2 Z" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M19 3.5 V6.5 M17.5 5 H20.5 M5 17.5 V20 M3.8 18.7 H6.2" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span class="sidebar-item-label">GEO</span>
       </button>
       <button type="button" class="sidebar-item" data-view="analytics">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -462,7 +473,7 @@
           <div class="dash-card seo-card">
             <div class="seo-field-label">Article topic</div>
             <div class="seo-topic-row">
-              <input id="seo-topic-input" type="text" class="seo-topic-input" placeholder="e.g. retirement planning with annuities" />
+              <input id="seo-topic-input" type="text" class="seo-topic-input" placeholder="e.g. a topic your audience searches for" />
               <button id="seo-suggest-titles-btn" type="button" class="seo-cta-btn seo-suggest-btn">Suggest titles</button>
             </div>
             <button id="seo-skip-to-research-btn" type="button" class="seo-link-btn">Or skip straight to research with your own title &rarr;</button>
@@ -482,7 +493,6 @@
             <h2 class="dash-card-title">Keyword research <button type="button" class="dash-info-btn" data-seo-tooltip="keywords" aria-label="What is this?">i</button></h2>
             <p class="dash-card-subtitle">Zero-volume terms excluded · full pool, not pre-filtered by difficulty</p>
             <div id="seo-keywords-loading" class="seo-loading" hidden>
-              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
             </div>
             <div id="seo-primary-keyword" class="seo-primary-keyword" hidden></div>
             <div id="seo-keywords-quota-banner" class="seo-quota-banner" hidden></div>
@@ -507,7 +517,6 @@
             <h2 class="dash-card-title">AEO — questions AI assistants get asked about this <button type="button" class="dash-info-btn" data-seo-tooltip="aeo" aria-label="What is this?">i</button></h2>
             <p class="dash-card-subtitle">Write the article so it directly answers these</p>
             <div id="seo-aeo-loading" class="seo-loading" hidden>
-              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
             </div>
             <div id="seo-aeo-list" class="seo-aeo-list"></div>
             <button id="seo-aeo-more-btn" type="button" class="seo-link-btn" hidden></button>
@@ -517,7 +526,6 @@
             <h2 class="dash-card-title">Competitor snapshot <button type="button" class="dash-info-btn" data-seo-tooltip="competitor-snapshot" aria-label="What is this?">i</button></h2>
             <p class="dash-card-subtitle">Real top-10 results for this exact phrase</p>
             <div id="seo-competitors-loading" class="seo-loading" hidden>
-              <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
             </div>
             <div id="seo-competitors-body" hidden></div>
           </div>
@@ -546,7 +554,7 @@
           <div id="seo-audit-gsc-expired" class="sa-gsc-expired"></div>
           <div id="seo-audit-status-line" class="seo-audit-status-line" hidden></div>
           <div id="seo-audit-progress" class="seo-audit-progress sa-progress" hidden>
-            <img src="/loading-cat.gif" class="loader-gif loader-gif-medium" alt="Loading" />
+            <div id="seo-audit-crawl-map" class="ld-crawl"></div>
             <div class="seo-audit-progress-body">
               <div class="seo-audit-progress-title">Crawling your site…</div>
               <div class="dash-growth-bar-track seo-audit-progress-track">
@@ -706,6 +714,10 @@
       </div>
     </div>
 
+    <div id="view-geo" class="app-view" hidden>
+      <div id="geo-root" class="dash-page"></div>
+    </div>
+
     <div id="view-analytics" class="app-view" hidden>
       <div id="analytics-root" class="dash-page"></div>
     </div>
@@ -837,7 +849,11 @@
   <script src="/app.js"></script>
   <script src="/dashboard.js"></script>
   <script src="/analyze.js"></script>
+  <script src="/loaders.js"></script>
   <script src="/seo.js"></script>
+  <script src="/seo-brief.js"></script>
+  <script src="/geo-scorecard.js"></script>
+  <script src="/geo.js"></script>
   <script src="/clients.js"></script>
   <script src="/profile.js"></script>
   <script src="/analytics.js"></script>

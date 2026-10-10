@@ -78,7 +78,7 @@ function handleQuotaOrRethrow(err: unknown): never {
   throw err;
 }
 
-export type MatchKeywordResult = { keyword: string; volume: number };
+export type MatchKeywordResult = { keyword: string; volume: number; pd: number | null };
 
 /**
  * Real keyword discovery from Ubersuggest, given multiple seeds in one
@@ -105,11 +105,11 @@ export async function fetchMatchKeywords(seeds: string[]): Promise<MatchKeywordR
   const toolName = `${UBERSUGGEST_TOOL_PREFIX}match_keywords`;
 
   type MatchKeywordsResponse = {
-    suggestions?: Array<{ keyword?: string; volume?: number }>;
-    searched_keywords?: Array<{ keyword?: string; volume?: number }>;
+    suggestions?: Array<{ keyword?: string; volume?: number; pd?: number | null }>;
+    searched_keywords?: Array<{ keyword?: string; volume?: number; pd?: number | null }>;
   };
 
-  let raw: Array<{ keyword?: string; volume?: number }> = [];
+  let raw: Array<{ keyword?: string; volume?: number; pd?: number | null }> = [];
   if (MOCK_MODE) {
     const parsed: MatchKeywordsResponse = FIXTURE_MATCH_KEYWORDS;
     raw = [...(parsed.searched_keywords ?? []), ...(parsed.suggestions ?? [])];
@@ -137,7 +137,7 @@ export async function fetchMatchKeywords(seeds: string[]): Promise<MatchKeywordR
     const key = keyword.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ keyword, volume: Number(item?.volume ?? 0) });
+    out.push({ keyword, volume: Number(item?.volume ?? 0), pd: typeof item?.pd === "number" ? item.pd : null });
   }
   return out;
 }

@@ -1,12 +1,41 @@
-# C.A.T Studio — Newsletter Studio
+# C.A.T Studio — SEO & Content Studio
 
 ## Purpose
-Local tool to help draft biweekly-or-whatever-cadence newsletter broadcasts
-for multiple clients (currently Thrive Retirement Specialists on Kit, and
-Troncoso on Mailchimp — see `data/clients.json`), using performance data
-instead of guesswork. Every draft still goes through human + compliance
-review on the client's own platform before sending — nothing here sends
-automatically.
+Local multi-client studio for content and SEO work, using performance data
+instead of guesswork. It started as a newsletter drafting tool and has grown
+into a broader SEO/GEO studio for the agency's clients (currently Thrive
+Retirement Specialists on Kit, and Troncoso on Mailchimp — see
+`data/clients.json`). Everything is per-client: switch the active client and
+every screen follows.
+
+Every draft (newsletters, articles) still goes through human + compliance
+review on the client's own platform before publishing — nothing here sends or
+publishes automatically.
+
+Fit rule for new features: the client sites are small, so build what is useful
+at that scale and used regularly. Skip tools that only pay off on huge sites
+(e.g. a Googlebot log/crawl-budget tracker was considered and dropped).
+
+## Screens (sidebar views, `public/index.html`)
+- **Compose** — draft a newsletter broadcast (subject, preview, featured
+  article, filler articles) and push it to the client's platform as a draft.
+- **Dashboard / Analyze** — send history and per-newsletter performance from
+  the platform (Kit or Mailchimp), plus pattern analysis of what wins/loses.
+- **SEO** — Article Generator (keywords, competitors, research, brief) and
+  Site Audit (crawl + Google Search Console data).
+- **GEO** — AI visibility: citation probing, page scorecards, AI-search prompts.
+- **Analytics** — post-click results from GA4 beside the platform's opens/clicks.
+- **LinkedIn** — drag-and-drop export import (no LinkedIn API), per-person and
+  company-page dashboards with history.
+- **Reports** — monthly client report built from the data above, editable,
+  exported to PDF via the browser.
+- **Clients** — per-client settings, guidelines, and connections (Kit,
+  Mailchimp, GSC, GA4).
+
+Code layout: `src/<area>/` holds each integration or feature's logic,
+`src/routes/` the Express routers, `public/` the vanilla-JS front end,
+`prompts/` the AI prompt templates. Design specs and plans live in
+`docs/superpowers/`.
 
 ## Per-client facts live in each client's guidelines record
 Cadence, brand colors, email template id, blog source, required article
@@ -54,3 +83,6 @@ list_broadcasts, get_stats_for_a_list_of_broadcasts, get_link_clicks_for_a_broad
 create_broadcast, update_broadcast, list_forms, filter_subscribers,
 list_subscribers, get_growth_stats — full broadcast HTML content is fetched
 via list_broadcasts(include=["content"]).
+
+## Backlog
+Things deliberately left for later live in docs/TODO.md. Check it before suggesting new work, and update it when something is finished or newly deferred.

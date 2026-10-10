@@ -1,47 +1,114 @@
-Compile a detailed, section-by-section article brief for a {{client_name}}
-blog post. A writer, or another Claude instance with this client's full
-editorial rules already loaded as project knowledge, should be able to
-build the finished article directly from this brief without re-deriving
-the plan or re-researching anything in it.
+You are building the article brief for {{client_name}} ({{client_domain}}).
+A writer, or another Claude instance, will write the finished article from
+this brief alone. The brief must be complete enough that nothing needs to be
+researched, decided, or invented. The goal is a perfect article: every rule
+below is mandatory and every section of your brief must show how it is met.
+Today's date is {{today}}.
 
-INPUTS GATHERED THIS SESSION
+===== CLIENT BRAND GUIDELINES (source of truth for voice, vocabulary, banned
+words, formatting, compliance, audience, and any required article structure)
+{{client_guidelines}}
+
+===== ARTICLE
 Selected title: {{selected_title}}
-Keyword pool, with volume and difficulty: {{keyword_pool}}
-Primary target keyword: {{primary_keyword}}
-AEO prompts, real questions AI assistants get asked about this topic:
+Primary keyword: {{primary_keyword}}
+Keyword pool (volume, difficulty). Keywords marked estimated are Claude tier
+estimates, not data:
+{{keyword_pool}}
+
+AEO questions AI assistants get asked about this topic:
 {{aeo_prompts}}
-Competitor findings: {{competitor_analysis}}
 
-THIS CLIENT'S REQUIRED ARTICLE ANATOMY (already supplied as this client's
-editorial guidelines/project knowledge — follow that required structure
-exactly; do not invent a generic structure if it isn't given to you).
+Competitor findings from the SERP step:
+{{competitor_analysis}}
 
-FOR EACH SECTION OF THAT ANATOMY, produce:
-- The exact heading text, written the way {{client_name}} actually writes
-  headings, not a placeholder
-- A methodology note specific to that section: what it must accomplish,
-  what facts or figures it needs, whether it needs a worked example with
-  named hypothetical retirees, whether a comparison table fits here, not
-  a generic instruction repeated across sections
-- The 1-3 keywords from the pool that belong specifically in this
-  section, and why, search intent match, or it's the section carrying
-  the primary target
-- Which gathered AEO prompt this section should directly answer, if any,
-  quoted so the connection is explicit
-- Where a pull-quote or named-source citation would strengthen the
-  section, flagged as a placeholder for the writer to fill or verify, per
-  standard practice, never inventing an attribution
+===== RESEARCH DOSSIER (gathered from the live web today; the ONLY source of
+facts, figures, sources, entities, competitor techniques, and internal link
+targets you may use)
+{{research_dossier}}
 
-CLOSE WITH
-- Competitive note: what the real competition looks like from the SERP
-  data, and specifically where this article can win on intent match or
-  specificity rather than authority
-- Any keyword or AEO prompt gathered but not assigned to a section,
-  flagged as unused rather than silently dropped
+===== RULES
+{{content_rules}}
 
-Do not write article prose or a draft. Do not restate this client's full
-editorial rules, house voice, or compliance language, those already
-exist as project knowledge and repeating them here is redundant.
+===== HOW TO BUILD THE BRIEF
 
-Return as structured markdown, one heading of the brief per heading of
-the planned article.
+STRUCTURE. If the client guidelines define a required article structure for
+blog or web articles, follow it exactly and apply every rule above inside it.
+If the guidelines describe only another format (for example an email
+newsletter), use them for voice, vocabulary, banned language, compliance, and
+audience, and build a web-article structure from the rules above. Choose
+heading count and article length from the topic and the competitor data, not
+from a template: typically 6-10 H2 sections with H3s only where a section has
+real sub-parts.
+
+FACTS. Use only facts from the research dossier. Quote figures exactly as
+given there and name the source the way the dossier names it. If a section
+needs a figure the dossier does not contain, write "NEEDS DATA: [what is
+needed]" instead of inventing one. Never name a competitor as a source.
+
+KEYWORDS. Assign high-volume keywords from the pool to headings first, then
+lower-volume ones to section body text. Spread them; no keyword is forced into
+every section. Flag estimated-volume keywords as estimated.
+
+OUTPUT (markdown, in this order, nothing before or after)
+
+# Brief: {exact H1}
+
+## Snapshot
+A table (markdown, pipe syntax) with rows: Primary keyword, Search intent,
+Audience, Target length (words), Tone (2 lines drawn from the guidelines),
+Compliance constraints (drawn from the guidelines), Byline and credentials to
+show (EEAT).
+
+## Metadata
+A table with rows: Title tag, Meta description, URL slug, each with the exact
+text and its character count. Follow the metadata rules. Give two alternative
+meta descriptions.
+
+## Outline
+For every heading in order, use this block (H1 once, then each H2 and its H3s):
+
+### {Heading level} | {exact heading text} | {character count}
+- **Keyword(s):** the keywords in the heading and the ones for the body, with volume
+- **Entities:** the entities the heading and section must name
+- **Format:** the section format (paragraph, bullets, numbered steps, table, definition block, pros and cons, worked example, FAQ) and why it fits
+- **First sentence (direct answer):** write the exact opening sentence, short and direct, with the keyword early
+- **Must include:** the exact facts for this section, each as "figure, source" from the dossier, or NEEDS DATA
+- **Co-occurring entities:** expected entities to weave in
+- **Key answers to bold:** the specific words or numbers to bold, never whole sentences
+- **Placement:** what goes at the top of the section, and the closing takeaway sentence for the end
+- **Internal link:** a dossier internal link with its contextual anchor and the setup sentence that leads into it, or "none"
+- **Notes:** what this section must accomplish and the tone details that matter here
+
+Vary the headings and formats across the outline as the rules require.
+
+## Entity map
+A table: entity, type, where it appears (heading or section numbers), role
+(required or co-occurring).
+
+## Competitor techniques to adopt
+For each of the top 3 competitors in the dossier: domain, the techniques to
+reproduce in our own words, and what our article adds that they skip. No copied
+wording.
+
+## Sources to cite
+A table: exact figure, publisher and report name and year, the plain-text
+citation sentence pattern to use, sourceType. Only dossier sources.
+
+## Schema and on-page extras
+FAQ schema questions (only if the structure supports a FAQ), image and alt-text
+suggestions, and anything else the rules call for.
+
+## Writer checklist
+A short checklist the writer runs before delivering: heading lengths, first
+sentences answer the heading, keywords early with no stuffing, exact numbers
+and named sources, no vague quantifiers, no competitor citations, bolding
+only key answers, contextual anchors only, brand guidelines and banned
+language followed, no AI phrasing.
+
+## Unused inputs
+Every keyword and AEO question not assigned anywhere, flagged as unused.
+
+Do not write article prose beyond the exact first sentences and closing
+takeaways specified above. Use the brand's banned-language rules in your own
+writing of this brief too: no em dashes, no filler.

@@ -4,6 +4,7 @@ const viewCompose = document.getElementById("view-compose");
 const viewDashboard = document.getElementById("view-dashboard");
 const viewAnalyze = document.getElementById("view-analyze");
 const viewSeo = document.getElementById("view-seo");
+const viewGeo = document.getElementById("view-geo");
 const viewAnalytics = document.getElementById("view-analytics");
 const viewLinkedin = document.getElementById("view-linkedin");
 const viewReports = document.getElementById("view-reports");
@@ -18,6 +19,7 @@ function switchView(view) {
   viewDashboard.hidden = view !== "dashboard";
   viewAnalyze.hidden = view !== "analyze";
   viewSeo.hidden = view !== "seo";
+  viewGeo.hidden = view !== "geo";
   viewAnalytics.hidden = view !== "analytics";
   viewLinkedin.hidden = view !== "linkedin";
   viewReports.hidden = view !== "reports";
@@ -32,6 +34,9 @@ function switchView(view) {
   }
   if (view === "seo" && window.initSeoPage) {
     window.initSeoPage();
+  }
+  if (view === "geo" && window.initGeoPage) {
+    window.initGeoPage();
   }
   if (view === "analytics" && window.initAnalyticsPage) {
     window.initAnalyticsPage();
@@ -104,6 +109,7 @@ window.refreshActiveClientBadge = async function refreshActiveClientBadge(client
     activeClientBadgeEls.name.textContent = active.name;
     const seoTitle = document.getElementById("seo-client-title");
     if (seoTitle) seoTitle.textContent = active.name;
+    if (window.refreshSeoTopicExample) window.refreshSeoTopicExample(); // example topic follows the active client
     window.renderClientAvatar(activeClientBadgeEls.avatar, activeClientBadgeEls.avatarFallback, active);
   } catch (err) {
     console.error("[active-client-badge] failed to load", err);

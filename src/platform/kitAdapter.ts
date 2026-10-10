@@ -23,6 +23,9 @@ import * as kitApiClient from "../kit/kitApiClient.js";
  * Claude.ai on this machine, and can't be converted into OAuth tokens
  * automatically since the two are separate credential systems.
  */
+/** Kit reports cancellations as a negative number (net_new_subscribers = new_subscribers + cancellations); the app always works with a plain count. */
+const asCount = (n: number): number => Math.abs(n);
+
 export class KitAdapter implements PlatformAdapter {
   constructor(private client: Client) {}
 
@@ -177,6 +180,33 @@ export class KitAdapter implements PlatformAdapter {
     return history;
   }
 
+  /**
+   * Kit's growth endpoint takes a start and end date, so any period can be answered exactly. Over OAuth that's a direct API call;
+   * until a client has connected, it goes through the Claude connector instead (one headless call, which spends Claude usage —
+   * the report caches the result so a finished period is only ever fetched once).
+   */
+  async getGrowthBetween(start: string, end: string): Promise<PlatformGrowthStats> {
+    if (this.client.kitTokens) {
+      const stats = await kitApiClient.getGrowthStats(await this.accessToken(), { starting: start, ending: end });
+      return { newSubscribers: stats.new_subscribers, cancellations: asCount(stats.cancellations) };
+    }
+    const toolName = `${KIT_TOOL_PREFIX}get_growth_stats`;
+    const parsed = await callKitToolOnce<any>(
+      toolName,
+      `Call the Kit get_growth_stats tool for the date range from ${start} to ${end}, both inclusive (use whatever ` +
+        `arguments this tool's schema has for the start and end dates, e.g. starting / ending). Make only that one tool call, then stop.`,
+      60_000,
+    );
+    const stats = parsed.stats ?? parsed;
+    const newSubscribers = stats.new_subscribers ?? stats.new_subscriber_count;
+    const cancellations = stats.cancellations ?? stats.unsubscribes ?? stats.cancelled;
+    // A reply without these numbers must read as "unknown", not as zero growth.
+    if (typeof newSubscribers !== "number" || typeof cancellations !== "number") {
+      throw new Error("Kit's growth stats reply didn't include new subscribers and cancellations");
+    }
+    return { newSubscribers, cancellations: asCount(cancellations) };
+  }
+
   async getGrowthStats(days: number): Promise<PlatformGrowthStats> {
     const end = new Date();
     const start = new Date(end.getTime() - days * 86_400_000);
@@ -185,7 +215,7 @@ export class KitAdapter implements PlatformAdapter {
         starting: start.toISOString().slice(0, 10),
         ending: end.toISOString().slice(0, 10),
       });
-      return { newSubscribers: stats.new_subscribers, cancellations: stats.cancellations };
+      return { newSubscribers: stats.new_subscribers, cancellations: asCount(stats.cancellations) };
     }
 
     const toolName = `${KIT_TOOL_PREFIX}get_growth_stats`;
@@ -199,7 +229,7 @@ export class KitAdapter implements PlatformAdapter {
     const stats = parsed.stats ?? parsed;
     const newSubscribers = stats.new_subscribers ?? stats.subscribers ?? stats.new_subscriber_count ?? 0;
     const cancellations = stats.cancellations ?? stats.unsubscribes ?? stats.cancelled ?? 0;
-    return { newSubscribers, cancellations };
+    return { newSubscribers, cancellations: asCount(cancellations) };
   }
 
   async getSubscribersForWindow(kind: "new" | "unsubscribed", days: number): Promise<PlatformSubscriberRow[]> {

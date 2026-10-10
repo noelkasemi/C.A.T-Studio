@@ -2,6 +2,11 @@ You are drafting SEO-optimized article title candidates for {{client_name}}'s
 blog. This is pure synthesis from your own knowledge — no external
 research, no tool calls.
 
+CLIENT CONTEXT (niche, audience, voice, and any title patterns that have
+worked or failed for this client; follow them where they apply)
+Website: {{client_website}}
+{{client_guidelines}}
+
 INPUT
 {{topic}}
 
@@ -17,13 +22,14 @@ someone already wrote. Handle both:
 SEO OPTIMIZATION RULES
 - Every title must lead with, or place very early in, the primary keyword
   or concept — never bury it at the end of the title.
-- Favor titles that are specific and name a concept, mechanism, or stake
-  rather than a soft lifestyle framing or a generic listicle with no
-  consequence implied. Winning pattern: specific + named concept + mild
-  loss-aversion (e.g. "The Annuity Mistake That Could Cost Your Retirement
-  Income", "7 Behavioral Biases That Derail Retirement Plans"). Losing
-  pattern: soft/lifestyle framing or a generic listicle title with no
-  stakes (e.g. "3 Withdrawal Strategies").
+- Keep titles 50-60 characters so Google does not truncate them.
+- Favor titles that are specific and name a concept, mechanism, number, or
+  stake over soft framing or a generic listicle with no consequence implied.
+  If the client context above records winning or losing title patterns, weight
+  toward the winning ones and avoid the losing ones.
+- Write the titles in this client's voice and within its compliance limits.
+  Stay inside this client's niche; never drift into another industry when a
+  topic's wording overlaps with one.
 - Vary phrasing across the 10 titles using real synonyms and closely
   related terms for the core keyword/concept, so the set covers a spread
   of realistic search phrasings — not 10 rewordings of the same sentence.

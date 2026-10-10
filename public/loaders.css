@@ -1,0 +1,449 @@
+/* Custom loading screens (see loaders.js). Reuses the brief loader stage list (.brief-stages) from brief.css. */
+.seo-loading.ld-wrap {
+  display: block;
+  padding: 4px 0 0;
+}
+
+.seo-loading.ld-wrap[hidden] {
+  display: none;
+}
+
+.ld-card {
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+.ld-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 14px;
+}
+
+.ld-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dash-text-primary);
+}
+
+.ld-time {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--dash-positive);
+}
+
+.ld-viz {
+  display: block;
+  margin: 0 auto 16px;
+  width: 100%;
+  max-width: 260px;
+}
+
+.ld-stages {
+  margin-bottom: 14px;
+}
+
+.ld-note {
+  padding-top: 12px;
+  border-top: 1px solid var(--dash-card-border);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dash-text-faint);
+}
+
+/* Keywords: candidates fall into a funnel, most are filtered out, a few survive. */
+.ld-funnel {
+  height: 130px;
+  overflow: visible;
+}
+
+.ld-funnel-shape {
+  stroke: var(--dash-dashed-border);
+}
+
+.ld-funnel-cut {
+  stroke: var(--dash-positive);
+  opacity: 0.45;
+}
+
+.ld-dot {
+  opacity: 0;
+}
+
+.ld-dot.is-kept {
+  fill: var(--dash-good);
+  animation: ld-keep 4.5s ease-in infinite;
+}
+
+.ld-dot.is-rejected {
+  fill: var(--dash-text-faint);
+  animation: ld-reject 4.5s ease-in infinite;
+}
+
+@keyframes ld-keep {
+  0% { opacity: 0; transform: translate(0, 0); }
+  8% { opacity: 1; }
+  80% { opacity: 1; transform: translate(var(--dx), 92px); }
+  95%, 100% { opacity: 0; transform: translate(var(--dx), 92px); }
+}
+
+@keyframes ld-reject {
+  0% { opacity: 0; transform: translate(0, 0); }
+  8% { opacity: 1; }
+  38% { opacity: 1; transform: translate(0, 26px); }
+  60%, 100% { opacity: 0; transform: translate(calc(var(--sx) * 34px), 34px); }
+}
+
+/* AEO: a conversation plays out, ending with the AI naming your brand. */
+.ld-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 148px;
+  overflow: hidden;
+}
+
+.ld-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 70%;
+  padding: 9px 11px;
+  border-radius: 12px;
+  opacity: 0;
+  animation: ld-pop 5.6s ease-out infinite;
+}
+
+.ld-bubble i {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.35;
+}
+
+.ld-bubble.is-ask {
+  align-self: flex-end;
+  color: var(--dash-accent);
+  background: var(--dash-neutral-bg);
+  border: 1px solid var(--dash-neutral-border);
+  border-bottom-right-radius: 3px;
+}
+
+.ld-bubble.is-ans {
+  align-self: flex-start;
+  width: 78%;
+  color: var(--dash-text-secondary);
+  background: var(--dash-card);
+  border: 1px solid var(--dash-card-border);
+  border-bottom-left-radius: 3px;
+}
+
+.ld-brand {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--dash-positive);
+  background: var(--dash-positive-bg);
+  border: 1px solid var(--dash-positive-border);
+}
+
+.ld-bubble.is-typing {
+  flex-direction: row;
+  align-self: flex-start;
+  width: auto;
+  gap: 4px;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-card-border);
+  border-bottom-left-radius: 3px;
+}
+
+.ld-bubble.is-typing b {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dash-text-faint);
+  animation: ld-typing 1s ease-in-out infinite;
+}
+
+.ld-bubble.is-typing b:nth-child(2) { animation-delay: 0.15s; }
+.ld-bubble.is-typing b:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes ld-pop {
+  0% { opacity: 0; transform: translateY(8px) scale(0.96); }
+  8%, 82% { opacity: 1; transform: none; }
+  94%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes ld-typing {
+  0%, 100% { transform: translateY(0); opacity: 0.4; }
+  50% { transform: translateY(-3px); opacity: 1; }
+}
+
+/* Competitors: a top-10 list is scanned; one realistic peer lights up. */
+.ld-serp {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  height: 148px;
+  overflow: hidden;
+}
+
+.ld-serp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--dash-text-faint);
+}
+
+.ld-serp-row span {
+  width: 12px;
+  text-align: right;
+}
+
+.ld-serp-row div {
+  flex: 1;
+}
+
+.ld-serp-row i {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--dash-dashed-border);
+  transform-origin: left;
+  animation: ld-grow 3.2s ease-out infinite;
+}
+
+.ld-serp-row.is-peer i {
+  background: var(--dash-positive);
+  box-shadow: 0 0 10px rgba(224, 164, 88, 0.5);
+}
+
+.ld-scan {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 22px;
+  background: linear-gradient(180deg, transparent, rgba(79, 163, 227, 0.18), transparent);
+  animation: ld-scan 3.2s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes ld-grow {
+  0% { transform: scaleX(0); }
+  30%, 100% { transform: scaleX(1); }
+}
+
+@keyframes ld-scan {
+  from { transform: translateY(-22px); }
+  to { transform: translateY(150px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-dot, .ld-bubble, .ld-bubble.is-typing b, .ld-serp-row i, .ld-scan {
+    animation: none;
+  }
+  .ld-bubble, .ld-dot.is-kept { opacity: 1; }
+  .ld-scan { display: none; }
+}
+
+/* Site audit crawl map */
+.ld-crawl {
+  flex-shrink: 0;
+  width: 150px;
+}
+
+.ld-crawl-svg line {
+  stroke: var(--dash-dashed-border);
+  stroke-width: 1.5;
+  transition: stroke 0.5s;
+}
+
+.ld-crawl-svg line.is-lit {
+  stroke: var(--dash-positive);
+}
+
+.ld-crawl-svg circle {
+  fill: var(--dash-neutral-bg);
+  stroke: var(--dash-dashed-border);
+  stroke-width: 1.5;
+  transition: fill 0.5s, stroke 0.5s;
+}
+
+.ld-crawl-svg circle.is-lit {
+  fill: var(--dash-positive);
+  stroke: var(--dash-positive);
+}
+
+.ld-crawl-svg circle.is-next {
+  stroke: var(--dash-positive);
+  animation: ld-next 1s ease-in-out infinite;
+}
+
+@keyframes ld-next {
+  0%, 100% { stroke-opacity: 0.3; }
+  50% { stroke-opacity: 1; }
+}
+
+/* PageSpeed: two spinning gauges */
+.ld-gauges {
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  max-width: none;
+}
+
+.ld-gauges > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--dash-text-secondary);
+}
+
+.ld-gauges svg {
+  width: 56px;
+  height: 56px;
+  transform: rotate(-90deg);
+}
+
+.ld-ring-bg,
+.ld-ring {
+  fill: none;
+  stroke-width: 5;
+}
+
+.ld-ring-bg {
+  stroke: var(--dash-neutral-bg);
+}
+
+.ld-ring {
+  stroke: var(--dash-positive);
+  stroke-linecap: round;
+  stroke-dasharray: 40 98;
+  transform-origin: 28px 28px;
+  animation: ld-spin 1.4s linear infinite;
+}
+
+@keyframes ld-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ld-serp.is-short {
+  height: 100px;
+}
+
+/* Reports: four sources flow into a report page */
+.ld-report {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 340px;
+}
+
+.ld-lanes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ld-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ld-lane b {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--dash-text-secondary);
+}
+
+.ld-lane em {
+  position: relative;
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--dash-neutral-bg);
+  overflow: hidden;
+}
+
+.ld-lane u {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 35%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--dash-positive));
+  animation: ld-flow 1.8s ease-in-out infinite;
+}
+
+@keyframes ld-flow {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+.ld-doc {
+  width: 96px;
+  flex-shrink: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-card-border);
+}
+
+.ld-doc i {
+  display: block;
+  height: 4px;
+  margin-bottom: 6px;
+  border-radius: 2px;
+  background: var(--dash-dashed-border);
+}
+
+.ld-doc svg {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+}
+
+.ld-doc polyline {
+  stroke: var(--dash-positive);
+  stroke-dasharray: 100;
+  animation: ld-draw 3s ease-in-out infinite;
+}
+
+@keyframes ld-draw {
+  0% { stroke-dashoffset: 100; }
+  60%, 100% { stroke-dashoffset: 0; }
+}
+
+.ld-doc-tiles {
+  display: flex;
+  gap: 4px;
+}
+
+.ld-doc-tiles s {
+  flex: 1;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--dash-neutral-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-ring, .ld-lane u, .ld-doc polyline, .ld-crawl-svg circle.is-next {
+    animation: none;
+  }
+}
+
+/* Loaders shown inside grids (e.g. the page speed row) span the full width. */
+.ld-wrap > .ld-card {
+  grid-column: 1 / -1;
+  width: 100%;
+}

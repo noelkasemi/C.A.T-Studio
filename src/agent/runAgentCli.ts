@@ -34,7 +34,9 @@ export type AgentCliResult = {
 export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): Promise<AgentCliResult> {
   const { command, useShell } = resolveClaudeCliPath();
 
-  const args = ["-p", prompt, "--output-format", "json", "--dangerously-skip-permissions"];
+  // The prompt goes in via stdin, not argv: Windows caps a command line at ~32k characters, and the
+  // SEO brief prompts (guidelines + rules + research dossier) exceed that ("spawn ENAMETOOLONG").
+  const args = ["-p", "--output-format", "json", "--dangerously-skip-permissions"];
 
   if (options.model) args.push("--model", options.model);
   if (options.effort) args.push("--effort", options.effort);
@@ -53,9 +55,11 @@ export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): P
       cwd: options.cwd ?? process.cwd(),
       shell: useShell,
       windowsHide: true,
-      // Close stdin immediately — otherwise the CLI waits ~3s for input that will never arrive.
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
+    // Ends stdin right after the prompt so the CLI starts immediately instead of waiting on more input.
+    child.stdin.on("error", () => {}); // a CLI that dies early would otherwise crash on EPIPE; the close handler reports the real failure
+    child.stdin.end(prompt);
 
     let stdout = "";
     let stderr = "";
@@ -75,7 +79,13 @@ export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): P
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== 0) {
-        reject(new Error(`claude CLI exited with code ${code}${stderr ? `\n${stderr}` : ""}`));
+        // On API errors (usage limit, overload) the CLI exits 1 with the real reason in its stdout JSON, not stderr.
+        let reason = stderr.trim();
+        try {
+          const out = JSON.parse(stdout);
+          if (typeof out?.result === "string" && out.result) reason = out.result;
+        } catch {}
+        reject(new Error(`claude CLI exited with code ${code}${reason ? `: ${reason}` : ""}`));
         return;
       }
 

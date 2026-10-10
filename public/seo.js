@@ -66,7 +66,7 @@ function seoWireMoreButtons(container, rerender) {
 // have it wired up yet.
 const SEO_TOOLTIP_COPY = {
   "titles": "Suggested titles are grounded in real top-performing content for this exact topic, not generated from thin air — pick one to carry through keyword research, AEO, and the brief.",
-  "keywords": "Every keyword Ubersuggest returns for this topic, minus zero-volume terms. Not pre-filtered by difficulty — sort by volume or difficulty yourself to judge the tradeoff.",
+  "keywords": "Real Ubersuggest volume for each keyword, minus zero-volume terms, plus free autocomplete phrases marked Est. (tier estimates, not data). Difficulty shown as ~N is a rough proxy; plain N is verified. Not pre-filtered by difficulty — sort to judge the tradeoff.",
   "aeo": "Real questions AI assistants (ChatGPT, Perplexity, etc.) get asked about this topic. Writing the article to directly answer these is what AEO (answer-engine optimization) means in practice.",
   "competitor-snapshot": "The real top-10 Google results for this exact phrase right now — not an estimate. Used to gauge what you're actually competing against before writing.",
   "health-score": "Ubersuggest's overall technical health score for the last completed crawl, 0-100. Green ≥90, gold 70-89, terracotta below 70.",
@@ -182,6 +182,17 @@ function seoEscapeHtml(str) {
   return div.innerHTML;
 }
 
+// The topic box's example text comes from the active client's own guidelines (see /api/seo/topic-example).
+window.refreshSeoTopicExample = async function refreshSeoTopicExample() {
+  try {
+    const payload = await seoFetchJson("/api/seo/topic-example");
+    if (payload.topic) seoEls.topicInput.placeholder = "e.g. " + payload.topic;
+  } catch {
+    /* keep the generic placeholder */
+  }
+};
+window.refreshSeoTopicExample();
+
 // --- Section 1/2: topic + title suggestions ---
 
 async function seoSuggestTitles() {
@@ -282,7 +293,7 @@ seoEls.skipBtn.addEventListener("click", () => {
 // --- Section 3: keyword research ---
 
 async function loadSeoKeywords() {
-  seoEls.keywordsLoading.hidden = false;
+  seoLoader.show(seoEls.keywordsLoading, "keywords");
   seoEls.keywordsBody.hidden = true;
   seoEls.primaryKeyword.hidden = true;
   seoEls.keywordsQuotaBanner.hidden = true;
@@ -311,6 +322,7 @@ async function loadSeoKeywords() {
 
     renderSeoKeywords();
 
+    seoLoader.hide(seoEls.keywordsLoading); // competitors load next with their own loader
     if (seoState.primaryKeyword) {
       seoEls.competitorsCard.hidden = false;
       // Awaited — concurrent headless CLI calls against the same
@@ -323,16 +335,16 @@ async function loadSeoKeywords() {
     seoEls.keywordsBody.hidden = false;
     seoEls.kwRows.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
   } finally {
-    seoEls.keywordsLoading.hidden = true;
+    seoLoader.hide(seoEls.keywordsLoading);
   }
 }
 
-function formatDifficulty(difficulty) {
+function formatDifficulty(difficulty, proxy) {
   // Difficulty can legitimately still be null even for a real, verified,
   // non-zero-volume keyword — Ubersuggest just hasn't scored some newer
   // or rarer terms yet (seo_difficulty is null while search_volume is
   // populated). That's a real "not yet scored" state, not a fetch failure.
-  return difficulty == null ? "—" : difficulty;
+  return difficulty == null ? "—" : proxy ? `~${difficulty}` : difficulty;
 }
 
 function formatKeywordVolume(k) {
@@ -340,7 +352,7 @@ function formatKeywordVolume(k) {
 }
 
 function formatKeywordDifficulty(k) {
-  return k.isFallback ? `Est. ${k.difficultyTier}` : formatDifficulty(k.difficulty);
+  return k.isFallback ? `Est. ${k.difficultyTier}` : formatDifficulty(k.difficulty, k.difficultyProxy);
 }
 
 // Real and fallback entries aren't on a comparable numeric scale (a raw
@@ -452,7 +464,7 @@ async function loadSeoAeoPrompts() {
     return;
   }
 
-  seoEls.aeoLoading.hidden = false;
+  seoLoader.show(seoEls.aeoLoading, "aeo");
   seoEls.aeoList.innerHTML = "";
   seoEls.aeoMoreBtn.hidden = true;
 
@@ -470,7 +482,7 @@ async function loadSeoAeoPrompts() {
   } catch (err) {
     seoEls.aeoList.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
   } finally {
-    seoEls.aeoLoading.hidden = true;
+    seoLoader.hide(seoEls.aeoLoading);
   }
 }
 
@@ -509,7 +521,7 @@ seoEls.aeoMoreBtn.addEventListener("click", () => {
 // --- Section 5: competitor snapshot ---
 
 async function loadSeoCompetitors(keyword) {
-  seoEls.competitorsLoading.hidden = false;
+  seoLoader.show(seoEls.competitorsLoading, "competitors");
   seoEls.competitorsBody.hidden = true;
 
   try {
@@ -524,7 +536,7 @@ async function loadSeoCompetitors(keyword) {
     seoEls.competitorsBody.hidden = false;
     seoEls.competitorsBody.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
   } finally {
-    seoEls.competitorsLoading.hidden = true;
+    seoLoader.hide(seoEls.competitorsLoading);
   }
 }
 
@@ -574,7 +586,7 @@ function renderSeoCompetitors() {
 function seoUsesFallbackData() {
   return (
     Boolean(seoState.primaryKeyword && seoState.primaryKeyword.isFallback) ||
-    seoState.keywordPool.some((k) => k.isFallback) ||
+    seoState.keywordPool.some((k) => k.isFallback && !k.fromAutocomplete) ||
     seoState.aeoDegraded
   );
 }
@@ -612,88 +624,7 @@ function renderBriefFallbackConfirm() {
   });
 }
 
-async function runCreateSeoBrief(usedFallbackData) {
-  seoEls.briefBtn.disabled = true;
-  seoEls.briefBtn.textContent = "Compiling brief…";
-  seoEls.briefCard.hidden = true;
-  seoEls.briefCard.innerHTML = "";
-
-  try {
-    const payload = await seoFetchJson("/api/seo/brief", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: seoState.selectedTitle || seoState.topic,
-        primaryKeyword: seoState.primaryKeyword,
-        keywordPool: seoState.keywordPool,
-        aeoPrompts: seoState.aeoPrompts.map((p) => p.prompt),
-        competitorAnalysis:
-          seoState.competitors && seoState.competitors.analysis ? seoState.competitors.analysis.verdict || "" : "",
-        usedFallbackData,
-      }),
-    });
-    renderSeoBrief(payload.brief);
-  } catch (err) {
-    seoEls.briefCard.hidden = false;
-    seoEls.briefCard.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
-  } finally {
-    seoEls.briefBtn.disabled = false;
-    seoEls.briefBtn.textContent = "Create Article Brief";
-  }
-}
-
-// Minimal markdown renderer for the brief — headings, bullet lists, bold,
-// and paragraphs are all this structured-markdown output actually uses.
-function seoMarkdownToHtml(markdown) {
-  const lines = (markdown || "").split("\n");
-  let html = "";
-  let listOpen = false;
-
-  const closeList = () => {
-    if (listOpen) {
-      html += "</ul>";
-      listOpen = false;
-    }
-  };
-
-  const inline = (text) => seoEscapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      closeList();
-      continue;
-    }
-    const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
-    if (headingMatch) {
-      closeList();
-      const level = Math.min(headingMatch[1].length + 2, 6); // ## -> h4, ### -> h5, keeps h1/h2/h3 for page chrome
-      html += `<h${level}>${inline(headingMatch[2])}</h${level}>`;
-      continue;
-    }
-    const listMatch = line.match(/^[-*]\s+(.*)$/);
-    if (listMatch) {
-      if (!listOpen) {
-        html += "<ul>";
-        listOpen = true;
-      }
-      html += `<li>${inline(listMatch[1])}</li>`;
-      continue;
-    }
-    closeList();
-    html += `<p>${inline(line)}</p>`;
-  }
-  closeList();
-  return html;
-}
-
-function renderSeoBrief(brief) {
-  if (!brief) return;
-  seoEls.briefCard.hidden = false;
-  seoEls.briefCard.innerHTML = `
-    <h2 class="dash-card-title">Article brief — ${seoEscapeHtml(seoState.selectedTitle || seoState.topic)}</h2>
-    <div class="seo-brief-body">${seoMarkdownToHtml(brief)}</div>`;
-}
+// runCreateSeoBrief, the loading screen, and the brief markdown renderer live in seo-brief.js.
 
 seoEls.briefBtn.addEventListener("click", onCreateSeoBriefClick);
 
@@ -860,9 +791,11 @@ function seoAuditUpdateProgressBar(crawlCount, crawlMaxPages) {
     auditEls.progressFill.style.width = `${pct}%`;
     auditEls.progressFill.style.marginLeft = "0";
     auditEls.progressFill.classList.remove("is-indeterminate");
+    seoCrawlMap.set(document.getElementById("seo-audit-crawl-map"), pct);
     auditEls.progressCount.textContent = `${crawlCount} / ${crawlMaxPages} pages crawled`;
   } else {
     auditEls.progressFill.classList.add("is-indeterminate");
+    seoCrawlMap.set(document.getElementById("seo-audit-crawl-map"), null);
     auditEls.progressCount.textContent = "Starting crawl…";
   }
 }
@@ -1206,7 +1139,7 @@ function pagespeedDeviceCard(label, metrics) {
 }
 
 async function loadSeoAuditVitals() {
-  auditEls.pagespeedRow.innerHTML = `<p class="seo-empty-text">Loading page speed…</p>`;
+  seoLoader.show(auditEls.pagespeedRow, "pagespeed");
   auditEls.vitalsRow.innerHTML = "";
   try {
     const payload = await seoFetchJson("/api/seo/site-audit/pagespeed");
@@ -1512,7 +1445,7 @@ function renderSeoAuditCompetitors() {
 }
 
 async function loadSeoAuditCompetitors() {
-  auditEls.competitorsBody.innerHTML = `<p class="seo-empty-text">Loading competitors…</p>`;
+  seoLoader.show(auditEls.competitorsBody, "auditCompetitors");
   try {
     const payload = await seoFetchJson("/api/seo/site-audit/competitors");
     if (payload.degraded) {

@@ -1,0 +1,268 @@
+/* Article brief: loading screen (filling bar + running cat) and rendered-brief tables/lists. Uses dashboard.css tokens. */
+.brief-loader {
+  padding: 4px 2px 2px;
+}
+
+.brief-loader-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 44px;
+}
+
+.brief-loader-title {
+  margin: 0 0 4px;
+}
+
+.brief-loader-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dash-text-tertiary);
+}
+
+.brief-loader-pct {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 500;
+  color: var(--dash-positive);
+  line-height: 1;
+}
+
+.brief-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--dash-neutral-bg);
+  border: 1px solid var(--dash-card-border);
+  margin-bottom: 26px;
+}
+
+.brief-track-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b9762a, var(--dash-positive));
+  box-shadow: 0 0 14px rgba(224, 164, 88, 0.35);
+  transition: width 0.3s linear;
+  overflow: hidden;
+}
+
+.brief-track-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  animation: brief-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes brief-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(260%); }
+}
+
+/* The cat rides the fill front; its feet sit on the top edge of the bar. */
+.brief-cat-wrap {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: 60px;
+  height: 38px;
+  margin-left: -44px;
+  transition: left 0.3s linear;
+  pointer-events: none;
+}
+
+.brief-cat {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: brief-cat-bob 0.36s ease-in-out infinite;
+}
+
+.brief-cat-leg,
+.brief-cat-tail {
+  transform-box: fill-box;
+}
+
+.brief-cat-leg {
+  transform-origin: 50% 8%;
+}
+
+.brief-cat-leg-f1,
+.brief-cat-leg-b2 {
+  animation: brief-cat-run 0.36s ease-in-out infinite;
+}
+
+.brief-cat-leg-f2,
+.brief-cat-leg-b1 {
+  animation: brief-cat-run 0.36s ease-in-out infinite reverse;
+}
+
+.brief-cat-tail {
+  transform-origin: 90% 90%;
+  animation: brief-cat-tail 0.72s ease-in-out infinite;
+}
+
+@keyframes brief-cat-run {
+  0%, 100% { transform: rotate(-38deg); }
+  50% { transform: rotate(38deg); }
+}
+
+@keyframes brief-cat-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes brief-cat-tail {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(10deg); }
+}
+
+.brief-stages {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.brief-stage {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 13px;
+  color: var(--dash-text-faint);
+  transition: color 0.3s;
+}
+
+.brief-stage-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dash-dashed-border);
+  flex-shrink: 0;
+  transition: all 0.3s;
+}
+
+.brief-stage.is-active {
+  color: var(--dash-text-primary);
+}
+
+.brief-stage.is-active .brief-stage-dot {
+  border-color: var(--dash-positive);
+  animation: brief-dot-pulse 1.2s ease-in-out infinite;
+}
+
+.brief-stage.is-done {
+  color: var(--dash-text-secondary);
+}
+
+.brief-stage.is-done .brief-stage-dot {
+  background: var(--dash-good);
+  border-color: var(--dash-good);
+}
+
+.brief-stage.is-done .brief-stage-dot::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 3px;
+  height: 7px;
+  border: solid var(--dash-bg);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+
+@keyframes brief-dot-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 164, 88, 0.5); }
+  50% { box-shadow: 0 0 0 5px rgba(224, 164, 88, 0); }
+}
+
+.brief-loader-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dash-card-border);
+  font-size: 11px;
+  color: var(--dash-text-faint);
+}
+
+.brief-loader-foot span:last-child {
+  font-family: var(--font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brief-cat,
+  .brief-cat-leg,
+  .brief-cat-tail,
+  .brief-track-fill::after,
+  .brief-stage-dot {
+    animation: none !important;
+  }
+}
+
+/* Rendered brief: tables, ordered lists, rules, code */
+.seo-brief-table-wrap {
+  overflow-x: auto;
+  margin: 0 0 14px;
+  border: 1px solid var(--dash-card-border);
+  border-radius: 8px;
+}
+
+.seo-brief-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.seo-brief-table th {
+  text-align: left;
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dash-text-faint);
+  background: var(--dash-neutral-bg);
+}
+
+.seo-brief-table td {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dash-card-border);
+  vertical-align: top;
+  color: var(--dash-text-secondary);
+}
+
+.seo-brief-table td:first-child {
+  color: var(--dash-text-primary);
+}
+
+.seo-brief-body ol {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.seo-brief-body hr {
+  border: 0;
+  border-top: 1px solid var(--dash-card-border);
+  margin: 18px 0;
+}
+
+.seo-brief-body code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--dash-neutral-bg);
+}
+
+.seo-brief-body strong {
+  color: var(--dash-text-primary);
+}

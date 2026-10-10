@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runAgentCli } from "../agent/runAgentCli.js";
+import { runAgentCli, type RunAgentCliOptions } from "../agent/runAgentCli.js";
 import { parseJsonLoose } from "../agent/parseJsonLoose.js";
 import { fillTemplate } from "../prompts/loader.js";
 import {
@@ -15,6 +16,7 @@ import {
   UbersuggestQuotaExhaustedError,
   type MatchKeywordResult,
 } from "../seo/ubersuggestCli.js";
+import { fetchAutocompleteKeywords } from "../seo/autocompleteSources.js";
 import { isKeywordFallbackActive } from "../seo/keywordFallbackState.js";
 import {
   startSiteAudit,
@@ -31,6 +33,10 @@ import { getActiveClient } from "../clients/clientStore.js";
 
 export const seoRouter = Router();
 
+// Run from the OS temp dir, not the project root: the headless CLI auto-loads the nearest CLAUDE.md, which holds
+// one client's (Thrive's) facts and would leak into every other client's SEO output.
+const runSeoAgent = (prompt: string, options: RunAgentCliOptions = {}) => runAgentCli(prompt, { cwd: os.tmpdir(), ...options });
+
 const NO_TOOLS = ["Bash", "PowerShell", "Read", "Write", "Edit", "WebFetch", "WebSearch", "Task"];
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -39,11 +45,50 @@ const FALLBACK_DOMAIN = "example.com";
 const FALLBACK_OWN_AUTHORITY = 18;
 
 /** The active client's own site, bare hostname — falls back to a placeholder if no website is on file. */
-async function getOwnDomain(): Promise<string> {
+export async function getOwnDomain(): Promise<string> {
   const client = await getActiveClient();
   if (!client.website) return FALLBACK_DOMAIN;
   return client.website.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 }
+
+const GUIDELINES_PROMPT_CAP = 8000;
+
+/** The active client's website + latest guidelines, as the {{client_website}} / {{client_guidelines}} prompt values every SEO prompt shares. */
+export function clientPromptContext(client: Awaited<ReturnType<typeof getActiveClient>>): { client_website: string; client_guidelines: string } {
+  const guidelines = client.guidelines.at(-1)?.content?.trim() ?? "";
+  return {
+    client_website: client.website?.trim() || "not on file",
+    client_guidelines: guidelines ? guidelines.slice(0, GUIDELINES_PROMPT_CAP) : "No guidelines on file for this client.",
+  };
+}
+
+// Placeholder topic for the generator's input, written from the active client's own guidelines so it fits their niche.
+// Cached per client + guidelines version so switching back and forth doesn't spend a model call each time.
+const topicExampleCache = new Map<string, Promise<string>>(); // promises, so two simultaneous page loads share one model call
+seoRouter.get("/api/seo/topic-example", async (_req, res) => {
+  try {
+    const client = await getActiveClient();
+    const key = `${client.id}:${client.guidelines.at(-1)?.id ?? "none"}`;
+    let pending = topicExampleCache.get(key);
+    if (!pending) {
+      pending = (async () => {
+        const template = await readFile(path.join(PROMPTS_DIR, "seo-topic-example.md"), "utf8");
+        const filled = fillTemplate(template, { client_name: client.name, ...clientPromptContext(client) });
+        const result = await runSeoAgent(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 60_000 });
+        const value = parseJsonLoose(result.resultText) as any;
+        const topic = typeof value?.topic === "string" ? value.topic.trim().slice(0, 80) : "";
+        if (!topic) throw new Error("empty topic");
+        return topic;
+      })();
+      topicExampleCache.set(key, pending);
+      pending.catch(() => topicExampleCache.delete(key)); // don't cache failures
+    }
+    res.json({ ok: true, topic: await pending });
+  } catch (err) {
+    console.error("[seo/topic-example]", err);
+    res.json({ ok: true, topic: null }); // the placeholder is cosmetic: fall back to the generic text
+  }
+});
 
 // --- Section 1/2: title suggestions — pure Claude synthesis, no Ubersuggest dependency ---
 seoRouter.post("/api/seo/titles", async (req, res) => {
@@ -57,8 +102,8 @@ seoRouter.post("/api/seo/titles", async (req, res) => {
       readFile(path.join(PROMPTS_DIR, "seo-titles.md"), "utf8"),
       getActiveClient(),
     ]);
-    const filled = fillTemplate(template, { topic, client_name: activeClient.name });
-    const result = await runAgentCli(filled, {
+    const filled = fillTemplate(template, { topic, client_name: activeClient.name, ...clientPromptContext(activeClient) });
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "low",
       disallowedTools: NO_TOOLS,
@@ -85,17 +130,21 @@ type KeywordEntry = {
   difficulty: number | null;
   volumeTier: string | null;
   difficultyTier: string | null;
+  // Difficulty is Ubersuggest's paid-difficulty (pd) from match_keywords, not the real seo_difficulty.
+  difficultyProxy: boolean;
+  // Keyword came from free autocomplete; volume/difficulty are Claude's tier estimates, not data.
+  fromAutocomplete: boolean;
 };
 
 const VOLUME_TIERS = ["Very High", "High", "Moderate", "Low", "Very Low"];
 const DIFFICULTY_TIERS = ["Very Easy", "Easy", "Moderate", "Hard", "Very Hard"];
 
-function realEntry(keyword: string, volume: number, difficulty: number | null): KeywordEntry {
-  return { keyword, isFallback: false, volume, difficulty, volumeTier: null, difficultyTier: null };
+function realEntry(keyword: string, volume: number, difficulty: number | null, difficultyProxy = false): KeywordEntry {
+  return { keyword, isFallback: false, volume, difficulty, volumeTier: null, difficultyTier: null, difficultyProxy, fromAutocomplete: false };
 }
 
 function fallbackEntry(row: { keyword: string; volumeTier: string; difficultyTier: string }): KeywordEntry {
-  return { keyword: row.keyword, isFallback: true, volume: null, difficulty: null, volumeTier: row.volumeTier, difficultyTier: row.difficultyTier };
+  return { keyword: row.keyword, isFallback: true, volume: null, difficulty: null, volumeTier: row.volumeTier, difficultyTier: row.difficultyTier, difficultyProxy: false, fromAutocomplete: false };
 }
 
 /**
@@ -117,7 +166,7 @@ async function runFallbackKeywordEstimate(
       ? `Assign tiers to exactly these keywords — do not add, remove, merge, or reword any:\n${existingKeywords.map((k) => `- ${k}`).join("\n")}`
       : `Propose 20 realistic, distinct keyword phrases a reader researching this exact article would plausibly search — the same relevance judgment used for real-data filtering: every phrase must be unambiguously about this topic's actual subject, covering a spread of intent (definitional, comparison, calculation/how-to, decision-stage, advisor/brand-comparison). Then assign tiers to each one you propose.`;
   const filled = fillTemplate(template, { topic, domainContext, keywords_instruction: keywordsInstruction });
-  const result = await runAgentCli(filled, {
+  const result = await runSeoAgent(filled, {
     model: "claude-sonnet-5",
     effort: "low",
     disallowedTools: NO_TOOLS,
@@ -142,6 +191,9 @@ async function buildFullFallbackResponse(topic: string): Promise<{ primary: Keyw
 }
 
 const KEYWORD_VERIFY_CONCURRENCY = 8; // parallel keyword_overview calls per batch
+// match_keywords already returns a real volume per keyword, so only the top N by volume
+// spend a keyword_overview call (1 of the 100/day reports each) — purely to fill in difficulty.
+const KEYWORD_VERIFY_TOP = 5;
 
 /**
  * Claude reasoning step that stands between the bare topic string and
@@ -170,8 +222,8 @@ async function generateDomainScopedSeeds(
     excludedSeeds.length > 0
       ? `\nEXCLUDED SEEDS (already tried in a prior round — do not repeat any of these)\n${excludedSeeds.map((s) => `- ${s}`).join("\n")}`
       : "";
-  const filled = fillTemplate(template, { topic, excluded, client_name: activeClient.name });
-  const result = await runAgentCli(filled, {
+  const filled = fillTemplate(template, { topic, excluded, client_name: activeClient.name, ...clientPromptContext(activeClient) });
+  const result = await runSeoAgent(filled, {
     model: "claude-sonnet-5",
     effort: "low",
     disallowedTools: NO_TOOLS,
@@ -185,8 +237,24 @@ async function generateDomainScopedSeeds(
   return { domainContext, seeds: seeds.length > 0 ? seeds : [topic] };
 }
 
-const MAX_SEED_ROUNDS = 4;
-const MIN_POOL_SIZE = 20;
+/** Single-pass Claude relevance filter; returns the subset of candidates kept, with their data intact. */
+async function filterRelevant<T extends { keyword: string; volume?: number }>(topic: string, domainContext: string, candidates: T[]): Promise<T[]> {
+  if (candidates.length === 0) return [];
+  const filterTemplate = await readFile(path.join(PROMPTS_DIR, "seo-keyword-filter.md"), "utf8");
+  const block = candidates.map((c) => `- ${c.keyword}${c.volume != null ? ` (raw volume: ${c.volume})` : ""}`).join("\n");
+  const filled = fillTemplate(filterTemplate, { topic, domainContext, candidates: block });
+  const result = await runSeoAgent(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 90_000 });
+  const value = parseJsonLoose(result.resultText) as any;
+  const kept = new Set((Array.isArray(value?.keywords) ? value.keywords : []).map((k: string) => String(k).trim().toLowerCase()));
+  return candidates.filter((c) => kept.has(c.keyword.toLowerCase()));
+}
+
+const AUTOCOMPLETE_SEEDS = 4; // core seeds expanded across engines
+const AUTOCOMPLETE_CANDIDATE_CAP = 300; // max phrases sent to the relevance filter
+const AUTOCOMPLETE_KEEP_CAP = 60; // max kept phrases given tier estimates
+
+const MAX_SEED_ROUNDS = 2;
+const MIN_POOL_SIZE = 40;
 const MIN_HIGH_VOLUME_COUNT = 10;
 const HIGH_VOLUME_THRESHOLD = 300;
 
@@ -273,60 +341,37 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
         }
         throw err;
       }
-      rawCandidates = rawCandidates.filter((c) => !triedKeywords.has(c.keyword.toLowerCase()));
+      rawCandidates = rawCandidates.filter((c) => c.volume > 0 && !triedKeywords.has(c.keyword.toLowerCase()));
 
       // Step 2: single-pass Claude relevance filter, scoped to the article's actual subject.
-      let survivors: MatchKeywordResult[] = [];
-      if (rawCandidates.length > 0) {
-        const filterTemplate = await readFile(path.join(PROMPTS_DIR, "seo-keyword-filter.md"), "utf8");
-        const candidatesBlock = rawCandidates.map((c) => `- ${c.keyword} (raw volume: ${c.volume})`).join("\n");
-        const filled = fillTemplate(filterTemplate, { topic, domainContext, candidates: candidatesBlock });
-        const filterResult = await runAgentCli(filled, {
-          model: "claude-sonnet-5",
-          effort: "low",
-          disallowedTools: NO_TOOLS,
-          timeoutMs: 60_000,
-        });
-        const filterValue = parseJsonLoose(filterResult.resultText) as any;
-        const keptNames = new Set(
-          (Array.isArray(filterValue?.keywords) ? filterValue.keywords : []).map((k: string) => String(k).trim().toLowerCase()),
-        );
-        survivors = rawCandidates.filter((c) => keptNames.has(c.keyword.toLowerCase()));
-      }
+      const survivors = await filterRelevant(topic, domainContext, rawCandidates);
       for (const c of rawCandidates) triedKeywords.add(c.keyword.toLowerCase());
 
-      // Step 3: authoritative volume + difficulty via keyword_overview, fired in
-      // parallel batches. If the quota dies partway through, the keywords that
-      // never got verified aren't dropped — they carry real, already-filtered
-      // relevance, so they're estimated qualitatively instead of discarded.
-      for (let i = 0; i < survivors.length; i += KEYWORD_VERIFY_CONCURRENCY) {
-        const batch = survivors.slice(i, i + KEYWORD_VERIFY_CONCURRENCY);
-        if (quotaHit) {
-          unverified.push(...batch.map((c) => c.keyword));
-          continue;
-        }
+      // Step 3: every survivor already has a real volume from match_keywords, so it's kept
+      // as-is. Only the top KEYWORD_VERIFY_TOP by volume get a keyword_overview call, to add
+      // difficulty (and an authoritative volume); everyone else gets pd as a rough proxy; if that call fails or the quota dies, the
+      // keyword simply keeps its match_keywords volume with no difficulty — never dropped.
+      survivors.sort((a, b) => b.volume - a.volume);
+      const toVerify = survivors.slice(0, KEYWORD_VERIFY_TOP);
+      for (const c of survivors.slice(KEYWORD_VERIFY_TOP)) verified.push(realEntry(c.keyword, c.volume, c.pd, c.pd != null));
+      for (let i = 0; i < toVerify.length; i += KEYWORD_VERIFY_CONCURRENCY) {
+        const batch = toVerify.slice(i, i + KEYWORD_VERIFY_CONCURRENCY);
         const results = await Promise.all(
-          batch.map(async (candidate): Promise<{ status: "verified" | "dropped" | "quota"; keyword: string; volume?: number; difficulty?: number | null }> => {
+          batch.map(async (candidate) => {
+            if (quotaHit) return realEntry(candidate.keyword, candidate.volume, candidate.pd, candidate.pd != null);
             try {
               const overview = await fetchKeywordOverview(candidate.keyword);
               if (overview && typeof overview.search_volume === "number" && overview.search_volume > 0) {
-                return { status: "verified", keyword: candidate.keyword, volume: overview.search_volume, difficulty: overview.seo_difficulty ?? null };
+                return realEntry(candidate.keyword, overview.search_volume, overview.seo_difficulty ?? null);
               }
-              return { status: "dropped", keyword: candidate.keyword };
             } catch (err) {
-              if (err instanceof UbersuggestQuotaExhaustedError) return { status: "quota", keyword: candidate.keyword };
-              console.error("[seo/keywords] keyword_overview failed for", candidate.keyword, err);
-              return { status: "dropped", keyword: candidate.keyword };
+              if (err instanceof UbersuggestQuotaExhaustedError) quotaHit = true;
+              else console.error("[seo/keywords] keyword_overview failed for", candidate.keyword, err);
             }
+            return realEntry(candidate.keyword, candidate.volume, candidate.pd, candidate.pd != null);
           }),
         );
-        for (const result of results) {
-          if (result.status === "verified") verified.push(realEntry(result.keyword, result.volume!, result.difficulty ?? null));
-          else if (result.status === "quota") {
-            quotaHit = true;
-            unverified.push(result.keyword);
-          }
-        }
+        verified.push(...results);
       }
     }
 
@@ -334,6 +379,24 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
       const { primary, pool } = await buildFullFallbackResponse(topic);
       finish(200, { ok: true, primary, pool, fallbackActive: true });
       return;
+    }
+
+    // Free autocomplete expansion: real long-tail phrases with no volume data. Anything Ubersuggest
+    // already returned is skipped; the rest is relevance-filtered, then given Claude tier estimates
+    // (flagged fromAutocomplete so the UI labels them estimated without gating the brief on them).
+    let autocompletePool: KeywordEntry[] = [];
+    try {
+      const have = new Set([...verified.map((v) => v.keyword.toLowerCase()), ...triedKeywords, topic.toLowerCase()]);
+      const phrases = (await fetchAutocompleteKeywords([topic, ...triedSeeds.slice(0, AUTOCOMPLETE_SEEDS - 1)]))
+        .filter((p) => !have.has(p.toLowerCase()))
+        .slice(0, AUTOCOMPLETE_CANDIDATE_CAP);
+      const kept = (await filterRelevant(topic, domainContext, phrases.map((keyword) => ({ keyword })))).slice(0, AUTOCOMPLETE_KEEP_CAP);
+      if (kept.length > 0) {
+        const { rows } = await runFallbackKeywordEstimate(topic, domainContext, kept.map((k) => k.keyword));
+        autocompletePool = rows.map((r) => ({ ...fallbackEntry(r), fromAutocomplete: true }));
+      }
+    } catch (err) {
+      console.error("[seo/keywords] autocomplete expansion failed, continuing without it", err);
     }
 
     // Primary target: its own direct keyword_overview call on the topic
@@ -357,7 +420,7 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
     // combined qualitative estimate — not dropped, not silently omitted.
     let fallbackPool: KeywordEntry[] = [];
     if (quotaHit) {
-      const needsPrimaryEstimate = !primary;
+      const needsPrimaryEstimate = !primary && verified.length === 0;
       const toEstimate = needsPrimaryEstimate ? [topic, ...unverified] : unverified;
       if (toEstimate.length > 0) {
         const { primaryCandidate, rows } = await runFallbackKeywordEstimate(topic, domainContext, toEstimate);
@@ -379,8 +442,8 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
       const sorted = [...verified].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0));
       primary = sorted[0] ?? null;
     }
-    const pool = [...verified, ...fallbackPool].filter((k) => !primary || k.keyword.toLowerCase() !== primary!.keyword.toLowerCase());
-    const fallbackActive = Boolean(primary?.isFallback) || pool.some((k) => k.isFallback);
+    const pool = [...verified, ...fallbackPool, ...autocompletePool].filter((k) => !primary || k.keyword.toLowerCase() !== primary!.keyword.toLowerCase());
+    const fallbackActive = Boolean(primary?.isFallback) || pool.some((k) => k.isFallback && !k.fromAutocomplete);
 
     finish(200, { ok: true, primary, pool, fallbackActive });
   } catch (err) {
@@ -491,7 +554,7 @@ seoRouter.post("/api/seo/competitors", async (req, res) => {
       peer_context: peerContext,
     });
 
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "low",
       disallowedTools: NO_TOOLS,
@@ -530,44 +593,116 @@ const FALLBACK_BRIEF_WARNING =
   "so some keyword volume/difficulty figures above are Claude's own qualitative estimates, not verified search data. " +
   "Recommend re-verifying volume and difficulty before using this for a real article.\n\n";
 
-// --- Section 6: article brief — pure synthesis, no new API calls ---
-seoRouter.post("/api/seo/brief", async (req, res) => {
-  const { title, primaryKeyword, keywordPool, aeoPrompts, competitorAnalysis, usedFallbackData } = req.body ?? {};
+const BRIEF_REAL_KEYWORDS = 50;
+const BRIEF_ESTIMATED_KEYWORDS = 20;
+
+// --- Section 6: article brief, in two steps the frontend runs back to back so it can show real
+// progress: (1) live web research, (2) brief synthesis from that research. Every rule lives in
+// prompts/_shared/seo-content-rules.md; every client-specific fact comes from the client's guidelines.
+const NO_TOOLS_ALLOW_WEB = ["Bash", "PowerShell", "Read", "Write", "Edit", "Task"]; // WebSearch + WebFetch stay on
+const RESEARCH_DOSSIER_CAP = 24_000; // chars of dossier JSON passed to the brief prompt
+
+function topKeywordsBlock(pool: any[], limit: number): string {
+  return pool
+    .filter((k) => !k.isFallback)
+    .sort((x, y) => (y.volume ?? 0) - (x.volume ?? 0))
+    .slice(0, limit)
+    .map((k) => `${k.keyword} (${k.volume})`)
+    .join(", ");
+}
+
+seoRouter.post("/api/seo/brief/research", async (req, res) => {
+  const { title, primaryKeyword, keywordPool, competitorAnalysis } = req.body ?? {};
   if (!title || typeof title !== "string") {
     res.status(400).json({ ok: false, error: "title is required" });
     return;
   }
   try {
-    const [template, activeClient] = await Promise.all([
-      readFile(path.join(PROMPTS_DIR, "article-brief.md"), "utf8"),
+    const [template, activeClient, ownDomain] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "article-research.md"), "utf8"),
       getActiveClient(),
+      getOwnDomain(),
+    ]);
+    const filled = fillTemplate(template, {
+      client_name: activeClient.name,
+      client_domain: ownDomain,
+      today: new Date().toISOString().slice(0, 10),
+      selected_title: title,
+      primary_keyword: primaryKeyword?.keyword ?? title,
+      top_keywords: topKeywordsBlock(Array.isArray(keywordPool) ? keywordPool : [], 15) || "none",
+      client_guidelines: clientPromptContext(activeClient).client_guidelines,
+      competitor_analysis: typeof competitorAnalysis === "string" && competitorAnalysis ? competitorAnalysis : "None gathered.",
+    });
+    const result = await runSeoAgent(filled, {
+      model: "claude-sonnet-5",
+      effort: "low",
+      disallowedTools: NO_TOOLS_ALLOW_WEB,
+      timeoutMs: 420_000,
+    });
+    const dossier = parseJsonLoose(result.resultText);
+    if (!dossier || typeof dossier !== "object" || Array.isArray(dossier)) {
+      throw new Error(`Research step didn't return usable data: ${String(result.resultText).slice(0, 300)}`);
+    }
+    res.json({ ok: true, dossier });
+  } catch (err) {
+    console.error("[seo/brief/research]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+seoRouter.post("/api/seo/brief", async (req, res) => {
+  const { title, primaryKeyword, keywordPool, aeoPrompts, competitorAnalysis, usedFallbackData, dossier } = req.body ?? {};
+  if (!title || typeof title !== "string") {
+    res.status(400).json({ ok: false, error: "title is required" });
+    return;
+  }
+  try {
+    const [template, contentRules, activeClient, ownDomain] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "article-brief.md"), "utf8"),
+      readFile(path.join(PROMPTS_DIR, "_shared", "seo-content-rules.md"), "utf8"),
+      getActiveClient(),
+      getOwnDomain(),
     ]);
 
-    const keywordPoolBlock = Array.isArray(keywordPool) ? keywordPool.map((k: any) => `- ${formatKeywordForBrief(k)}`).join("\n") : "";
+    // The pool can be 150+ keywords; the brief only needs the strongest ones, and the full list makes the prompt slow enough to time out.
+    const pool: any[] = Array.isArray(keywordPool) ? keywordPool : [];
+    const briefPool = [
+      ...pool.filter((k) => !k.isFallback).sort((x, y) => (y.volume ?? 0) - (x.volume ?? 0)).slice(0, BRIEF_REAL_KEYWORDS),
+      ...pool.filter((k) => k.isFallback).slice(0, BRIEF_ESTIMATED_KEYWORDS),
+    ];
+    const keywordPoolBlock = briefPool.map((k) => `- ${formatKeywordForBrief(k)}`).join("\n");
     const primaryKeywordBlock = primaryKeyword ? formatKeywordForBrief(primaryKeyword) : "";
     const aeoPromptsBlock = Array.isArray(aeoPrompts) ? aeoPrompts.map((p: string) => `- ${p}`).join("\n") : "";
+    const dossierJson = dossier && typeof dossier === "object" ? JSON.stringify(dossier).slice(0, RESEARCH_DOSSIER_CAP) : "";
 
     const filled = fillTemplate(template, {
       client_name: activeClient.name,
+      client_domain: ownDomain,
+      client_guidelines: clientPromptContext(activeClient).client_guidelines,
+      today: new Date().toISOString().slice(0, 10),
+      content_rules: contentRules,
       selected_title: title,
       keyword_pool: keywordPoolBlock || "No supporting keywords gathered.",
       primary_keyword: primaryKeywordBlock || "None pinned.",
       aeo_prompts: aeoPromptsBlock || "No AEO prompts gathered.",
-      competitor_analysis: competitorAnalysis ?? "No competitor data gathered.",
+      competitor_analysis: typeof competitorAnalysis === "string" && competitorAnalysis ? competitorAnalysis : "No competitor data gathered.",
+      research_dossier: dossierJson || "No research gathered. Mark every fact that needs a source as NEEDS DATA; do not invent any figure or source.",
     });
 
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
-      effort: "low",
+      effort: "medium",
       disallowedTools: NO_TOOLS,
-      timeoutMs: 90_000,
+      timeoutMs: 420_000,
     });
 
     // The warning has to survive in the saved document itself, not just
     // gate the button that generated it — a brief is read later, out of
     // the context of this session, so it's prepended into the returned
     // text rather than only shown as a UI-side notice.
-    const brief = usedFallbackData === true ? FALLBACK_BRIEF_WARNING + result.resultText : result.resultText;
+    const start = result.resultText.indexOf("# Brief");
+    const text = start > 0 ? result.resultText.slice(start) : result.resultText; // the model sometimes opens with chatter before the brief
+    const brief = usedFallbackData === true ? FALLBACK_BRIEF_WARNING + text : text;
 
     res.json({ ok: true, brief });
   } catch (err) {
@@ -741,7 +876,7 @@ seoRouter.post("/api/seo/site-audit/issue-explain", async (req, res) => {
       page_count: String(pages.length),
       page_list: pageList,
     });
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "low",
       disallowedTools: NO_TOOLS,
@@ -828,7 +963,7 @@ seoRouter.post("/api/seo/site-audit/competitors", async (req, res) => {
     const essentiallyEmpty = !overview || (keywords.length < MIN_REAL_KEYWORDS && traffic < MIN_REAL_TRAFFIC);
 
     if (realDataFailed || essentiallyEmpty) {
-      const result = await runAgentCli(
+      const result = await runSeoAgent(
         `Use WebFetch to fetch https://${cleanDomain}. Assess: what this site's content focus is, whether it looks ` +
           `like a realistic content competitor for ${activeClient.name}'s blog, and a rough ` +
           `qualitative read of its authority (small/niche, mid-size, or major/institutional). Return JSON: ` +
@@ -906,7 +1041,7 @@ seoRouter.post("/api/seo/site-audit/competitor-analysis", async (req, res) => {
       competitor_domain: domain,
       competitor_stats: statsBlock,
     });
-    const result = await runAgentCli(filled, {
+    const result = await runSeoAgent(filled, {
       model: "claude-sonnet-5",
       effort: "medium",
       disallowedTools: NO_TOOLS_ALLOW_WEBFETCH,

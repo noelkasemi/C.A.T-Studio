@@ -4,7 +4,7 @@ import { Ga4NoPropertyError, Ga4NotConnectedError } from "../ga4/ga4Auth.js";
 import { todayIso } from "../linkedin/dates.js";
 import { brandFor } from "./brand.js";
 import { buildCallouts, pickHighlights } from "./callouts.js";
-import { monthLabel, monthWindows, type MonthWindows } from "./period.js";
+import { periodWindows, type MonthWindows } from "./period.js";
 import type { Report, Section } from "./types.js";
 
 export type Collector = (client: Client, w: MonthWindows, today: string) => Promise<Section>;
@@ -21,11 +21,11 @@ export function reasonFor(err: unknown): string {
   return `Couldn't load this section: ${msg.slice(0, 160)}`;
 }
 
-/** Builds one month's report; every source is independent, so one failing never takes the report down. */
-export async function buildMonthlyReport(client: Client, month: string, collectors?: Collectors, now = new Date()): Promise<Report> {
-  const w = monthWindows(month); // throws on a malformed month
-  const c = collectors ?? (await import("./collect.js")).collectors;
+/** Builds one period's report (a month, quarter, rolling 90 days or custom range); every source is independent, so one failing never takes the report down. */
+export async function buildMonthlyReport(client: Client, period: string, collectors?: Collectors, now = new Date()): Promise<Report> {
   const today = todayIso(now);
+  const w = periodWindows(period, today); // throws on a malformed or impossible period
+  const c = collectors ?? (await import("./collect.js")).collectors;
   const run = async (id: keyof Collectors): Promise<Section> => {
     try {
       return await c[id](client, w, today);
@@ -34,14 +34,16 @@ export async function buildMonthlyReport(client: Client, month: string, collecto
     }
   };
   const sections = await Promise.all((["traffic", "search", "newsletter", "linkedin"] as const).map(run));
-  // A month still in progress would read as a collapse against a full prior month — no generated claims for it.
+  // A period still in progress would read as a collapse against a full prior one — no generated claims for it.
   const monthToDate = w.current.end >= today;
   const callouts = monthToDate ? [] : buildCallouts(sections);
   return {
     month: w.month,
     monthLabel: w.label,
     monthToDate,
-    compare: { priorLabel: monthLabel(w.prior.month), yoyLabel: monthLabel(w.yoy.month) },
+    kind: w.kind,
+    range: w.current,
+    compare: { priorLabel: w.priorLabel, yoyLabel: w.yoyLabel, ...(w.priorRange ? { priorRange: w.priorRange, yoyRange: w.yoyRange } : {}) },
     client: { id: client.id, name: client.name, website: client.website ?? null },
     brand: brandFor(client),
     generatedAt: now.toISOString(),

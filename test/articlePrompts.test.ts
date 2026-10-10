@@ -10,7 +10,7 @@ const SHARED = ["client_name", "client_domain", "today", "client_guidelines", "a
 const fill = (extra: string[]) => Object.fromEntries([...SHARED, ...extra].map((k) => [k, `<<${k}>>`]));
 
 test("write, revise and judge prompts fill with exactly the values the agent supplies", async () => {
-  for (const [file, extra] of [["article-write.md", []], ["article-revise.md", ["gaps", "instruction", "article"]], ["article-judge.md", ["rule_summary", "article", "previous_gaps"]]] as const) {
+  for (const [file, extra] of [["article-write.md", []], ["article-revise.md", ["gaps", "instruction", "article"]], ["article-judge.md", ["rule_summary", "schema_block", "article", "previous_gaps"]]] as const) {
     const out = fillTemplate(await P(file), fill([...extra]));
     assert.ok(!/\{\{\w+\}\}/.test(out), `${file} left a placeholder`);
   }

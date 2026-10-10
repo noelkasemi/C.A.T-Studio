@@ -26,7 +26,9 @@ at that scale and used regularly. Skip tools that only pay off on huge sites
   saved per client). **Article Producer** (writes the full article from a saved
   brief with Sonnet 5.5 at high effort, scores it, compares it with the top 3
   ranking articles, revises it; per-client optional article guidelines, internal
-  links only from a crawled blog library). **Site Audit** (crawl + Google Search
+  links only from a crawled blog library; also audits a live article from its URL: same score plus a local JSON-LD
+  schema validator, revisable, and an error screen that stops before any spend when the page can't be read — see
+  `src/article/pageExtract.ts`, `schemaCheck.ts`). **Site Audit** (crawl + Google Search
   Console data). Code: `src/article/`, `src/routes/producer.ts`, `public/producer.js`.
 - **GEO** — AI visibility: citation probing, page scorecards, AI-search prompts.
 - **Analytics** — post-click results from GA4 beside the platform's opens/clicks.

@@ -23,13 +23,15 @@ export type SavedBrief = {
   gapFacts?: GapFact[];
   /** Requests searched for and not found: the writer writes around these instead of leaving a marker. */
   unavailable?: UnavailableFact[];
+  /** An audit of a published article keeps a stand-in brief so revise and re-score work unchanged; it is hidden from the briefs list. */
+  kind?: "audit";
   createdAt: string;
 };
 
 export type ArticleVersion = {
   id: string;
   createdAt: string;
-  kind: "write" | "revise" | "edit";
+  kind: "write" | "revise" | "edit" | "audit";
   /** The user's short custom instruction for a revise, if any. */
   instruction?: string;
   meta: ArticleMeta;
@@ -44,6 +46,8 @@ export type SavedArticle = {
   briefId: string;
   title: string;
   primaryKeyword: string;
+  /** Set for audits: the live page the article was read from. */
+  sourceUrl?: string;
   createdAt: string;
   versions: ArticleVersion[];
 };
@@ -119,7 +123,7 @@ export function createArticleStore(filePath: string = DEFAULT_PATH) {
     async getArticle(clientId: string, id: string): Promise<SavedArticle | undefined> {
       return (await read())[clientId]?.articles.find((a) => a.id === id);
     },
-    createArticle(clientId: string, init: { briefId: string; title: string; primaryKeyword: string }, first: Omit<ArticleVersion, "id" | "createdAt">): Promise<SavedArticle> {
+    createArticle(clientId: string, init: { briefId: string; title: string; primaryKeyword: string; sourceUrl?: string }, first: Omit<ArticleVersion, "id" | "createdAt">): Promise<SavedArticle> {
       return mutate((db) => {
         const now = new Date().toISOString();
         const article: SavedArticle = { id: randomUUID(), ...init, createdAt: now, versions: [{ ...first, id: randomUUID(), createdAt: now }] };

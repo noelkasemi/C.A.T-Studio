@@ -9,7 +9,7 @@ export type ProblemOutcome = { source: "Rules" | "Structure" | "Editor"; issue: 
 export type RevisionReport = {
   overallBefore: number;
   overallAfter: number;
-  parts: { structure: [number, number]; rules: [number, number]; editorial: [number | null, number | null] };
+  parts: { structure: [number, number]; rules: [number, number]; editorial: [number | null, number | null]; schema?: [number, number] };
   /** Checks that rose or fell by 5 points or more (0-100). */
   improved: CheckMove[];
   regressed: CheckMove[];
@@ -84,6 +84,7 @@ export function buildReport(prev: ArticleScore, next: ArticleScore): RevisionRep
       structure: [prev.parts.structure, next.parts.structure] as [number, number],
       rules: [prev.parts.rules, next.parts.rules] as [number, number],
       editorial: [prev.parts.editorial, next.parts.editorial] as [number | null, number | null],
+      ...(prev.parts.schema != null && next.parts.schema != null ? { schema: [prev.parts.schema, next.parts.schema] as [number, number] } : {}),
     },
     improved,
     regressed,

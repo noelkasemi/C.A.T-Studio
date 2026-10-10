@@ -11,7 +11,7 @@ import type { SavedBrief } from "./articleStore.js";
 import type { BlogPage } from "./blogCrawler.js";
 import type { RankingArticle } from "./competitorArticles.js";
 import { formatDraft, parseDraft, countWords, markdownToText, type ParsedDraft } from "./markdown.js";
-import { editorialScore, collectGaps, type ArticleScore, type Editorial } from "./scoring.js";
+import { editorialScore, collectGaps, type ArticleScore, type Editorial, type SchemaFix } from "./scoring.js";
 
 export const WRITER_MODEL = "claude-sonnet-5-5";
 export const WRITER_EFFORT = "high" as const;
@@ -133,6 +133,7 @@ type JudgeJson = {
   gaps?: { issue?: string; where?: string; fix?: string; severity?: string }[];
   fix_check?: { issue?: string; status?: string; note?: string }[];
   vs_competitors?: string[];
+  schema_fix?: { needed?: boolean; note?: string; jsonld?: unknown };
 };
 
 const DIMENSION_LABELS: Record<string, string> = {
@@ -144,10 +145,10 @@ const DIMENSION_LABELS: Record<string, string> = {
 };
 
 /** Claude's editorial read of the draft. Returns null (never throws) if the call or its JSON fails, so a score is still produced from the other two parts. */
-export async function judgeArticle(ctx: AgentContext, draft: ParsedDraft, ruleSummary: string, previousGaps: string[] = []): Promise<Editorial | null> {
+export async function judgeArticle(ctx: AgentContext, draft: ParsedDraft, ruleSummary: string, previousGaps: string[] = [], schemaSummary = ""): Promise<Editorial | null> {
   try {
     const template = await read("article-judge.md");
-    const prompt = fillTemplate(template, { ...(await sharedValues(ctx)), brief: ctx.brief.markdown.slice(0, 9000), rule_summary: ruleSummary, previous_gaps: previousGaps.length ? previousGaps.map((g, i) => `${i + 1}. ${g}`).join("\n") : "None. This is the first version.", article: formatDraft(draft.meta, draft.body) });
+    const prompt = fillTemplate(template, { ...(await sharedValues(ctx)), brief: ctx.brief.markdown.slice(0, 9000), rule_summary: ruleSummary, schema_block: schemaSummary || "No schema information.", previous_gaps: previousGaps.length ? previousGaps.map((g, i) => `${i + 1}. ${g}`).join("\n") : "None. This is the first version.", article: formatDraft(draft.meta, draft.body) });
     const result = await runExclusive(() => runAgentCli(prompt, { model: WRITER_MODEL, effort: "medium", disallowedTools: NO_TOOLS, timeoutMs: 420_000 }));
     return parseJudge(parseJsonLoose(result.resultText) as JudgeJson);
   } catch (err) {
@@ -170,6 +171,7 @@ export function parseJudge(json: JudgeJson | null | undefined): Editorial | null
       .filter((f) => f && f.issue && (f.status === "resolved" || f.status === "partial" || f.status === "unresolved"))
       .map((f) => ({ issue: String(f.issue), status: f.status as "resolved" | "partial" | "unresolved", note: String(f.note ?? "") })),
     vsCompetitors: (json.vs_competitors ?? []).filter((s) => typeof s === "string" && s.trim()).slice(0, 5),
+    ...parseSchemaFix(json.schema_fix),
     score: editorialScore(dimensions),
   };
 }
@@ -177,4 +179,20 @@ export function parseJudge(json: JudgeJson | null | undefined): Editorial | null
 /** A compact digest of the automatic checks for the judge, so it doesn't repeat them. */
 export function ruleSummaryFor(score: Pick<ArticleScore, "rules">): string {
   return score.rules.map((r) => `- ${r.label}: ${Math.round(r.value * 100)}% (${r.detail})`).join("\n");
+}
+
+/** Claude's schema verdict. The corrected JSON-LD is only kept when it says a fix is needed and it is real JSON. */
+function parseSchemaFix(f: JudgeJson["schema_fix"]): { schemaFix?: SchemaFix } {
+  if (!f || typeof f !== "object") return {};
+  const needed = f.needed === true;
+  let jsonld = "";
+  if (needed && f.jsonld != null) {
+    try {
+      const value = typeof f.jsonld === "string" ? JSON.parse(f.jsonld) : f.jsonld;
+      jsonld = JSON.stringify(value, null, 2).slice(0, 20_000);
+    } catch {
+      jsonld = "";
+    }
+  }
+  return { schemaFix: { needed, note: String(f.note ?? "").slice(0, 600), jsonld } };
 }

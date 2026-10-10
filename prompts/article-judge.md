@@ -19,6 +19,9 @@ Primary keyword: {{primary_keyword}}
 ===== AUTOMATIC CHECKS ALREADY RUN (do not repeat these; judge what a program cannot)
 {{rule_summary}}
 
+===== STRUCTURED DATA (JSON-LD) CHECK ALREADY RUN
+{{schema_block}}
+
 ===== PROBLEMS FLAGGED ON THE PREVIOUS VERSION (this draft is a revision that was meant to fix them)
 {{previous_gaps}}
 
@@ -41,5 +44,7 @@ Anchors: 90-100 is publish-ready with nothing a careful editor would change; 80-
 3. gaps: problems a careful editor would still fix, each as {"issue": what is wrong, "where": the heading or quoted phrase, "fix": exactly what to do, "severity": "major" or "minor"}. "major" means it would hurt rankings, trust, accuracy or the brand if published. "minor" is polish. Return an EMPTY array when there is nothing major or minor worth fixing. Never invent a problem to reach a number. At most 5. Do not repeat problems the automatic checks already found, and do not re-list a previous problem you marked resolved.
 4. vs_competitors: 2 to 4 short statements on what the top-ranking articles cover or do that this draft does not, or where this draft is clearly stronger.
 
+5. schema_fix: judge the structured data above. The validator is mechanical; you decide whether anything is worth fixing. {"needed": false, "note": "one sentence on why it is fine"} when the schema is sound or the only findings are optional extras (for example a missing image or publisher on a small site). {"needed": true, "note": "what is wrong and what the fix does", "jsonld": [ ...complete corrected JSON-LD blocks... ]} when a real problem would stop search engines or AI assistants reading it correctly (invalid JSON, missing Article, no author or dates, a FAQ that is not on the page). Keep every correct value from the existing schema; take headline, description and FAQ text from the draft; never invent a person, date, image URL or publisher: leave a field out rather than guess it.
+
 Return only JSON:
-{"dimensions":[{"key":"human_voice","score":0,"note":""},{"key":"brand_fit","score":0,"note":""},{"key":"geo_fit","score":0,"note":""},{"key":"depth_and_originality","score":0,"note":""},{"key":"trust","score":0,"note":""}],"fix_check":[{"issue":"(copy the previous problem)","status":"resolved|partial|unresolved","note":""}],"strengths":[""],"gaps":[{"issue":"","where":"","fix":"","severity":"major|minor"}],"vs_competitors":[""]}
+{"dimensions":[{"key":"human_voice","score":0,"note":""},{"key":"brand_fit","score":0,"note":""},{"key":"geo_fit","score":0,"note":""},{"key":"depth_and_originality","score":0,"note":""},{"key":"trust","score":0,"note":""}],"fix_check":[{"issue":"(copy the previous problem)","status":"resolved|partial|unresolved","note":""}],"strengths":[""],"gaps":[{"issue":"","where":"","fix":"","severity":"major|minor"}],"vs_competitors":[""],"schema_fix":{"needed":false,"note":""}}

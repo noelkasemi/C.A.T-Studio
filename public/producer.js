@@ -37,6 +37,10 @@
     crawling: false,
     guidelinesDraft: null,
     guidelinesSaved: "",
+    auditUrl: "",
+    auditKeyword: "",
+    auditing: false,
+    blocked: null, // { ...reason from the server, retry } when a page couldn't be read
   };
 
   // ---------- small helpers ----------
@@ -46,7 +50,38 @@
   };
   const dateLong = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const num = (n) => Number(n || 0).toLocaleString();
-  const KIND_LABEL = { write: "Written", revise: "Revised", edit: "Edited" };
+  const KIND_LABEL = { write: "Written", revise: "Revised", edit: "Edited", audit: "Audited" };
+  const hostOfUrl = (u) => {
+    try {
+      const x = new URL(u);
+      return x.hostname.replace(/^www\./, "") + (x.pathname.length > 1 ? x.pathname.replace(/\/$/, "") : "");
+    } catch {
+      return u;
+    }
+  };
+
+  // What each part of the score measures. Shown on the header rows (as a tooltip) and in "How this score is made".
+  const PART_INFO = {
+    structure: { label: "Structure and GEO", color: "#6aa7ff", what: "How easy the page is for search engines and AI assistants to read and quote: direct answers, exact figures, sources, headings, tables, freshness and author." },
+    rules: { label: "Rules and SEO", color: "#b58cff", what: "Exact checks against our writing rules: banned AI phrases, heading lengths, keyword placement, sentence length, links and metadata. Repeatable to the point." },
+    editorial: { label: "Editor review", color: "#e0a458", what: "Claude reads it like a senior editor: human voice, brand fit, AI-answer readiness, depth and trust. A judgement, so it can move a few points between runs." },
+    schema: { label: "Schema", color: "#5fcf9a", what: "Whether the JSON-LD structured data is valid and complete for an article (headline, author, dates, FAQ). Checked by a local validator, then reviewed by Claude." },
+  };
+  /** The parts of one score with the weight each really had: old scores (no schema part) keep their old weights, and a part that was unavailable hands its weight on. */
+  function breakdown(score) {
+    const legacy = score.parts.schema === undefined;
+    const base = legacy ? P.state.weights.legacy : P.state.weights.current;
+    const live = Object.keys(base).filter((k) => score.parts[k] !== null && score.parts[k] !== undefined);
+    const total = live.reduce((a, k) => a + base[k], 0);
+    return Object.keys(PART_INFO)
+      .filter((k) => k in base)
+      .map((k) => {
+        const on = live.includes(k);
+        const weight = on ? (base[k] / total) * 100 : 0;
+        const value = on ? score.parts[k] : null;
+        return { key: k, ...PART_INFO[k], on, weight, value, points: on ? (value * weight) / 100 : 0 };
+      });
+  }
 
   function gauge(score, band) {
     const len = Math.PI * 70;
@@ -120,8 +155,8 @@
     P.pollTimer = null;
   }
 
-  function startPolling(job, title) {
-    P.job = { id: job.id, kind: job.kind, title, stages: job.stages };
+  function startPolling(job, title, openTab) {
+    P.job = { id: job.id, kind: job.kind, title, stages: job.stages, openTab };
     P.jobError = "";
     sessionStorage.setItem(JOB_KEY, JSON.stringify(P.job));
     render();
@@ -129,6 +164,7 @@
     const tick = async () => {
       try {
         const { job: j } = await api(`/api/producer/jobs/${P.job.id}`);
+        j.openTab = P.job && P.job.openTab;
         const el = document.getElementById("pr-loader");
         if (P.job) P.job.stage = j.stage;
         if (el) seoLoader.setStage(el, j.stage);
@@ -137,7 +173,7 @@
           sessionStorage.removeItem(JOB_KEY);
           P.job = null;
           await loadState(true);
-          await openArticle(j.articleId, j.versionId);
+          await openArticle(j.articleId, j.versionId, j.openTab || "read");
         } else if (j.status === "error") {
           stopPolling();
           sessionStorage.removeItem(JOB_KEY);
@@ -162,7 +198,7 @@
     if (P.job || P.pollTimer) return;
     try {
       const saved = JSON.parse(sessionStorage.getItem(JOB_KEY) || "null");
-      if (saved && saved.id) startPolling({ id: saved.id, kind: saved.kind, stages: saved.stages }, saved.title);
+      if (saved && saved.id) startPolling({ id: saved.id, kind: saved.kind, stages: saved.stages }, saved.title, saved.openTab);
     } catch {
       /* ignore */
     }
@@ -216,13 +252,56 @@
     }
   }
 
-  async function openArticle(articleId, versionId) {
+  /** Reads the live page first; if it can't be read the server answers with the reason and nothing runs or costs anything. */
+  async function runAudit(path, body, title, btn) {
+    P.jobError = "";
+    P.auditing = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Reading the page…";
+    }
+    try {
+      const res = await post(path, body);
+      if (res.blocked) {
+        P.blocked = { ...res.blocked, retry: () => runAudit(path, body, title) };
+        P.view = "blocked";
+        P.auditing = false;
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      P.auditing = false;
+      startPolling(res.job, title, "score");
+    } catch (err) {
+      P.auditing = false;
+      P.jobError = err.message;
+      render();
+    }
+  }
+
+  function startAudit() {
+    const url = (document.getElementById("pr-audit-url") || {}).value || "";
+    const keyword = (document.getElementById("pr-audit-kw") || {}).value || "";
+    P.auditUrl = url;
+    P.auditKeyword = keyword;
+    if (!url.trim()) {
+      P.jobError = "Paste the link to the article you want to audit.";
+      return render();
+    }
+    runAudit("/api/producer/audit", { url, keyword }, `Audit · ${hostOfUrl(/^https?:\/\//i.test(url.trim()) ? url.trim() : "https://" + url.trim())}`, document.getElementById("pr-audit-go"));
+  }
+
+  function startReaudit(btn) {
+    runAudit(`/api/producer/articles/${P.article.id}/reaudit`, {}, `Audit · ${hostOfUrl(P.article.sourceUrl)}`, btn);
+  }
+
+  async function openArticle(articleId, versionId, tab) {
     try {
       const { article } = await api(`/api/producer/articles/${articleId}`);
       P.article = article;
       P.versionId = versionId && article.versions.some((v) => v.id === versionId) ? versionId : article.versions[article.versions.length - 1].id;
       P.view = "article";
-      P.tab = "read";
+      P.tab = tab || "read";
       P.briefInfo = null;
       P.editing = false;
       P.showChanges = false;
@@ -249,6 +328,7 @@
       return;
     }
     if (P.job) return renderJob();
+    if (P.view === "blocked" && P.blocked) return renderBlocked();
     if (P.view === "article" && P.article) return renderArticleView();
     renderHome();
   }
@@ -263,6 +343,44 @@
     const el = document.getElementById("pr-loader");
     seoLoader.show(el, P.job.kind, { title: titles[P.job.kind], stages: P.job.stages });
     seoLoader.setStage(el, P.job.stage || 0);
+  }
+
+  // ---------- render: a page that couldn't be read ----------
+  const BLOCK_ICON = {
+    login: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2"/>',
+    blocked: '<path d="M12 3 5 6v5c0 4.4 2.9 8 7 10 4.1-2 7-5.6 7-10V6z"/><path d="m9 9 6 6m0-6-6 6"/>',
+    not_found: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="m10 12 4 4m0-4-4 4"/>',
+    server: '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01M13 17h4"/>',
+    unreachable: '<path d="M9.5 14.5a4 4 0 0 1 0-5.6l2-2a4 4 0 0 1 5.6 5.6M14.5 9.5a4 4 0 0 1 0 5.6l-2 2a4 4 0 0 1-5.6-5.6"/><path d="m4 4 16 16"/>',
+    timeout: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 3h6"/>',
+    not_html: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 13h5M10 17h5"/>',
+    too_thin: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 14h5"/>',
+    bad_url: '<path d="M9.5 14.5a4 4 0 0 1 0-5.6l2-2a4 4 0 0 1 5.6 5.6M14.5 9.5a4 4 0 0 1 0 5.6l-2 2a4 4 0 0 1-5.6-5.6"/>',
+  };
+  function renderBlocked() {
+    const b = P.blocked;
+    root.innerHTML = `<div class="pr-blocked">
+      <div class="pr-blocked-card">
+        <div class="pr-blocked-icon"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BLOCK_ICON[b.code] || BLOCK_ICON.blocked}</svg></div>
+        <div class="pr-eyebrow">Audit stopped before it started</div>
+        <h2>${esc(b.title)}</h2>
+        <p class="pr-blocked-detail">${esc(b.detail)}</p>
+        <div class="pr-blocked-url"><span>${esc(b.url)}</span>${b.status ? `<em>HTTP ${esc(b.status)}</em>` : ""}</div>
+        <div class="pr-blocked-tips"><h4>What you can do</h4><ul>${b.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
+        <div class="pr-blocked-free"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg>Nothing was run. No Claude call, no search, no cost.</div>
+        <div class="pr-blocked-actions"><button type="button" class="geo-btn is-primary" id="pr-blocked-retry">Try again</button><button type="button" class="geo-btn" id="pr-blocked-back">Back</button></div>
+      </div></div>`;
+    document.getElementById("pr-blocked-retry").addEventListener("click", (e) => {
+      const retry = b.retry;
+      e.target.disabled = true;
+      e.target.textContent = "Reading the page…";
+      retry();
+    });
+    document.getElementById("pr-blocked-back").addEventListener("click", () => {
+      P.view = P.article ? "article" : "home";
+      P.blocked = null;
+      render();
+    });
   }
 
   // ---------- render: home ----------
@@ -290,8 +408,8 @@
       .map(
         (a) => `<button type="button" class="pr-article-row" data-open="${esc(a.id)}">
           ${a.score !== null ? miniRing(a.score) : `<span class="sc-ring"><b>–</b></span>`}
-          <span class="pr-article-main"><span class="pr-article-title">${esc(a.title)}</span>
-            <span class="pr-article-meta">${esc(a.primaryKeyword)} · ${a.versions} version${a.versions === 1 ? "" : "s"} · updated ${esc(ago(a.updatedAt))}</span></span>
+          <span class="pr-article-main"><span class="pr-article-title">${a.sourceUrl ? '<i class="pr-audit-tag">Audit</i>' : ""}${esc(a.title)}</span>
+            <span class="pr-article-meta">${esc(a.sourceUrl ? hostOfUrl(a.sourceUrl) : a.primaryKeyword)} · ${a.versions} version${a.versions === 1 ? "" : "s"} · updated ${esc(ago(a.updatedAt))}</span></span>
           <span class="pr-chevron">&rsaquo;</span></button>`,
       )
       .join("");
@@ -311,6 +429,15 @@
       ${P.jobError ? `<div class="pr-alert">${esc(P.jobError)}</div>` : ""}
       <div class="pr-grid">
         <div class="pr-col">
+          <div class="dash-card pr-card pr-audit">
+            <h3 class="pr-card-title">Audit a published article</h3>
+            <p class="pr-card-sub">Paste the link to one of your live articles. It gets the same score as a written article, plus a check of its schema (JSON-LD). Then Claude can revise it. If the page can't be read, nothing runs and nothing is spent.</p>
+            <div class="pr-audit-form">
+              <input id="pr-audit-url" class="pr-input" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.yoursite.com/blog/your-article" value="${esc(P.auditUrl)}" />
+              <input id="pr-audit-kw" class="pr-input pr-input-kw" type="text" autocomplete="off" maxlength="120" placeholder="Main keyword (optional)" value="${esc(P.auditKeyword)}" />
+              <button type="button" class="geo-btn is-primary" id="pr-audit-go" ${P.auditing ? "disabled" : ""}>Audit this article</button>
+            </div>
+          </div>
           <div class="dash-card pr-card">
             <h3 class="pr-card-title">Briefs ready to write</h3>
             <p class="pr-card-sub">Every brief you build in the Article Planner is saved here.</p>
@@ -356,6 +483,11 @@
         loadState(true);
       }),
     );
+    const auditGo = document.getElementById("pr-audit-go");
+    if (auditGo) {
+      auditGo.addEventListener("click", startAudit);
+      root.querySelectorAll("#pr-audit-url, #pr-audit-kw").forEach((i) => i.addEventListener("keydown", (e) => e.key === "Enter" && startAudit()));
+    }
     const planner = document.getElementById("pr-go-planner");
     if (planner) planner.addEventListener("click", () => window.openSeoTab("generator"));
     const ta = document.getElementById("pr-guidelines");
@@ -406,6 +538,7 @@
     const out = [];
     for (const r of score.rules) if (r.value < 0.8 && r.key !== "markers") out.push({ source: "Rules", issue: r.label, detail: r.detail, fix: r.advice, items: r.items, weight: r.weight * (1 - r.value) });
     for (const c of score.structure.gaps.filter((x) => x.key !== "search")) out.push({ source: "Structure", issue: c.label, detail: c.detail, fix: c.advice, items: [], weight: c.weight * (1 - c.value) });
+    for (const i of ((score.schema && score.schema.issues) || []).filter((x) => x.fixable)) out.push({ source: "Schema", issue: "Structured data: " + i.message, detail: "", fix: i.fix, items: [], weight: i.severity === "error" ? 6 : 2 });
     for (const g of ((score.editorial && score.editorial.gaps) || []).filter((x) => x.severity !== "minor")) out.push({ source: "Editor", issue: g.issue, detail: g.where, fix: g.fix, items: [], weight: 10 });
     return out.sort((a, b) => b.weight - a.weight);
   }
@@ -439,15 +572,17 @@
             <select id="pr-version" class="pr-select" aria-label="Version">${a.versions
               .map((x, i) => `<option value="${esc(x.id)}" ${x.id === P.versionId ? "selected" : ""}>v${i + 1} · ${KIND_LABEL[x.kind]}${x.score ? ` · ${x.score.overall}` : ""}</option>`)
               .join("")}</select>
+            ${a.sourceUrl ? '<button type="button" class="geo-btn is-small" id="pr-reaudit" title="Read the live page again and score it as a new version">Re-audit live page</button>' : ""}
             <button type="button" class="geo-btn is-small" id="pr-copy">Copy for CMS</button>
             <button type="button" class="geo-btn is-small" id="pr-copy-md">Copy Markdown</button>
             <button type="button" class="geo-btn is-small" id="pr-dl-md">.md</button>
             <button type="button" class="geo-btn is-small" id="pr-dl-html">.html</button>
+            ${a.sourceUrl ? '<button type="button" class="geo-btn is-small is-ghost" id="pr-del-audit" title="Delete this audit and all its versions">Delete</button>' : ""}
           </div>
         </div>
         <div class="pr-ahead-main">
           <div class="pr-ahead-title">
-            <div class="pr-ahead-kw"><span class="pr-pill">${esc(a.primaryKeyword)}</span><span class="pr-dim">${esc(KIND_LABEL[v.kind])} ${esc(ago(v.createdAt))}</span></div>
+            <div class="pr-ahead-kw"><span class="pr-pill">${esc(a.primaryKeyword)}</span><span class="pr-dim">${esc(KIND_LABEL[v.kind])} ${esc(ago(v.createdAt))}</span>${a.sourceUrl ? `<a class="pr-source" href="${esc(a.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(hostOfUrl(a.sourceUrl))} &#8599;</a>` : ""}</div>
             <h2>${esc(h1)}</h2>
             <div class="pr-facts"><span><b>${num(words)}</b> words</span><span><b>${readMins(words)}</b> min read</span><span><b>${internalLinkCount(v.body)}</b> internal links</span>${v.instruction ? `<span class="pr-note">Your note: “${esc(v.instruction)}”</span>` : ""}</div>
           </div>
@@ -471,10 +606,12 @@
   function scoreBadge(score, prev) {
     const band = bandOf(score.overall);
     const delta = prev && prev.score ? score.overall - prev.score.overall : null;
-    const part = (label, value) => `<div class="pr-mini"><div class="pr-mini-top"><span>${label}</span><b>${value === null ? "n/a" : value}</b></div>${value === null ? "" : bar(value / 100)}</div>`;
+    const parts = breakdown(score);
+    const part = (p) => `<div class="pr-mini" title="${esc(p.what)}"><div class="pr-mini-top"><span>${p.label}<em class="pr-w">${p.on ? Math.round(p.weight) + "%" : "off"}</em></span><b>${p.on ? p.value : "n/a"}</b></div>${p.on ? bar(p.value / 100) : ""}</div>`;
+    const formula = parts.filter((p) => p.on).map((p) => `${p.label} ${p.value} x ${Math.round(p.weight)}%`).join("  +  ");
     return `<div class="pr-ahead-score">
-      <div class="sc-gauge-wrap">${gauge(score.overall, band)}<div class="sc-band" style="--c:${BAND[band].color}">${BAND[band].label}</div>${delta !== null ? `<div class="pr-delta ${delta >= 0 ? "is-up" : "is-down"}">${delta >= 0 ? "+" : ""}${delta} since v${P.article.versions.indexOf(prev) + 1}</div>` : ""}</div>
-      <div class="pr-minis">${part("Structure and GEO", score.parts.structure)}${part("Rules and SEO", score.parts.rules)}${part("Editor review", score.parts.editorial)}${headerReport()}</div>
+      <div class="sc-gauge-wrap" title="${esc("Overall = " + formula)}">${gauge(score.overall, band)}<div class="sc-band" style="--c:${BAND[band].color}">${BAND[band].label}</div>${delta !== null ? `<div class="pr-delta ${delta >= 0 ? "is-up" : "is-down"}">${delta >= 0 ? "+" : ""}${delta} since v${P.article.versions.indexOf(prev) + 1}</div>` : ""}</div>
+      <div class="pr-minis">${parts.map(part).join("")}<button type="button" class="pr-reportline pr-howline" data-goto="score" title="Open the full breakdown">How this score is made &rsaquo;</button>${headerReport()}</div>
     </div>`;
   }
 
@@ -498,7 +635,7 @@
     return `<div class="pr-report">
       <div class="pr-report-head"><h3>What this revision changed</h3><span>v${idx} &rarr; v${idx + 1}</span></div>
       <p class="pr-report-sum">${esc(r.summary)}</p>
-      <div class="pr-rep-nums">${chip("Overall", [r.overallBefore, r.overallAfter])}${chip("Structure", r.parts.structure)}${chip("Rules", r.parts.rules)}${chip("Editor", r.parts.editorial)}</div>
+      <div class="pr-rep-nums">${chip("Overall", [r.overallBefore, r.overallAfter])}${chip("Structure", r.parts.structure)}${chip("Rules", r.parts.rules)}${chip("Editor", r.parts.editorial)}${chip("Schema", r.parts.schema || [null, null])}</div>
       <div class="pr-two-col pr-rep-cols">
         <div><h4>Problems flagged before</h4>${r.problems.length ? r.problems.map((p) => `<div class="pr-prob is-${p.status}"><span>${ICON[p.status]}</span><div><b>${esc(p.issue)}</b> <i class="pr-src">${p.source}</i><u>${WORD[p.status]}</u>${p.note ? `<em>${esc(p.note)}</em>` : ""}</div></div>`).join("") : '<p class="pr-muted">Nothing was flagged before this version.</p>'}</div>
         <div><h4>Checks that moved</h4>${r.improved.length || r.regressed.length ? r.regressed.map((m) => move(m, false)).join("") + r.improved.map((m) => move(m, true)).join("") : '<p class="pr-muted">No check moved by 5 points or more.</p>'}</div>
@@ -549,6 +686,7 @@
     const line = (icon, label, right, value, detail, items) =>
       `<div class="sc-line"><span class="sc-line-ico">${icon}</span><div class="sc-line-main"><div class="sc-line-top"><b>${esc(label)}</b><span>${right}</span></div>${bar(value)}<div class="sc-line-detail">${esc(detail)}</div>${items && items.length ? `<ul class="pr-items">${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}</div></div>`;
     return `<div class="pr-score-page">
+      ${compositionCard(score)}
       ${reportCard(v)}
       <p class="sc-note">An estimate against our SEO and GEO rules and the pages ranking today. It doesn't predict rankings, and a person should still read the article before it is published. The editor part is a model's judgement and can move a few points between runs; the rule and structure checks are exact.</p>
       <div class="pr-two-col">
@@ -558,11 +696,60 @@
         }${polishGaps(score).length ? `<h5 class="pr-polish-title">Polish, optional (${polishGaps(score).length})</h5>${polishGaps(score).map((g) => `<div class="sc-pt">${checkIcon(0.5)}<span><b>${esc(g.issue)}</b>${g.where ? ` ${esc(g.where)}.` : ""}<em>${esc(g.fix)}</em></span></div>`).join("")}` : ""}</div>
       </div>
       ${compareBlock(score)}
+      ${schemaSection(score)}
       ${score.editorial ? `<div class="pr-section"><h3>Editor review</h3><div class="pr-dims">${score.editorial.dimensions.map((d) => `<div class="pr-dim-card"><div class="pr-dim-top"><b>${esc(d.label)}</b>${miniRing(d.score)}</div><p>${esc(d.note)}</p></div>`).join("")}</div></div>` : ""}
       <div class="pr-two-col pr-checks">
         <div class="pr-section"><h3>Rule checks</h3>${score.rules.map((r) => line(checkIcon(r.value), r.label, `${Math.round(r.value * 100)}%`, r.value, r.detail, r.items)).join("")}</div>
         <div class="pr-section"><h3>Structure and GEO</h3>${score.structure.components.filter((c) => c.key !== "search").map((c) => line(checkIcon(c.value), c.label, `${c.points}/${c.weight}`, c.value, c.detail)).join("")}</div>
       </div>
+    </div>`;
+  }
+
+  /** The always-visible answer to "what is this number made of": a bar split by weight, and each part's contribution. */
+  function compositionCard(score) {
+    const parts = breakdown(score);
+    const legacy = score.parts.schema === undefined;
+    const off = parts.filter((p) => !p.on);
+    return `<div class="pr-section pr-comp">
+      <h3>How this score is made</h3>
+      <p class="pr-muted">The overall score is a weighted average of ${parts.filter((p) => p.on).length} separate checks. The bar is split by weight, and the coloured part shows how much of that weight this article earned.</p>
+      <div class="pr-stack" role="img" aria-label="Score composition">${parts
+        .filter((p) => p.on)
+        .map((p) => `<div class="pr-seg" style="width:${p.weight}%" title="${esc(p.label + ": " + p.value + " out of 100, weight " + Math.round(p.weight) + "%")}"><i style="width:${p.value}%;background:${p.color}"></i><span>${Math.round(p.weight)}%</span></div>`)
+        .join("")}</div>
+      <div class="pr-comp-rows">${parts
+        .map((p) => `<div class="pr-comp-row${p.on ? "" : " is-off"}"><span class="pr-dot" style="background:${p.color}"></span><div><div class="pr-comp-top"><b>${p.label}</b><span>${p.on ? `${p.value} &times; ${Math.round(p.weight)}% = <strong>${p.points.toFixed(1)}</strong> of ${Math.round(p.weight)} points` : "not available for this score"}</span></div><p>${esc(p.what)}</p></div></div>`)
+        .join("")}</div>
+      <div class="pr-comp-total">Overall <b>${score.overall}</b> = ${parts.filter((p) => p.on).map((p) => p.points.toFixed(1)).join(" + ")}</div>
+      ${legacy ? '<p class="pr-muted">This version was scored before the schema check existed, so it uses the older weights (Structure 35, Rules 35, Editor 30). New scores include Schema.</p>' : ""}
+      ${off.length && !legacy ? `<p class="pr-muted">${off.map((p) => p.label).join(", ")} wasn't available for this run, so its weight was shared between the other parts.</p>` : ""}
+    </div>`;
+  }
+
+  /** Validator findings plus Claude's verdict: fix it (with corrected JSON-LD) or leave it. */
+  function schemaSection(score) {
+    const sc = score.schema;
+    if (!sc) return `<div class="pr-section"><h3>Structured data (schema)</h3><p class="pr-muted">This version was scored before the schema validator existed. Re-score it to add the check.</p></div>`;
+    const fix = score.editorial && score.editorial.schemaFix;
+    const verdict = !score.editorial
+      ? `<div class="pr-verdict is-wait"><b>Claude's review wasn't available for this run.</b><span>The validator's findings above still count toward the score.</span></div>`
+      : !fix
+        ? ""
+        : fix.needed
+          ? `<div class="pr-verdict is-fix"><b>Claude suggests fixing the schema</b><span>${esc(fix.note)}</span>${
+              fix.jsonld
+                ? `<div class="pr-field-head"><b>Corrected JSON-LD</b><button type="button" class="pr-copy-btn" data-copy="pr-f-schemafix">Copy</button></div><pre class="pr-code" id="pr-f-schemafix">${esc('<script type="application/ld+json">\n' + fix.jsonld + "\n</script>")}</pre>`
+                : '<span class="pr-muted">It could not produce a safe corrected block; follow the fixes listed above.</span>'
+            }</div>`
+          : `<div class="pr-verdict is-ok"><b>Claude says the schema is fine as it is</b><span>${esc(fix.note)}</span></div>`;
+    const list = sc.issues.length
+      ? sc.issues.map((i) => `<div class="pr-schema-issue is-${i.severity}"><span>${checkIcon(i.severity === "error" ? 0 : 0.5)}</span><div><b>${esc(i.message)}</b><em>${esc(i.fix)}</em></div></div>`).join("")
+      : `<p class="pr-muted">The validator found no problems.</p>`;
+    return `<div class="pr-section pr-schema">
+      <div class="pr-schema-head"><h3>Structured data (schema)</h3>${miniRing(sc.score)}</div>
+      <p class="pr-muted">${sc.blocks ? `${sc.blocks} JSON-LD block${sc.blocks === 1 ? "" : "s"} found: ${esc(sc.types.join(", ") || "no types")}.` : "No JSON-LD found on the page."}</p>
+      ${list}${verdict}
+      ${sc.raw ? `<details class="pr-raw"><summary>Show the JSON-LD that was checked</summary><pre class="pr-code">${esc(sc.raw)}</pre></details>` : ""}
     </div>`;
   }
 
@@ -592,6 +779,7 @@
       <div class="dash-card pr-card pr-revise">
         <h3 class="pr-card-title">Revise this article</h3>
         <p class="pr-card-sub">${gaps.length ? `Claude fixes the ${gaps.length} problem${gaps.length === 1 ? "" : "s"} listed on the right, then scores the result again.` : "No problems were found. You can still ask for a specific change."}${needs ? ` ${needs} fact${needs === 1 ? "" : "s"} still need${needs === 1 ? "s" : ""} a sourced figure: use "Needs your input" to search for ${needs === 1 ? "it" : "them"}.` : ""}</p>
+        ${P.article.sourceUrl ? '<p class="pr-audit-note">This article was read from your live page. Revising writes an improved version here; publish it on your site, then use <b>Re-audit live page</b> to check what is live. Revised versions are scored with the schema the Producer generates for export.</p>' : ""}
         <label class="pr-label" for="pr-instruction">Anything specific? <span class="pr-opt">optional</span></label>
         <textarea id="pr-instruction" class="pr-textarea" rows="4" maxlength="${INSTRUCTION_MAX}" placeholder="One or two short, clear sentences. Example: make the intro shorter and add a worked example in section 3."></textarea>
         <div class="pr-row"><span class="pr-hint">Keep it short and very clear. Long or vague notes get vague results.</span><span class="pr-count" id="pr-count">0/${INSTRUCTION_MAX}</span></div>
@@ -618,7 +806,7 @@
       ${field("Meta description", m.metaDescription, len(m.metaDescription || "", 140, 155), "pr-f-desc")}
       ${field("URL slug", m.slug, `<span class="pr-len ${m.slug && m.slug.length < 60 ? "is-ok" : "is-off"}">${(m.slug || "").length} chars · under 60</span>`, "pr-f-slug")}
       ${(m.altText || []).length ? field("Image alt text", m.altText.join("\n"), "", "pr-f-alt") : ""}
-      <div class="pr-field pr-span"><div class="pr-field-head"><b>Structured data (JSON-LD)</b><button type="button" class="pr-copy-btn" data-copy="pr-f-jsonld">Copy</button></div>
+      <div class="pr-field pr-span"><div class="pr-field-head"><b>${v.kind === "audit" ? "Structured data found on the live page" : "Structured data (JSON-LD)"}</b><button type="button" class="pr-copy-btn" data-copy="pr-f-jsonld">Copy</button></div>
         <pre class="pr-code" id="pr-f-jsonld">Loading…</pre></div></div>`;
   }
 
@@ -715,6 +903,10 @@
     if (P.tab === "read" && !P.editing) renderArticleBody(v, prev);
     if (P.tab === "meta") {
       const el = document.getElementById("pr-f-jsonld");
+      if (v.kind === "audit") {
+        if (el) el.textContent = (v.score && v.score.schema && v.score.schema.raw) || "No JSON-LD was found on the live page.";
+        return;
+      }
       try {
         const ex = await api(`/api/producer/articles/${P.article.id}/export/${v.id}`);
         if (el) el.textContent = ex.jsonLd.map((n) => `<script type="application/ld+json">\n${JSON.stringify(n, null, 2)}\n</script>`).join("\n\n");
@@ -803,6 +995,14 @@
     on("pr-rescore", startRescore);
     on("pr-rescore2", startRescore);
     on("pr-find-facts", startFindFacts);
+    on("pr-reaudit", (e) => startReaudit(e.target));
+    on("pr-del-audit", async () => {
+      if (!window.confirm("Delete this audit and all its versions?")) return;
+      await api(`/api/producer/articles/${P.article.id}`, { method: "DELETE" });
+      P.view = "home";
+      P.article = null;
+      loadState(true);
+    });
     on("pr-revise-btn", startRevise);
 
     const exportData = () => api(`/api/producer/articles/${P.article.id}/export/${v.id}`);

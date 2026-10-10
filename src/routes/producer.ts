@@ -8,12 +8,14 @@ import type { Client } from "../clients/types.js";
 import { articleStore, type ArticleVersion, type SavedBrief } from "../article/articleStore.js";
 import { getCachedBlogIndex, pickLinkCandidates, refreshBlogIndex, siteOrigin, type BlogIndex } from "../article/blogCrawler.js";
 import { fetchRankingArticles, type RankingArticle } from "../article/competitorArticles.js";
-import { buildScore, collectGaps, prepareDraft, type ArticleScore } from "../article/scoring.js";
+import { buildScore, collectGaps, prepareDraft, LEGACY_WEIGHTS, WEIGHTS, type ArticleScore } from "../article/scoring.js";
 import { buildReport } from "../article/revisionReport.js";
 import { judgeArticle, reviseArticle, ruleSummaryFor, writeArticle, WRITER_EFFORT, WRITER_MODEL, type AgentContext } from "../article/articleAgent.js";
 import { formatDraft, markdownToHtml, parseDraft, type ArticleMeta, type ParsedDraft } from "../article/markdown.js";
 import { extractNeeds, extraFactsBlock, researchGaps } from "../article/gapResearch.js";
 import { normalizeUrl } from "../article/ruleChecks.js";
+import { loadArticlePage, type ExtractedPage } from "../article/pageExtract.js";
+import { schemaSummaryFor } from "../article/schemaCheck.js";
 import { getOwnDomain } from "./seo.js";
 
 export const producerRouter = Router();
@@ -148,12 +150,12 @@ function flaggedProblems(prev: ArticleScore | null | undefined): string[] {
   return collectGaps(prev).filter((g) => g.source === "editorial").map((g) => `${g.issue}. Wanted: ${g.fix}`);
 }
 
-async function scoreDraft(b: Built, draft: ParsedDraft, advance?: (n: number) => void, stages?: { rules: number; editorial: number; final: number }, previous?: ArticleScore | null): Promise<ArticleScore> {
-  const input = { meta: draft.meta, body: draft.body, primaryKeyword: b.ctx.brief.primaryKeyword, siteUrl: b.siteUrl, siteHost: b.siteHost, knownInternalUrls: b.known, competitors: b.ctx.competitors };
+async function scoreDraft(b: Built, draft: ParsedDraft, advance?: (n: number) => void, stages?: { rules: number; editorial: number; final: number }, previous?: ArticleScore | null, page?: { html: string; url: string }): Promise<ArticleScore> {
+  const input = { page, meta: draft.meta, body: draft.body, primaryKeyword: b.ctx.brief.primaryKeyword, siteUrl: b.siteUrl, siteHost: b.siteHost, knownInternalUrls: b.known, competitors: b.ctx.competitors };
   advance?.(stages?.rules ?? 0);
   const prelim = buildScore({ ...input, editorial: null });
   advance?.(stages?.editorial ?? 0);
-  const editorial = await judgeArticle(b.ctx, draft, ruleSummaryFor(prelim), flaggedProblems(previous));
+  const editorial = await judgeArticle(b.ctx, draft, ruleSummaryFor(prelim), flaggedProblems(previous), schemaSummaryFor(prelim.schema));
   advance?.(stages?.final ?? 0);
   return buildScore({ ...input, editorial });
 }
@@ -171,10 +173,11 @@ producerRouter.get("/api/producer/state", async (_req, res) => {
       ok: true,
       client: { id: client.id, name: client.name, website: client.website ?? "" },
       model: { name: WRITER_MODEL, effort: WRITER_EFFORT },
-      briefs: briefs.map((b) => ({ id: b.id, title: b.title, primaryKeyword: b.primaryKeyword, createdAt: b.createdAt, articleCount: articles.filter((a) => a.briefId === b.id).length })),
+      weights: { current: WEIGHTS, legacy: LEGACY_WEIGHTS },
+      briefs: briefs.filter((b) => b.kind !== "audit").map((b) => ({ id: b.id, title: b.title, primaryKeyword: b.primaryKeyword, createdAt: b.createdAt, articleCount: articles.filter((a) => a.briefId === b.id).length })),
       articles: articles.map((a) => {
         const last = a.versions[a.versions.length - 1];
-        return { id: a.id, briefId: a.briefId, title: a.title, primaryKeyword: a.primaryKeyword, createdAt: a.createdAt, versions: a.versions.length, score: last?.score?.overall ?? null, updatedAt: last?.createdAt ?? a.createdAt };
+        return { id: a.id, briefId: a.briefId, title: a.title, primaryKeyword: a.primaryKeyword, sourceUrl: a.sourceUrl ?? null, createdAt: a.createdAt, versions: a.versions.length, score: last?.score?.overall ?? null, updatedAt: last?.createdAt ?? a.createdAt };
       }),
       articleGuidelines: { content: latestArticleGuidelines(client), versions: guidelines.length, updatedAt: guidelines.at(-1)?.createdAt ?? null },
       blogIndex: index ? { crawledAt: index.crawledAt, source: index.source, count: index.pages.length } : null,
@@ -358,6 +361,56 @@ producerRouter.post("/api/producer/articles/:id/find-facts", async (req, res) =>
   res.json({ ok: true, job: publicJob(job) });
 });
 
+// ---------------- audit a published article ----------------
+
+const AUDIT_STAGES = ["Checking the blog for internal links", "Reading the top-ranking articles", "Running the rule checks and schema validator", "Editorial review", "Final score"];
+
+const auditBriefMarkdown = (url: string, keyword: string) =>
+  `This is an AUDIT of an article already published at ${url}. It was not written from a brief. Revise it in place: keep its topic, argument, facts and their sources, and whatever structure already works. Fix only what the problem list asks for, and keep every existing figure that has a source. Target keyword: ${keyword}.`;
+
+/**
+ * Reads the live page FIRST, inside the request itself. If it cannot be read (login, bot block, 404, JavaScript-only page...)
+ * the answer is a `blocked` explanation and nothing else runs: no job, no competitor search, no Claude call.
+ */
+producerRouter.post("/api/producer/audit", async (req, res) => {
+  const url = typeof req.body?.url === "string" ? req.body.url : "";
+  const loaded = await loadArticlePage(url);
+  if (!loaded.ok) return res.json({ ok: true, blocked: loaded.blocked });
+  const page = loaded.page;
+  const client = await getActiveClient();
+  const keyword = (typeof req.body?.keyword === "string" ? req.body.keyword.trim().slice(0, 120) : "") || page.h1;
+  const stand: SavedBrief = { id: "audit", title: page.h1, primaryKeyword: keyword, markdown: auditBriefMarkdown(page.url, keyword), dossier: null, competitorVerdict: "", keywordPool: [], aeoPrompts: [], kind: "audit", createdAt: new Date().toISOString() };
+  const job = startJob(client.id, "score", AUDIT_STAGES, async (advance) => {
+    const built = await buildContext(client, stand, advance, { index: 0, competitors: 1 });
+    const score = await scoreDraft(built, { meta: page.meta, body: page.body }, advance, { rules: 2, editorial: 3, final: 4 }, null, { html: page.html, url: page.url });
+    const { id: _id, createdAt: _at, ...rest } = stand;
+    const brief = await articleStore.saveBrief(client.id, rest);
+    const article = await articleStore.createArticle(client.id, { briefId: brief.id, title: page.h1, primaryKeyword: keyword, sourceUrl: page.url }, { kind: "audit", meta: page.meta, body: page.body, score });
+    return { articleId: article.id, versionId: article.versions[0].id };
+  });
+  res.json({ ok: true, job: publicJob(job) });
+});
+
+/** Audit the live page again (after the changes were published) and add the result as a new version. */
+producerRouter.post("/api/producer/articles/:id/reaudit", async (req, res) => {
+  const client = await getActiveClient();
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  if (!article?.sourceUrl) return bad(res, "This article was not audited from a live page.", 404);
+  const brief = await articleStore.getBrief(client.id, article.briefId);
+  if (!brief) return bad(res, "The audit record was deleted.", 404);
+  const loaded = await loadArticlePage(article.sourceUrl);
+  if (!loaded.ok) return res.json({ ok: true, blocked: loaded.blocked });
+  const page: ExtractedPage = loaded.page;
+  const prev = article.versions[article.versions.length - 1];
+  const job = startJob(client.id, "score", AUDIT_STAGES, async (advance) => {
+    const built = await buildContext(client, brief, advance, { index: 0, competitors: 1 });
+    const score = await scoreDraft(built, { meta: page.meta, body: page.body }, advance, { rules: 2, editorial: 3, final: 4 }, prev.score, { html: page.html, url: page.url });
+    const v = await articleStore.addVersion(client.id, article.id, { kind: "audit", meta: page.meta, body: page.body, score, ...(prev.score ? { report: buildReport(prev.score, score) } : {}) });
+    return { articleId: article.id, versionId: v.id };
+  });
+  res.json({ ok: true, job: publicJob(job) });
+});
+
 producerRouter.get("/api/producer/jobs/:id", (req, res) => {
   const job = jobs.get(req.params.id);
   if (!job) return bad(res, "Job not found (the server may have restarted).", 404);
@@ -375,7 +428,11 @@ producerRouter.get("/api/producer/articles/:id", async (req, res) => {
 
 producerRouter.delete("/api/producer/articles/:id", async (req, res) => {
   const client = await getActiveClient();
-  await articleStore.deleteArticle(client.id, req.params.id);
+  const article = await articleStore.getArticle(client.id, req.params.id);
+  // An audit owns its stand-in brief: removing the brief removes the article with it.
+  const brief = article ? await articleStore.getBrief(client.id, article.briefId) : undefined;
+  if (brief?.kind === "audit") await articleStore.deleteBrief(client.id, brief.id);
+  else await articleStore.deleteArticle(client.id, req.params.id);
   res.json({ ok: true });
 });
 

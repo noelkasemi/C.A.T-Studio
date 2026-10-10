@@ -1,6 +1,7 @@
 // Deterministic checks of a draft against the SEO content rules and banned language. No model involved, so they are
 // free, instant and repeatable. Each check returns a 0-1 value; scoring.ts weighs them. Pure functions.
 import { countWords, extractHeadings, extractLinks, markdownToText, type ArticleMeta } from "./markdown.js";
+import { ANCHOR_MAX_WORDS, ANCHOR_MIN_WORDS, SIGNPOST_RE } from "./anchorRules.js";
 
 export type RuleCheck = {
   key: string;
@@ -236,14 +237,19 @@ export function runRuleChecks(input: RuleInput): RuleCheck[] {
     items: [...unknown.map((l) => `Not in the blog library: ${l.href}`), ...badAnchors.map((l) => `Weak anchor "${l.text}" -> ${l.href}`)].slice(0, 8),
   });
 
-  // --- anchor text: short and descriptive, never a whole sentence ---
-  const longAnchors = links.filter((l) => l.text.trim().split(/\s+/).length > 7 || l.text.trim().length > 70);
+  // --- anchor text: a short keyword phrase inside a sentence that stands on its own, never a whole clause or a signpost ---
+  const longAnchors = links.filter((l) => l.text.trim().split(/\s+/).length > ANCHOR_MAX_WORDS || l.text.trim().length > 70);
+  // A link introduced as something to read ("is available in our explainer on...") is signposting, even when the anchor itself is short.
+  const signposted = links.filter((l) => !longAnchors.includes(l) && body.split(/\r?\n/).some((line) => line.includes(`[${l.text}](`) && SIGNPOST_RE.test(line)));
+  const badLinks = [...longAnchors, ...signposted];
   add({
     key: "anchors", label: "Short, descriptive link anchors", weight: 6,
-    value: links.length ? clamp(1 - (longAnchors.length / links.length) * 1.5) : 1,
-    detail: links.length ? `${links.length - longAnchors.length} of ${links.length} link anchors are short (2-6 words)${longAnchors.length ? `; ${longAnchors.length} read as whole sentences` : ""}` : "No links to check",
-    advice: "Link only 2-6 words that name the target page, never a whole sentence or clause. Keep the rest of the sentence outside the link.",
-    items: longAnchors.slice(0, 6).map((l) => `"${l.text}"`),
+    value: links.length ? clamp(1 - (badLinks.length / links.length) * 1.5) : 1,
+    detail: links.length
+      ? `${links.length - badLinks.length} of ${links.length} links are a short keyword anchor in a self-standing sentence (${ANCHOR_MIN_WORDS}-${ANCHOR_MAX_WORDS} words)${longAnchors.length ? `; ${longAnchors.length} read as whole sentences` : ""}${signposted.length ? `; ${signposted.length} introduced as something to read` : ""}`
+      : "No links to check",
+    advice: `Link only ${ANCHOR_MIN_WORDS}-${ANCHOR_MAX_WORDS} words that name the target topic, never a whole sentence or clause. Write a sentence that makes its own point and let the anchor sit inside it. Never "available in our explainer", "see our guide" or "click here".`,
+    items: [...longAnchors.map((l) => `"${l.text}"`), ...signposted.map((l) => `Signposted: "${l.text}"`)].slice(0, 6),
   });
 
   // --- unfinished markers ---

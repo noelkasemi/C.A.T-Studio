@@ -29,6 +29,7 @@ import {
 import { getLastSiteAuditRun, recordSiteAuditRun, recordLastAuditIssues, isPartnerDomain } from "../seo/siteAuditState.js";
 import { getActiveClient } from "../clients/clientStore.js";
 import { articleBar, fetchRankingArticles } from "../article/competitorArticles.js";
+import { briefLinkWarning } from "../seo/briefLinkLint.js";
 
 export const seoRouter = Router();
 
@@ -675,7 +676,8 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
     // text rather than only shown as a UI-side notice.
     const start = result.resultText.indexOf("# Brief");
     const text = start > 0 ? result.resultText.slice(start) : result.resultText; // the model sometimes opens with chatter before the brief
-    const brief = usedFallbackData === true ? FALLBACK_BRIEF_WARNING + text : text;
+    // Same reasoning for the link check: if the model still slipped on an anchor, the note stays with the brief that has the problem.
+    const brief = (usedFallbackData === true ? FALLBACK_BRIEF_WARNING : "") + briefLinkWarning(text) + text;
 
     res.json({ ok: true, brief });
   } catch (err) {

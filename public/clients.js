@@ -89,7 +89,9 @@
         activateBtn.textContent = "Make active";
         activateBtn.addEventListener("click", async () => {
           await api(`/api/clients/${client.id}/activate`, "POST");
-          await reload();
+          // Every screen caches the active client when it loads, so reload the app (back on this tab) instead of patching each one.
+          try { sessionStorage.setItem("cat-view", "clients"); } catch {}
+          window.location.reload();
         });
         actions.appendChild(activateBtn);
       }
@@ -207,7 +209,7 @@
     return `${state.platform} — connects once ${state.platform} login is wired in next`;
   }
 
-  els.platformButtons.addEventListener("click", (e) => {
+  els.platformButtons.addEventListener("click", async (e) => {
     const btn = e.target.closest(".clients-platform-btn");
     if (!btn || btn.disabled || !formState) return;
 
@@ -218,6 +220,7 @@
     // attach the login to), stay as a plain selection for now.
     const authorizeUrl = LIVE_OAUTH_PLATFORMS[btn.dataset.platform];
     if (authorizeUrl && formState.mode === "edit" && formState.clientId) {
+      if (btn.dataset.platform === "Kit" && !(await window.promptKitApiKey(formState.clientId))) return;
       window.location.href = `${authorizeUrl}?clientId=${encodeURIComponent(formState.clientId)}`;
       return;
     }

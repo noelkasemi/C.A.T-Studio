@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { buildKitAuthorizeUrl, exchangeCodeForTokens } from "../kit/kitOAuth.js";
-import { getCurrentAccount } from "../kit/kitApiClient.js";
+import { API_KEY_PREFIX, getCurrentAccount } from "../kit/kitApiClient.js";
 import { getClient, saveKitConnection } from "../clients/clientStore.js";
 import { KIT_OAUTH_CALLBACK_PATH } from "../kit/oauthConfig.js";
 
@@ -46,5 +46,23 @@ kitOAuthRouter.get(KIT_OAUTH_CALLBACK_PATH, async (req, res) => {
     console.error("[kit-oauth-callback]", err);
     const message = err instanceof Error ? err.message : "Unknown error";
     res.redirect(`/?kitConnectError=${encodeURIComponent(message)}`);
+  }
+});
+
+/** Alternative to OAuth: connect a client with a pasted Kit API key (Kit → Settings → Developer → API Keys). */
+kitOAuthRouter.post("/api/kit/api-key", async (req, res) => {
+  const clientId = typeof req.body?.clientId === "string" ? req.body.clientId : "";
+  const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+  if (!clientId || !apiKey || !(await getClient(clientId))) {
+    res.status(400).json({ error: "Missing client or API key." });
+    return;
+  }
+  try {
+    const account = await getCurrentAccount(API_KEY_PREFIX + apiKey);
+    // ponytail: far-future expiry; API keys don't expire, Kit just rejects a revoked one.
+    await saveKitConnection(clientId, { accessToken: apiKey, refreshToken: "", expiresAt: "9999-12-31T00:00:00.000Z", apiKey: true }, account.account.name);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Kit rejected that API key." });
   }
 });

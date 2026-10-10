@@ -24,8 +24,12 @@ FACTS AND SOURCES
 - Do not hyperlink external sources unless the content needs it. Name them in text instead.
 
 LINKS
-- Internal links use only contextual anchors: descriptive text that names what the target page covers. The sentence before the anchor sets up the topic so the link reads as the next natural step.
+- Internal links use contextual anchors only. The anchor is 3 to 7 words: a natural keyword phrase that names the target topic, such as "sourdough starter culture". It is never a page title, never a whole clause, and never a question or a "how to" phrase copied from a heading.
+- The anchor must match what the target page is about: a reader who sees only the anchor should be able to guess what the page covers. Pick the link whose topic the sentence is actually about, and never use an anchor for a different topic than the page it points to.
+- The anchor sits inside a sentence that makes its own point. State the claim first, then let the anchor appear as an ordinary noun phrase within it. Delete the link and the sentence must still read as a complete, useful sentence.
 - Banned anchors: "click here", "read more", "see this", "learn more", "read our article", "our article covers this", "this page", "here".
+- Banned signposting, in the anchor or in the sentence around it: "our explainer", "our article", "our guide", "our post", "is available in", "available in our", "see our", "view our", "check out", "read our", "find out more", "for more information", "a deeper breakdown". The link is never introduced as something to go and read; it is simply a word group in the sentence that happens to link.
+- Example. Bad: "A deeper breakdown of this is available in our explainer on how a sourdough starter differs from commercial yeast." Good: "A sourdough starter culture rises more slowly than commercial yeast, so the dough needs about twice as long to proof." (anchor: "sourdough starter culture")
 
 TONE AND LANGUAGE
 - Objective, balanced, neutral tone that reads like a peer-reviewed journal summary or a government explainer, not sales copy. State trade-offs and limits. No hype, no superlatives, no urgency, no marketing filler.

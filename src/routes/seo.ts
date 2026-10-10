@@ -10,9 +10,7 @@ import {
   fetchMatchKeywords,
   fetchKeywordOverview,
   fetchIndustryPrompts,
-  fetchSerpAnalysis,
   fetchDomainOverview,
-  fetchPageOverview,
   UbersuggestQuotaExhaustedError,
   type MatchKeywordResult,
 } from "../seo/ubersuggestCli.js";
@@ -30,6 +28,8 @@ import {
 } from "../seo/siteAuditCli.js";
 import { getLastSiteAuditRun, recordSiteAuditRun, recordLastAuditIssues, isPartnerDomain } from "../seo/siteAuditState.js";
 import { getActiveClient } from "../clients/clientStore.js";
+import { articleBar, fetchRankingArticles } from "../article/competitorArticles.js";
+import { briefLinkWarning } from "../seo/briefLinkLint.js";
 
 export const seoRouter = Router();
 
@@ -488,7 +488,8 @@ seoRouter.post("/api/seo/prompts", async (req, res) => {
   }
 });
 
-// --- Section 5: competitor snapshot ---
+// --- Section 5: article competitors. The pages that rank for the keyword, whoever publishes them: each one is
+// fetched and measured (no model), then one short Claude call turns the numbers into "the bar to beat". ---
 seoRouter.post("/api/seo/competitors", async (req, res) => {
   const { keyword } = req.body ?? {};
   if (!keyword || typeof keyword !== "string") {
@@ -498,81 +499,54 @@ seoRouter.post("/api/seo/competitors", async (req, res) => {
   try {
     const activeClient = await getActiveClient();
     const ownDomain = await getOwnDomain();
-    const [template, serpResults, domainOverview] = await Promise.all([
-      readFile(path.join(PROMPTS_DIR, "competitor-gap-analysis.md"), "utf8"),
-      fetchSerpAnalysis(keyword),
-      fetchDomainOverview(ownDomain),
+    const [template, results] = await Promise.all([
+      readFile(path.join(PROMPTS_DIR, "competitor-article-analysis.md"), "utf8"),
+      fetchRankingArticles(keyword, { limit: 10, ownDomain }),
     ]);
+    const bar = articleBar(results);
 
-    const top10 = serpResults.slice(0, 10);
-    const ownAuthority = Number(domainOverview.domainAuthority ?? FALLBACK_OWN_AUTHORITY);
-    const authorities = top10.map((r) => Number(r.domainAuthority ?? 0)).filter((n) => n > 0);
-    const sortedAuth = [...authorities].sort((a, b) => a - b);
-    const medianAuthority =
-      sortedAuth.length === 0
-        ? 0
-        : sortedAuth.length % 2 === 1
-          ? sortedAuth[(sortedAuth.length - 1) / 2]
-          : (sortedAuth[sortedAuth.length / 2 - 1] + sortedAuth[sortedAuth.length / 2]) / 2;
+    const authorities = results.map((r) => r.authority ?? 0).filter((n) => n > 0).sort((a, b) => a - b);
+    const medianAuthority = authorities.length ? authorities[Math.floor((authorities.length - 1) / 2)] : 0;
 
-    // Realistic peer: authority within reach of our own (not one of the
-    // major institutional/reference domains) and actually ranking.
-    const peerCandidates = top10
-      .filter((r) => {
-        const auth = Number(r.domainAuthority ?? 999);
-        return auth > 0 && auth <= ownAuthority + 25 && auth <= 65;
-      })
-      .sort((a, b) => Number(a.domainAuthority ?? 0) - Number(b.domainAuthority ?? 0));
+    const rows = results
+      .map(
+        (r) =>
+          `${r.position ?? "?"}. ${r.domain} [${r.kind}] ${r.words} words, ${r.outline.length} headings, ${r.tables} tables, ${r.hasFaq ? "FAQ" : "no FAQ"}, authority ${r.authority ?? "?"}${r.outline.length ? `\n   Headings: ${r.outline.slice(0, 14).join(" | ")}` : ""}`,
+      )
+      .join("\n");
+    const barText = `${bar.articles} of ${bar.checked} results are real articles. Median ${bar.medianWords} words, about ${bar.avgOutline} headings each, ${bar.withTable} with a table, ${bar.withFaq} with a FAQ.`;
 
-    const peer = peerCandidates[0] ?? null;
-    let pageOverview: unknown = null;
-    let peerContext = "No realistic peer competitor found in the top 10 — no page-level comparison run.";
-
-    if (peer?.url) {
+    let analysis: { verdict: string; common_topics: string[]; gaps: string[]; recommended_words: number } | null = null;
+    if (bar.articles > 0) {
+      const filled = fillTemplate(template, { client_name: activeClient.name, keyword, results: rows, bar: barText });
       try {
-        pageOverview = await fetchPageOverview(peer.url);
-        peerContext = `REALISTIC PEER COMPETITOR: ${peer.domain ?? peer.url} (position ${peer.position ?? "?"}, authority ${
-          peer.domainAuthority ?? "?"
-        })\nTheir top-ranking page: ${JSON.stringify(pageOverview)}`;
+        const result = await runSeoAgent(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 90_000 });
+        const v = parseJsonLoose(result.resultText) as any;
+        analysis = {
+          verdict: typeof v?.verdict === "string" ? v.verdict : "",
+          common_topics: Array.isArray(v?.common_topics) ? v.common_topics.map(String) : [],
+          gaps: Array.isArray(v?.gaps) ? v.gaps.map(String) : [],
+          recommended_words: Number(v?.recommended_words) || bar.medianWords,
+        };
       } catch (err) {
-        console.error("[seo/competitors] page_overview failed", err);
-        peerContext = `A realistic peer competitor was found (${peer.domain ?? peer.url}) but their page content could not be fetched.`;
+        console.error("[seo/competitors] analysis failed", err);
       }
     }
-
-    const serpBlock = top10
-      .map((r) => `- ${r.domain ?? r.url} — position ${r.position ?? "?"}, authority ${r.domainAuthority ?? "?"}`)
-      .join("\n");
-
-    const filled = fillTemplate(template, {
-      client_name: activeClient.name,
-      client_domain: ownDomain,
-      keyword,
-      own_authority: String(ownAuthority),
-      serp_results: serpBlock || "No SERP results returned.",
-      median_authority: String(medianAuthority),
-      peer_context: peerContext,
-    });
-
-    const result = await runSeoAgent(filled, {
-      model: "claude-sonnet-5",
-      effort: "low",
-      disallowedTools: NO_TOOLS,
-      timeoutMs: 60_000,
-    });
-    const analysis = parseJsonLoose(result.resultText);
+    analysis ??= {
+      verdict: bar.articles
+        ? `The ${bar.articles} ranking articles run a median of ${bar.medianWords} words with about ${bar.avgOutline} headings each.`
+        : "None of the top results could be read as a full article, so there is no length or structure benchmark for this keyword.",
+      common_topics: [],
+      gaps: [],
+      recommended_words: bar.medianWords,
+    };
 
     res.json({
       ok: true,
-      ownAuthority,
+      keyword,
       medianAuthority,
-      top10: top10.map((r) => ({
-        domain: r.domain ?? r.url,
-        position: r.position,
-        authority: r.domainAuthority,
-      })),
-      peer: peer ? { domain: peer.domain ?? peer.url, url: peer.url, position: peer.position, authority: peer.domainAuthority } : null,
-      pageOverview,
+      bar,
+      top10: results.map((r) => ({ position: r.position, domain: r.domain, url: r.url, title: r.title, authority: r.authority, kind: r.kind, words: r.words, headings: r.outline.length, tables: r.tables, hasFaq: r.hasFaq, score: r.score, note: r.note })),
       analysis,
     });
   } catch (err) {
@@ -702,7 +676,8 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
     // text rather than only shown as a UI-side notice.
     const start = result.resultText.indexOf("# Brief");
     const text = start > 0 ? result.resultText.slice(start) : result.resultText; // the model sometimes opens with chatter before the brief
-    const brief = usedFallbackData === true ? FALLBACK_BRIEF_WARNING + text : text;
+    // Same reasoning for the link check: if the model still slipped on an anchor, the note stays with the brief that has the problem.
+    const brief = (usedFallbackData === true ? FALLBACK_BRIEF_WARNING : "") + briefLinkWarning(text) + text;
 
     res.json({ ok: true, brief });
   } catch (err) {

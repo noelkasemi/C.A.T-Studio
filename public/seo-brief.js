@@ -117,7 +117,7 @@ async function runCreateSeoBrief(usedFallbackData) {
   const post = (url, body) =>
     seoFetchJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const competitorAnalysis =
-    seoState.competitors && seoState.competitors.analysis ? seoState.competitors.analysis.verdict || "" : "";
+    typeof seoCompetitorBriefing === "function" ? seoCompetitorBriefing() : "";
 
   try {
     // Step 1: live web research (facts with named sources, top competitors' techniques, entities, internal link targets).
@@ -149,7 +149,24 @@ async function runCreateSeoBrief(usedFallbackData) {
       dossier,
     });
     await progress.finish();
-    renderSeoBrief(payload.brief, researchNote);
+    // Save the brief so the Article Producer can write from it (and it survives a reload). A failed save never loses the brief on screen.
+    let briefId = null;
+    try {
+      const saved = await post("/api/producer/briefs", {
+        title,
+        primaryKeyword: seoState.primaryKeyword ? seoState.primaryKeyword.keyword : title,
+        markdown: payload.brief,
+        dossier,
+        competitorVerdict: competitorAnalysis,
+        keywordPool: [...seoState.keywordPool].filter((k) => !k.isFallback).sort((a, b) => (b.volume || 0) - (a.volume || 0)).slice(0, 30),
+        aeoPrompts: seoState.aeoPrompts.map((p) => p.prompt),
+      });
+      briefId = saved.briefId;
+      if (window.producerRefresh) window.producerRefresh();
+    } catch (saveErr) {
+      researchNote = (researchNote ? researchNote + " " : "") + "The brief couldn't be saved for the Article Producer (" + saveErr.message + "). Copy it from here before leaving.";
+    }
+    renderSeoBrief(payload.brief, researchNote, briefId);
   } catch (err) {
     progress.stop();
     seoEls.briefCard.hidden = false;
@@ -170,6 +187,7 @@ function seoMarkdownToHtml(markdown) {
 
   const inline = (text) =>
     seoEscapeHtml(text)
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => (/^(https?:\/\/|\/)/.test(href) ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + "</a>" : m))
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>")
       .replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -241,11 +259,22 @@ function seoMarkdownToHtml(markdown) {
   return html;
 }
 
-function renderSeoBrief(brief, researchNote) {
+function renderSeoBrief(brief, researchNote, briefId) {
   if (!brief) return;
   seoEls.briefCard.hidden = false;
   seoEls.briefCard.innerHTML = `
-    <h2 class="dash-card-title">Article brief — ${seoEscapeHtml(seoState.selectedTitle || seoState.topic)}</h2>
+    <div class="pl-brief-head">
+      <h2 class="dash-card-title">Article brief — ${seoEscapeHtml(seoState.selectedTitle || seoState.topic)}</h2>
+      ${briefId ? '<button type="button" class="seo-cta-btn pl-send-btn" id="seo-brief-to-producer">Write the article &rarr;</button>' : ""}
+    </div>
+    ${briefId ? '<p class="pl-brief-saved">Brief saved. The Article Producer writes the full article from it.</p>' : ""}
     ${researchNote ? `<p class="seo-error-text">${seoEscapeHtml(researchNote)}</p>` : ""}
     <div class="seo-brief-body">${seoMarkdownToHtml(brief)}</div>`;
+  const toProducer = document.getElementById("seo-brief-to-producer");
+  if (toProducer) {
+    toProducer.addEventListener("click", () => {
+      window.openSeoTab("producer");
+      if (window.producerOpenBrief) window.producerOpenBrief(briefId);
+    });
+  }
 }

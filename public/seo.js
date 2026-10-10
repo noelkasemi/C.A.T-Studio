@@ -1,4 +1,4 @@
-// --- SEO page: Article Generator tab ---
+// --- SEO page: Article Planner tab (topic, keywords, AEO, ranking articles, brief). The Article Producer tab lives in producer.js. ---
 const seoEls = {
   topicInput: document.getElementById("seo-topic-input"),
   suggestTitlesBtn: document.getElementById("seo-suggest-titles-btn"),
@@ -68,7 +68,7 @@ const SEO_TOOLTIP_COPY = {
   "titles": "Suggested titles are grounded in real top-performing content for this exact topic, not generated from thin air — pick one to carry through keyword research, AEO, and the brief.",
   "keywords": "Real Ubersuggest volume for each keyword, minus zero-volume terms, plus free autocomplete phrases marked Est. (tier estimates, not data). Difficulty shown as ~N is a rough proxy; plain N is verified. Not pre-filtered by difficulty — sort to judge the tradeoff.",
   "aeo": "Real questions AI assistants (ChatGPT, Perplexity, etc.) get asked about this topic. Writing the article to directly answer these is what AEO (answer-engine optimization) means in practice.",
-  "competitor-snapshot": "The real top-10 Google results for this exact phrase right now — not an estimate. Used to gauge what you're actually competing against before writing.",
+  "competitor-snapshot": "The real top-10 Google results for this exact phrase right now, each page fetched and measured: length, headings, tables, FAQ. It shows what an article has to beat to rank, whoever publishes the competing pages.",
   "health-score": "Ubersuggest's overall technical health score for the last completed crawl, 0-100. Green ≥90, gold 70-89, terracotta below 70.",
   "traffic-value": "Ubersuggest's estimate of this site's organic traffic value. Shows — when Ubersuggest's plan doesn't return this figure, rather than guessing.",
   "indexed-pages": "How many of this site's known pages Google has actually indexed, from Search Console's URL Inspection API — a truer signal than a crawler simply finding a page.",
@@ -544,41 +544,65 @@ function renderSeoCompetitors() {
   const data = seoState.competitors;
   if (!data) return;
   seoEls.competitorsBody.hidden = false;
+  const bar = data.bar || {};
+  const a = data.analysis || {};
+  const stat = (value, label) => `<div class="pl-stat"><b>${value}</b><span>${label}</span></div>`;
+  const stats = bar.articles
+    ? `<div class="pl-stats">
+        ${stat(Number(bar.medianWords).toLocaleString(), "median words")}
+        ${stat("~" + bar.avgOutline, "headings each")}
+        ${stat(`${bar.withTable} of ${bar.articles}`, "have a table")}
+        ${stat(`${bar.withFaq} of ${bar.articles}`, "have a FAQ")}
+        ${a.recommended_words ? stat(Number(a.recommended_words).toLocaleString(), "target words") : ""}
+      </div>`
+    : "";
 
-  const realisticPeer = data.analysis && data.analysis.realistic_peer;
-  let topBlock = "";
-  if (!realisticPeer) {
-    topBlock = `<div class="seo-warning-box">
-      <div class="seo-warning-title">No realistic peer competitor in the top 10</div>
-      <div class="seo-warning-body">${seoEscapeHtml((data.analysis && data.analysis.verdict) || "")}</div>
-    </div>`;
-  } else {
-    topBlock = `<div class="seo-gap-box">
-      <div class="seo-gap-title">Content gap vs. ${seoEscapeHtml((data.peer && data.peer.domain) || "top competitor")}</div>
-      <div>${seoEscapeHtml((data.analysis && data.analysis.gap) || (data.analysis && data.analysis.verdict) || "")}</div>
-    </div>`;
-  }
+  const verdict = a.verdict
+    ? `<div class="seo-gap-box"><div class="seo-gap-title">The bar to beat</div><div>${seoEscapeHtml(a.verdict)}</div></div>`
+    : "";
+  const chips = (a.common_topics || []).length
+    ? `<div class="pl-block"><div class="pl-block-title">Most ranking articles cover</div><div class="pl-chips">${a.common_topics.map((t) => `<span class="pl-chip">${seoEscapeHtml(t)}</span>`).join("")}</div></div>`
+    : "";
+  const gaps = (a.gaps || []).length
+    ? `<div class="pl-block"><div class="pl-block-title">What they skip (your opening)</div><ul class="pl-list">${a.gaps.map((g) => `<li>${seoEscapeHtml(g)}</li>`).join("")}</ul></div>`
+    : "";
 
+  const KIND = { article: ["Article", "is-article"], other: ["Not an article", "is-other"], unreadable: ["Couldn't read", "is-unread"] };
   const { shown, moreBtnHtml } = seoTruncated(data.top10 || [], "competitor-snapshot", 5);
   const tableRows = shown
-    .map(
-      (r) => `<div class="dash-table-row seo-competitor-table-row">
-        <div class="dash-table-subject">${seoEscapeHtml(r.domain || "")}</div>
+    .map((r) => {
+      const [kindLabel, kindClass] = KIND[r.kind] || KIND.other;
+      const title = r.title ? seoEscapeHtml(r.title.length > 70 ? r.title.slice(0, 70) + "…" : r.title) : seoEscapeHtml(r.url);
+      return `<div class="dash-table-row pl-rank-row">
         <span class="dash-table-num">${r.position ?? "—"}</span>
+        <div class="pl-rank-main"><a href="${seoEscapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">${title}</a><span>${seoEscapeHtml(r.domain)}</span></div>
+        <span class="pl-kind ${kindClass}">${kindLabel}</span>
+        <span class="dash-table-num">${r.words ? r.words.toLocaleString() : "—"}</span>
+        <span class="dash-table-num">${r.headings || "—"}</span>
         <span class="dash-table-num">${r.authority ?? "—"}</span>
-      </div>`,
-    )
+      </div>`;
+    })
     .join("");
 
-  seoEls.competitorsBody.innerHTML = `${topBlock}
-    <div class="dash-table">
-      <div class="dash-table-head seo-competitor-table-row">
-        <span>Domain</span><span>Pos</span><span>Authority</span>
-      </div>
+  seoEls.competitorsBody.innerHTML = `${stats}${verdict}${chips}${gaps}
+    <div class="dash-table pl-rank-table">
+      <div class="dash-table-head pl-rank-row"><span>Pos</span><span>Ranking page</span><span>Type</span><span>Words</span><span>Headings</span><span>Authority</span></div>
       ${tableRows}
     </div>
     ${moreBtnHtml}`;
   seoWireMoreButtons(seoEls.competitorsBody, renderSeoCompetitors);
+}
+
+/** What the brief builder is told about the ranking articles (replaces the old single "verdict" line). */
+function seoCompetitorBriefing() {
+  const d = seoState.competitors;
+  if (!d || !d.analysis) return "";
+  const a = d.analysis;
+  const parts = [a.verdict];
+  if (d.bar && d.bar.articles) parts.push(`Ranking articles: median ${d.bar.medianWords} words, about ${d.bar.avgOutline} headings each; target about ${a.recommended_words || d.bar.medianWords} words.`);
+  if ((a.common_topics || []).length) parts.push("Topics most of them cover: " + a.common_topics.join("; ") + ".");
+  if ((a.gaps || []).length) parts.push("What they skip: " + a.gaps.join("; ") + ".");
+  return parts.filter(Boolean).join("\n");
 }
 
 // --- Section 6: article brief (pure synthesis) ---
@@ -628,14 +652,16 @@ function renderBriefFallbackConfirm() {
 
 seoEls.briefBtn.addEventListener("click", onCreateSeoBriefClick);
 
-// --- Sub-tab switcher: Article Generator vs Site Audit, mirrors app.js's
+// --- Sub-tab switcher: Article Planner / Article Producer / Site Audit, mirrors app.js's
 // hidden-attribute view switching (see sidebarItems in dashboard.js). ---
+window.openSeoTab = function openSeoTab(name) {
+  document.querySelectorAll(".seo-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.seoTab === name));
+  document.querySelectorAll(".seo-tab-panel").forEach((p) => (p.hidden = p.id !== `seo-tab-${name}`));
+  document.querySelector("#view-seo .dash-page").classList.toggle("is-wide", name === "producer");
+  if (name === "producer" && window.producerOnOpen) window.producerOnOpen();
+};
 document.querySelectorAll(".seo-tab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".seo-tab").forEach((b) => b.classList.toggle("is-active", b === btn));
-    document.getElementById("seo-tab-generator").hidden = btn.dataset.seoTab !== "generator";
-    document.getElementById("seo-tab-audit").hidden = btn.dataset.seoTab !== "audit";
-  });
+  btn.addEventListener("click", () => window.openSeoTab(btn.dataset.seoTab));
 });
 
 let seoInitialized = false;

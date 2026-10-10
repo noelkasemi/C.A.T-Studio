@@ -77,7 +77,7 @@ For every heading in order, use this block (H1 once, then each H2 and its H3s):
 - **Co-occurring entities:** expected entities to weave in
 - **Key answers to bold:** the specific words or numbers to bold, never whole sentences
 - **Placement:** what goes at the top of the section, and the closing takeaway sentence for the end
-- **Internal link:** a dossier internal link with its contextual anchor and the setup sentence that leads into it, or "none"
+- **Internal link:** one dossier internal link, written exactly as: Anchor: "3-7 word natural keyword phrase" | Sentence: "the full sentence, in the brand voice, with the anchor inside it" | URL. Or "none". Follow the link rules above without exception: the anchor is a keyword phrase for the target topic (not the page title, not a clause, not a question), and the sentence makes its own point and never introduces the link as something to read ("our explainer", "is available in", "see our", "a deeper breakdown" are all forbidden).
 - **Notes:** what this section must accomplish and the tone details that matter here
 
 Vary the headings and formats across the outline as the rules require.
@@ -103,7 +103,7 @@ suggestions, and anything else the rules call for.
 A short checklist the writer runs before delivering: heading lengths, first
 sentences answer the heading, keywords early with no stuffing, exact numbers
 and named sources, no vague quantifiers, no competitor citations, bolding
-only key answers, contextual anchors only, brand guidelines and banned
+only key answers, contextual anchors only (3-7 word keyword phrases, no signposting), brand guidelines and banned
 language followed, no AI phrasing.
 
 ## Unused inputs

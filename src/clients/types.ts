@@ -17,6 +17,8 @@ export type PlatformConnection = {
   status: "not_connected" | "connected";
   /** The connected account's display name (e.g. Kit's account.name), once OAuth has completed. */
   accountName?: string;
+  /** How Kit was connected: a pasted API key or the OAuth login. */
+  method?: "api-key" | "oauth";
 };
 
 /**
@@ -29,6 +31,8 @@ export type KitTokens = {
   refreshToken: string;
   /** ISO timestamp; refresh proactively once this has passed. */
   expiresAt: string;
+  /** True when accessToken is a pasted Kit API key (sent as X-Kit-Api-Key, never refreshed) rather than an OAuth token. */
+  apiKey?: boolean;
 };
 
 /**
@@ -124,8 +128,12 @@ export type Client = {
    */
   website?: string;
   guidelines: GuidelinesSnapshot[];
+  /** Optional rules for how this client's long-form articles are written (separate from brand guidelines). Empty = the universal default rules apply. Versioned like `guidelines`. */
+  articleGuidelines?: GuidelinesSnapshot[];
   platformConnection: PlatformConnection;
   kitTokens?: KitTokens;
+  /** Opt-in: serve this client's Kit data through the machine's Claude.ai Kit connector (one account only). Without it, a Kit client with no tokens gets an error instead of someone else's data. */
+  kitViaMcp?: boolean;
   mailchimpTokens?: MailchimpTokens;
   gscConnection?: GscConnection;
   gscTokens?: GscTokens;

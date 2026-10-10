@@ -40,9 +40,12 @@ DO THIS
    authoritative coverage.
 4. Internal links. Fetch {{client_domain}} (its blog or sitemap) and find up
    to 6 existing pages relevant to this article. For each give the real URL,
-   the page's actual title, and a contextual anchor text that describes what
-   that page covers. If the site has nothing relevant or cannot be fetched,
-   return an empty list.
+   the page's actual title, and an anchor: a natural keyword phrase of 3 to 7
+   words that names the page's topic (for example "family office investment
+   management"). The anchor is not the page title, not a sentence or clause,
+   not a question, and never "click here", "read more", "our article" or
+   similar. If the site has nothing relevant or cannot be fetched, return an
+   empty list.
 5. Gaps. List 3-5 angles, questions, or data points the top results miss that
    this article can cover.
 6. Recent changes. Note any rule change, rate change, or development from the

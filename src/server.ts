@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 import { broadcastTemplateRouter } from "./routes/broadcastTemplate.js";
 import { suggestRouter } from "./routes/suggest.js";
 import { publishRouter } from "./routes/publish.js";
+import { legacyBroadcastTemplateRouter } from "./routes/legacyBroadcastTemplate.js";
+import { legacySuggestRouter } from "./routes/legacySuggest.js";
+import { legacyPublishRouter } from "./routes/legacyPublish.js";
 import { featuredArticleRouter } from "./routes/featuredArticle.js";
 import { usageRouter } from "./routes/usage.js";
 import { dashboardRouter } from "./routes/dashboard.js";
@@ -47,6 +50,10 @@ app.use(
 app.use(broadcastTemplateRouter);
 app.use(suggestRouter);
 app.use(publishRouter);
+// Thrive's original wireframe Compose (client.composeLegacy), kept beside the manifest-based Compose.
+app.use(legacyBroadcastTemplateRouter);
+app.use(legacySuggestRouter);
+app.use(legacyPublishRouter);
 app.use(featuredArticleRouter);
 app.use(usageRouter);
 app.use(dashboardRouter);

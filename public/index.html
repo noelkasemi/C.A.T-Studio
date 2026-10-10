@@ -166,6 +166,11 @@
       <div class="compose-card">
         <h2 class="compose-card-title">Details</h2>
 
+        <div class="field-row template-switcher-row legacy-only" hidden>
+          <label for="template-select">Template</label>
+          <select id="template-select"></select>
+        </div>
+
         <div class="field-row">
           <label for="subject-input">Subject line</label>
           <div class="field-with-suggest">
@@ -179,6 +184,15 @@
           <div class="field-with-suggest">
             <input id="preview-input" type="text" />
             <button id="preview-suggest-btn" type="button" class="suggest-btn" data-field="preview">Suggest</button>
+          </div>
+        </div>
+
+        <div class="field-row featured-article-row legacy-only" hidden>
+          <label for="featured-article-override-input">Featured article</label>
+          <span id="featured-article-badge" class="featured-article-badge"></span>
+          <div class="field-with-suggest">
+            <input id="featured-article-override-input" type="text" placeholder="Paste a different article URL to override…" />
+            <button id="featured-article-override-btn" type="button" class="suggest-btn">Use this article</button>
           </div>
         </div>
 
@@ -201,6 +215,15 @@
 
       <div class="filler-selection-row">
         <button id="filler-selection-btn" type="button" class="action-btn secondary" hidden>Suggest filler articles</button>
+        <div class="filler-manual-add legacy-only" hidden>
+          <input id="filler-manual-url-input" type="text" placeholder="Or paste an article URL to add manually…" />
+          <select id="filler-manual-slot-select">
+            <option value="0">Card 1</option>
+            <option value="1">Card 2</option>
+            <option value="2">Card 3</option>
+          </select>
+          <button id="filler-manual-add-btn" type="button" class="suggest-btn">Add</button>
+        </div>
       </div>
 
       <div id="variant-editor" class="compose-card" hidden>
@@ -861,7 +884,21 @@
     </div>
   </div>
 
-  <script src="/app.js"></script>
+  <script>
+    // Thrive keeps its original hand-built Compose (app-legacy.js); every other client uses the manifest-based one (app.js).
+    (function () {
+      var legacy = false;
+      try {
+        var x = new XMLHttpRequest();
+        x.open("GET", "/api/clients", false);
+        x.send();
+        var cs = JSON.parse(x.responseText).clients || [];
+        var active = cs.find(function (c) { return c.isActive; }) || cs[0];
+        legacy = !!(active && active.composeLegacy);
+      } catch (e) {}
+      document.write('<script src="' + (legacy ? "/app-legacy.js" : "/app.js") + '"><\/script>');
+    })();
+  </script>
   <script src="/dashboard.js"></script>
   <script src="/analyze.js"></script>
   <script src="/loaders.js"></script>

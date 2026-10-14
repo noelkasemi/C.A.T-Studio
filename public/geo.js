@@ -18,7 +18,16 @@
     return `${Math.round(m / 1440)} d ago`;
   };
 
+  // The slow routes run as background jobs (they keep going while the person is elsewhere); the page scorecard list answers with
+  // structured errors the job layer would flatten, so it stays a plain request shown on the paw while it runs.
+  const JOB_ROUTES = ["/api/geo/visibility", "/api/geo/prompts", "/api/geo/run", "/api/geo/explain", "/api/geo/page/competitor", "/api/geo/page/analyze"];
   async function api(url, body) {
+    const path = url.split("?")[0];
+    if (JOB_ROUTES.includes(path)) return catJobs.run(url, body, { tool: "geo", method: body === undefined ? "GET" : "POST" });
+    const request = plainApi(url, body);
+    return path === "/api/geo/pages" ? catJobs.trackLocal(request, { tool: "geo", label: "Page scorecard" }) : request;
+  }
+  async function plainApi(url, body) {
     const res = await fetch(url, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const text = await res.text();
     let payload;

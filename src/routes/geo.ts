@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { legacyJobRoute } from "./jobs.js";
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -40,7 +41,7 @@ geoRouter.get("/api/geo/context", async (_req, res) => {
 });
 
 // --- Citation Lab step 1: five realistic prompts for a topic ---
-geoRouter.post("/api/geo/prompts", async (req, res) => {
+legacyJobRoute(geoRouter, "/api/geo/prompts", { meta: (req) => ({ tool: "geo", kind: "geo.prompts", label: `Prompts for “${req.body?.topic ?? ""}”` }) }, async (req, res) => {
   const topic = typeof req.body?.topic === "string" ? req.body.topic.trim() : "";
   if (!topic) {
     res.status(400).json({ ok: false, error: "topic is required" });
@@ -74,7 +75,7 @@ geoRouter.post("/api/geo/prompts", async (req, res) => {
 });
 
 // --- Citation Lab step 2: run one prompt live and report what actually got cited ---
-geoRouter.post("/api/geo/run", async (req, res) => {
+legacyJobRoute(geoRouter, "/api/geo/run", { meta: (req) => ({ tool: "geo", kind: "geo.run", label: "Citation run" }) }, async (req, res) => {
   const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
   if (!prompt) {
     res.status(400).json({ ok: false, error: "prompt is required" });
@@ -104,7 +105,7 @@ geoRouter.post("/api/geo/run", async (req, res) => {
 });
 
 // --- Citation Lab step 3: why did these pages win the citation (reads them with WebFetch) ---
-geoRouter.post("/api/geo/explain", async (req, res) => {
+legacyJobRoute(geoRouter, "/api/geo/explain", { meta: (req) => ({ tool: "geo", kind: "geo.explain", label: "Explaining a citation result" }) }, async (req, res) => {
   const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
   const incoming: Array<{ url: string; title?: string; cited?: boolean }> = Array.isArray(req.body?.sources) ? req.body.sources : [];
   if (!prompt || incoming.length === 0) {
@@ -249,7 +250,7 @@ async function loadVisibility(domain: string) {
   };
 }
 
-geoRouter.get("/api/geo/visibility", async (req, res) => {
+legacyJobRoute(geoRouter, "/api/geo/visibility", { method: "get", meta: (req) => ({ tool: "geo", kind: "geo.visibility", label: "AI visibility check" }) }, async (req, res) => {
   try {
     const domain = await getOwnDomain();
     const { value, savedAt, cached } = await geoCached(`visibility:${domain}`, VISIBILITY_TTL_MS, () => loadVisibility(domain), req.query.refresh === "1");

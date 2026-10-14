@@ -28,8 +28,14 @@ import {
 } from "../seo/siteAuditCli.js";
 import { getLastSiteAuditRun, recordSiteAuditRun, recordLastAuditIssues, isPartnerDomain } from "../seo/siteAuditState.js";
 import { getActiveClient } from "../clients/clientStore.js";
-import { articleBar, fetchRankingArticles } from "../article/competitorArticles.js";
-import { briefLinkWarning } from "../seo/briefLinkLint.js";
+import { articleBar, correctCounts, fetchRankingArticles } from "../article/competitorArticles.js";
+import { briefHeadingLengthWarning, briefLinkWarning } from "../seo/briefLinkLint.js";
+import { legacyJobRoute } from "./jobs.js";
+import { detachFromSignal } from "../jobs/jobs.js";
+import { findOverlap, overlapNote, overlapPromptBlock } from "../article/overlap.js";
+import { getCachedBlogIndex } from "../article/blogCrawler.js";
+import { dossierText } from "../article/articleAgent.js";
+import { findUnsupportedClaims } from "../article/briefClaims.js";
 
 export const seoRouter = Router();
 
@@ -71,7 +77,7 @@ seoRouter.get("/api/seo/topic-example", async (_req, res) => {
     const key = `${client.id}:${client.guidelines.at(-1)?.id ?? "none"}`;
     let pending = topicExampleCache.get(key);
     if (!pending) {
-      pending = (async () => {
+      pending = detachFromSignal(async () => {
         const template = await readFile(path.join(PROMPTS_DIR, "seo-topic-example.md"), "utf8");
         const filled = fillTemplate(template, { client_name: client.name, ...clientPromptContext(client) });
         const result = await runSeoAgent(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 60_000 });
@@ -79,7 +85,7 @@ seoRouter.get("/api/seo/topic-example", async (_req, res) => {
         const topic = typeof value?.topic === "string" ? value.topic.trim().slice(0, 80) : "";
         if (!topic) throw new Error("empty topic");
         return topic;
-      })();
+      }); // shared by every page that asks, so not tied to the first one's request
       topicExampleCache.set(key, pending);
       pending.catch(() => topicExampleCache.delete(key)); // don't cache failures
     }
@@ -91,7 +97,7 @@ seoRouter.get("/api/seo/topic-example", async (_req, res) => {
 });
 
 // --- Section 1/2: title suggestions — pure Claude synthesis, no Ubersuggest dependency ---
-seoRouter.post("/api/seo/titles", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/titles", { meta: (req) => ({ tool: "seo", tab: "generator", kind: "seo.titles", label: `Titles for “${req.body?.topic ?? ""}”` }) }, async (req, res) => {
   const { topic } = req.body ?? {};
   if (!topic || typeof topic !== "string") {
     res.status(400).json({ ok: false, error: "topic is required" });
@@ -280,27 +286,14 @@ const HIGH_VOLUME_THRESHOLD = 300;
 // fallback entry is explicitly flagged (isFallback: true) so the frontend can render it
 // unmistakably differently and gate the article brief on it. The response is kept alive
 // with a heartbeat the same way analyze.ts does for its own long-running requests.
-seoRouter.post("/api/seo/keywords", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/keywords", { meta: (req) => ({ tool: "seo", tab: "generator", kind: "seo.keywords", label: `Keywords for “${req.body?.topic ?? ""}”` }) }, async (req, res) => {
   const { topic } = req.body ?? {};
   if (!topic || typeof topic !== "string") {
     res.status(400).json({ ok: false, error: "topic is required" });
     return;
   }
 
-  res.setHeader("Content-Type", "application/json");
-  let headersLocked = false;
-  const heartbeat = setInterval(() => {
-    headersLocked = true;
-    res.write(" ");
-  }, 15_000);
-  const finish = (status: number, body: unknown) => {
-    clearInterval(heartbeat);
-    if (headersLocked) {
-      res.end(JSON.stringify(body));
-    } else {
-      res.status(status).json(body);
-    }
-  };
+  const finish = (status: number, body: unknown) => void res.status(status).json(body);
 
   try {
     // Already known to be exhausted this session — skip straight to
@@ -453,7 +446,7 @@ seoRouter.post("/api/seo/keywords", async (req, res) => {
 });
 
 // --- Section 4: AEO prompts (spends 1 of 100 monthly brand_operations credits) ---
-seoRouter.post("/api/seo/prompts", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/prompts", { meta: (req) => ({ tool: "seo", tab: "generator", kind: "seo.prompts", label: `AEO questions for “${req.body?.topic ?? ""}”` }) }, async (req, res) => {
   const { topic } = req.body ?? {};
   if (!topic || typeof topic !== "string") {
     res.status(400).json({ ok: false, error: "topic is required" });
@@ -490,7 +483,7 @@ seoRouter.post("/api/seo/prompts", async (req, res) => {
 
 // --- Section 5: article competitors. The pages that rank for the keyword, whoever publishes them: each one is
 // fetched and measured (no model), then one short Claude call turns the numbers into "the bar to beat". ---
-seoRouter.post("/api/seo/competitors", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/competitors", { meta: (req) => ({ tool: "seo", tab: "generator", kind: "seo.competitors", label: `Ranking articles for “${req.body?.keyword ?? ""}”` }) }, async (req, res) => {
   const { keyword } = req.body ?? {};
   if (!keyword || typeof keyword !== "string") {
     res.status(400).json({ ok: false, error: "keyword is required" });
@@ -523,9 +516,9 @@ seoRouter.post("/api/seo/competitors", async (req, res) => {
         const result = await runSeoAgent(filled, { model: "claude-sonnet-5", effort: "low", disallowedTools: NO_TOOLS, timeoutMs: 90_000 });
         const v = parseJsonLoose(result.resultText) as any;
         analysis = {
-          verdict: typeof v?.verdict === "string" ? v.verdict : "",
+          verdict: typeof v?.verdict === "string" ? correctCounts(v.verdict, bar) : "",
           common_topics: Array.isArray(v?.common_topics) ? v.common_topics.map(String) : [],
-          gaps: Array.isArray(v?.gaps) ? v.gaps.map(String) : [],
+          gaps: Array.isArray(v?.gaps) ? v.gaps.map((g: unknown) => correctCounts(String(g), bar)) : [],
           recommended_words: Number(v?.recommended_words) || bar.medianWords,
         };
       } catch (err) {
@@ -569,6 +562,8 @@ const FALLBACK_BRIEF_WARNING =
 
 const BRIEF_REAL_KEYWORDS = 50;
 const BRIEF_ESTIMATED_KEYWORDS = 20;
+// With this many real keywords the outline has enough to draw on; estimates then only add noise to the headings.
+const BRIEF_ENOUGH_REAL = 30;
 
 // --- Section 6: article brief, in two steps the frontend runs back to back so it can show real
 // progress: (1) live web research, (2) brief synthesis from that research. Every rule lives in
@@ -585,12 +580,13 @@ function topKeywordsBlock(pool: any[], limit: number): string {
     .join(", ");
 }
 
-seoRouter.post("/api/seo/brief/research", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/brief/research", { meta: (req) => ({ tool: "seo", tab: "generator", kind: "seo.brief.research", label: `Research for “${req.body?.title ?? ""}”` }) }, async (req, res) => {
   const { title, primaryKeyword, keywordPool, competitorAnalysis } = req.body ?? {};
   if (!title || typeof title !== "string") {
     res.status(400).json({ ok: false, error: "title is required" });
     return;
   }
+  const finish = (status: number, body: unknown) => void res.status(status).json(body);
   try {
     const [template, activeClient, ownDomain] = await Promise.all([
       readFile(path.join(PROMPTS_DIR, "article-research.md"), "utf8"),
@@ -617,19 +613,20 @@ seoRouter.post("/api/seo/brief/research", async (req, res) => {
     if (!dossier || typeof dossier !== "object" || Array.isArray(dossier)) {
       throw new Error(`Research step didn't return usable data: ${String(result.resultText).slice(0, 300)}`);
     }
-    res.json({ ok: true, dossier });
+    finish(200, { ok: true, dossier });
   } catch (err) {
     console.error("[seo/brief/research]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+    finish(500, { ok: false, error: err instanceof Error ? err.message : "Unknown error" });
   }
 });
 
-seoRouter.post("/api/seo/brief", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/brief", { meta: (req) => ({ tool: "seo", tab: "generator", kind: "seo.brief", label: `Brief for “${req.body?.title ?? ""}”` }) }, async (req, res) => {
   const { title, primaryKeyword, keywordPool, aeoPrompts, competitorAnalysis, usedFallbackData, dossier } = req.body ?? {};
   if (!title || typeof title !== "string") {
     res.status(400).json({ ok: false, error: "title is required" });
     return;
   }
+  const finish = (status: number, body: unknown) => void res.status(status).json(body);
   try {
     const [template, contentRules, activeClient, ownDomain] = await Promise.all([
       readFile(path.join(PROMPTS_DIR, "article-brief.md"), "utf8"),
@@ -640,14 +637,15 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
 
     // The pool can be 150+ keywords; the brief only needs the strongest ones, and the full list makes the prompt slow enough to time out.
     const pool: any[] = Array.isArray(keywordPool) ? keywordPool : [];
-    const briefPool = [
-      ...pool.filter((k) => !k.isFallback).sort((x, y) => (y.volume ?? 0) - (x.volume ?? 0)).slice(0, BRIEF_REAL_KEYWORDS),
-      ...pool.filter((k) => k.isFallback).slice(0, BRIEF_ESTIMATED_KEYWORDS),
-    ];
+    const realPool = pool.filter((k) => !k.isFallback).sort((x, y) => (y.volume ?? 0) - (x.volume ?? 0)).slice(0, BRIEF_REAL_KEYWORDS);
+    const briefPool = [...realPool, ...(realPool.length >= BRIEF_ENOUGH_REAL ? [] : pool.filter((k) => k.isFallback).slice(0, BRIEF_ESTIMATED_KEYWORDS))];
     const keywordPoolBlock = briefPool.map((k) => `- ${formatKeywordForBrief(k)}`).join("\n");
     const primaryKeywordBlock = primaryKeyword ? formatKeywordForBrief(primaryKeyword) : "";
     const aeoPromptsBlock = Array.isArray(aeoPrompts) ? aeoPrompts.map((p: string) => `- ${p}`).join("\n") : "";
-    const dossierJson = dossier && typeof dossier === "object" ? JSON.stringify(dossier).slice(0, RESEARCH_DOSSIER_CAP) : "";
+    const dossierJson = dossierText(dossier, RESEARCH_DOSSIER_CAP);
+    // Cannibalization check against what the client has already published (the crawled blog library).
+    const blogIndex = await getCachedBlogIndex(activeClient.id);
+    const overlaps = blogIndex ? findOverlap([primaryKeyword?.keyword ?? "", title], blogIndex.pages) : [];
 
     const filled = fillTemplate(template, {
       client_name: activeClient.name,
@@ -660,6 +658,7 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
       primary_keyword: primaryKeywordBlock || "None pinned.",
       aeo_prompts: aeoPromptsBlock || "No AEO prompts gathered.",
       competitor_analysis: typeof competitorAnalysis === "string" && competitorAnalysis ? competitorAnalysis : "No competitor data gathered.",
+      existing_content: overlapPromptBlock(blogIndex, overlaps),
       research_dossier: dossierJson || "No research gathered. Mark every fact that needs a source as NEEDS DATA; do not invent any figure or source.",
     });
 
@@ -677,12 +676,17 @@ seoRouter.post("/api/seo/brief", async (req, res) => {
     const start = result.resultText.indexOf("# Brief");
     const text = start > 0 ? result.resultText.slice(start) : result.resultText; // the model sometimes opens with chatter before the brief
     // Same reasoning for the link check: if the model still slipped on an anchor, the note stays with the brief that has the problem.
-    const brief = (usedFallbackData === true ? FALLBACK_BRIEF_WARNING : "") + briefLinkWarning(text) + text;
+    // The writer has no web: a figure the brief names that the dossier doesn't hold is flagged here, then searched and verified (or written around) when the article is written.
+    const unsupported = findUnsupportedClaims(text, dossierText(dossier, 1_000_000));
+    const claimWarning = unsupported.length
+      ? `> **Not in the research (${unsupported.length}):** the brief names these figures or sources but the research dossier doesn't hold them. They will be searched and verified when the article is written; any that can't be confirmed are written around.\n${unsupported.map((c) => `> - ${c}`).join("\n")}\n\n`
+      : "";
+    const brief = (usedFallbackData === true ? FALLBACK_BRIEF_WARNING : "") + overlapNote(blogIndex, overlaps) + briefHeadingLengthWarning(text) + briefLinkWarning(text) + claimWarning + text;
 
-    res.json({ ok: true, brief });
+    finish(200, { ok: true, brief });
   } catch (err) {
     console.error("[seo/brief]", err);
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+    finish(500, { ok: false, error: err instanceof Error ? err.message : "Unknown error" });
   }
 });
 
@@ -743,7 +747,7 @@ async function buildSiteAuditPayload(report: SiteAuditReport) {
 }
 
 // --- Start (or resume a cached) crawl ---
-seoRouter.post("/api/seo/site-audit", async (_req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/site-audit", { meta: (req) => ({ tool: "seo", tab: "audit", kind: "seo.audit.start", label: "Site audit crawl" }) }, async (req, res) => {
   try {
     const report = await startSiteAudit(await getOwnDomain());
     res.json(await buildSiteAuditPayload(report));
@@ -828,7 +832,7 @@ seoRouter.get("/api/seo/site-audit/pagespeed", async (_req, res) => {
 // pages" call, so the page list the explanation is grounded in is fetched
 // here, server-side, rather than trusted from the client (which only ever
 // had the issue's id/name/count from the summary, never its pages).
-seoRouter.post("/api/seo/site-audit/issue-explain", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/site-audit/issue-explain", { meta: (req) => ({ tool: "seo", tab: "audit", kind: "seo.audit.explain", label: `Explaining “${req.body?.issue ?? ""}”` }) }, async (req, res) => {
   const { issueId, issue, severity } = req.body ?? {};
   if (!issueId || typeof issueId !== "string" || !issue || typeof issue !== "string") {
     res.status(400).json({ ok: false, error: "issueId and issue are required" });
@@ -989,7 +993,7 @@ seoRouter.post("/api/seo/site-audit/competitors", async (req, res) => {
 // Ubersuggest's own numbers (DA/traffic/keyword count), when known from the competitors
 // list already loaded client-side, are passed in as grounding context rather than
 // re-fetched here — this route makes no extra Ubersuggest calls itself.
-seoRouter.post("/api/seo/site-audit/competitor-analysis", async (req, res) => {
+legacyJobRoute(seoRouter, "/api/seo/site-audit/competitor-analysis", { meta: (req) => ({ tool: "seo", tab: "audit", kind: "seo.audit.competitor", label: `Competitor analysis for ${req.body?.domain ?? ""}` }) }, async (req, res) => {
   const { domain, competitorStats, ourHealthScore, ourIssues } = req.body ?? {};
   if (!domain || typeof domain !== "string") {
     res.status(400).json({ ok: false, error: "domain is required" });

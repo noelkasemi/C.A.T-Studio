@@ -28,12 +28,14 @@ import { ga4OAuthRouter } from "./routes/ga4OAuth.js";
 import { ga4DataRouter } from "./routes/ga4Data.js";
 import { linkedinRouter } from "./routes/linkedin.js";
 import { reportsRouter } from "./routes/reports.js";
+import { jobsRouter } from "./routes/jobs.js";
+import { jobs, requestAbort } from "./jobs/jobs.js";
 import { templateManifestRouter } from "./routes/templateManifest.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 app.use(
   express.static(path.join(__dirname, "..", "public"), {
     // This app's JS/CSS changes constantly during development, and a stale
@@ -47,6 +49,9 @@ app.use(
   }),
 );
 
+// A dropped request (a reload) stops the work behind it, except publishing: killing a publish halfway could leave a broadcast half-sent.
+app.use("/api", (req, res, next) => (/publish/.test(req.path) ? next() : requestAbort(req, res, next)));
+app.use(jobsRouter);
 app.use(broadcastTemplateRouter);
 app.use(suggestRouter);
 app.use(publishRouter);
@@ -82,6 +87,9 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   if (res.headersSent) return;
   res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
 });
+
+// Saved jobs come back (a job that was running when the server stopped shows as interrupted) before anything is served.
+await jobs.init();
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 

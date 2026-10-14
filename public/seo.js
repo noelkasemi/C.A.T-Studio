@@ -136,6 +136,7 @@ let seoState = {
   aeoLoadedForTopic: null,
   aeoDegraded: false,
   competitors: null,
+  briefId: null,
   briefConfirmPending: false,
 };
 
@@ -207,11 +208,7 @@ async function seoSuggestTitles() {
   seoEls.suggestTitlesBtn.disabled = true;
 
   try {
-    const payload = await seoFetchJson("/api/seo/titles", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic }),
-    });
+    const payload = await catJobs.run("/api/seo/titles", { topic }, { tool: "seo", tab: "generator", kind: "seo.titles" });
     seoState.titles = payload.titles || [];
     seoState.titlesExpanded = false;
     renderSeoTitles();
@@ -305,11 +302,7 @@ async function loadSeoKeywords() {
     // an earlier request already tripped it this session), the backend
     // falls back to Claude's own qualitative tier estimates instead of an
     // empty result — every such entry comes back flagged isFallback: true.
-    const payload = await seoFetchJson("/api/seo/keywords", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic: seoState.topic }),
-    });
+    const payload = await catJobs.run("/api/seo/keywords", { topic: seoState.topic }, { tool: "seo", tab: "generator", kind: "seo.keywords" });
     seoState.primaryKeyword = payload.primary;
     seoState.keywordPool = payload.pool || [];
     seoState.keywordFallbackActive = Boolean(payload.fallbackActive);
@@ -469,11 +462,7 @@ async function loadSeoAeoPrompts() {
   seoEls.aeoMoreBtn.hidden = true;
 
   try {
-    const payload = await seoFetchJson("/api/seo/prompts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic: seoState.topic }),
-    });
+    const payload = await catJobs.run("/api/seo/prompts", { topic: seoState.topic }, { tool: "seo", tab: "generator", kind: "seo.prompts" });
     seoState.aeoPrompts = payload.prompts || [];
     seoState.aeoDegraded = Boolean(payload.degraded);
     seoState.aeoLoadedForTopic = seoState.topic;
@@ -525,11 +514,7 @@ async function loadSeoCompetitors(keyword) {
   seoEls.competitorsBody.hidden = true;
 
   try {
-    const payload = await seoFetchJson("/api/seo/competitors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keyword }),
-    });
+    const payload = await catJobs.run("/api/seo/competitors", { keyword }, { tool: "seo", tab: "generator", kind: "seo.competitors" });
     seoState.competitors = payload;
     renderSeoCompetitors();
   } catch (err) {
@@ -599,7 +584,7 @@ function seoCompetitorBriefing() {
   if (!d || !d.analysis) return "";
   const a = d.analysis;
   const parts = [a.verdict];
-  if (d.bar && d.bar.articles) parts.push(`Ranking articles: median ${d.bar.medianWords} words, about ${d.bar.avgOutline} headings each; target about ${a.recommended_words || d.bar.medianWords} words.`);
+  if (d.bar && d.bar.articles) parts.push(`Ranking articles: median ${d.bar.medianWords} words, about ${d.bar.avgOutline} headings each, ${d.bar.withFaq} of ${d.bar.articles} with a FAQ, ${d.bar.withTable} of ${d.bar.articles} with a table; target about ${a.recommended_words || d.bar.medianWords} words.`);
   if ((a.common_topics || []).length) parts.push("Topics most of them cover: " + a.common_topics.join("; ") + ".");
   if ((a.gaps || []).length) parts.push("What they skip: " + a.gaps.join("; ") + ".");
   return parts.filter(Boolean).join("\n");
@@ -659,6 +644,7 @@ window.openSeoTab = function openSeoTab(name) {
   document.querySelectorAll(".seo-tab-panel").forEach((p) => (p.hidden = p.id !== `seo-tab-${name}`));
   document.querySelector("#view-seo .dash-page").classList.toggle("is-wide", name === "producer");
   if (name === "producer" && window.producerOnOpen) window.producerOnOpen();
+  if (window.catJobs && !document.getElementById("view-seo").hidden) window.catJobs.openScope("seo", name);
 };
 document.querySelectorAll(".seo-tab").forEach((btn) => {
   btn.addEventListener("click", () => window.openSeoTab(btn.dataset.seoTab));
@@ -832,7 +818,12 @@ function seoAuditShowStatusMessage(text) {
   auditEls.statusLine.textContent = text;
 }
 
-async function seoAuditRunClick() {
+// The crawl runs at Ubersuggest and this page polls it, so the paw follows the whole run (start and every poll) from here.
+function seoAuditRunClick() {
+  return catJobs.trackLocal(seoAuditRunClickInner(), { tool: "seo", tab: "audit", label: "Site audit" });
+}
+
+async function seoAuditRunClickInner() {
   auditEls.runBtn.disabled = true;
   auditEls.runBtn.textContent = "Starting…";
   seoAuditShowProgress();
@@ -840,7 +831,7 @@ async function seoAuditRunClick() {
   fetch("/api/seo/gsc/index-coverage/refresh", { method: "POST" }).catch(() => {}); // fire-and-forget
 
   try {
-    const start = await seoFetchJson("/api/seo/site-audit", { method: "POST" });
+    const start = await catJobs.run("/api/seo/site-audit", {}, { tool: "seo", tab: "audit", kind: "seo.audit.start" });
     if (start.quotaExhausted) {
       seoAuditShowStatusMessage("Ubersuggest's daily quota is exhausted, so a new crawl can't be started right now. Resets tomorrow.");
       return;
@@ -1128,11 +1119,7 @@ async function toggleSeoAuditIssue(issue) {
     // Pages aren't in the summary payload at all (the real API only returns
     // them via a per-issue drill-down) — the server fetches them itself from
     // issue.id, so the client just identifies which issue it wants explained.
-    const payload = await seoFetchJson("/api/seo/site-audit/issue-explain", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ issueId: issue.id, issue: issue.issue, severity: issue.severity }),
-    });
+    const payload = await catJobs.run("/api/seo/site-audit/issue-explain", { issueId: issue.id, issue: issue.issue, severity: issue.severity }, { tool: "seo", tab: "audit", kind: "seo.audit.explain" });
     auditState.issueExplanations[issue.id] = payload.explanation;
     renderSeoAuditIssues();
   } catch (err) {
@@ -1621,18 +1608,14 @@ async function loadSeoAuditGapAnalysis(domain, competitorStats) {
   auditState.gapResults[domain] = { loading: true };
   renderSeoAuditGaps();
   try {
-    const payload = await seoFetchJson("/api/seo/site-audit/competitor-analysis", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const payload = await catJobs.run("/api/seo/site-audit/competitor-analysis", {
         domain,
         competitorStats: competitorStats
           ? { domainAuthority: competitorStats.domainAuthority, organicTraffic: competitorStats.organicTraffic, commonKeywords: competitorStats.commonKeywords }
           : null,
         ourHealthScore: auditState.healthScore,
         ourIssues: auditState.issues,
-      }),
-    });
+      }, { tool: "seo", tab: "audit", kind: "seo.audit.competitor" });
     auditState.gapResults[domain] = { loading: false, analysis: payload.analysis };
   } catch (err) {
     auditState.gapResults[domain] = { loading: false, error: err.message };
@@ -1695,3 +1678,70 @@ function renderFixListFrom(renumbered) {
 document.querySelectorAll("[data-sa-target]").forEach((chip) => {
   chip.addEventListener("click", () => document.getElementById(chip.dataset.saTarget)?.scrollIntoView({ behavior: "smooth", block: "start" }));
 });
+
+
+// --- The Planner keeps its place across a reload ---
+// Switching tabs or tools never loses anything (the views are only hidden). A reload does, so the Planner's results are saved in this
+// browser per client and put back on load. A client switch reloads the app, so one client's results never show under another.
+const SEO_SNAPSHOT_FIELDS = ["topic", "titles", "selectedTitle", "primaryKeyword", "keywordPool", "keywordFallbackActive", "aeoPrompts", "aeoLoadedForTopic", "aeoDegraded", "competitors", "briefId"];
+const seoSnapshotKey = (clientId) => "cat.planner." + clientId;
+let seoLastSnapshot = "";
+let seoBootClientId = null; // the client this page was loaded for; it never saves under another one
+
+function seoSaveSnapshot() {
+  // if another tab switched the active client, this page is stale: saving now would put this client's Planner under the other one's key
+  const clientId = seoBootClientId;
+  if (!clientId || window.catJobs.clientId() !== clientId || !seoState.topic) return;
+  const snapshot = {};
+  SEO_SNAPSHOT_FIELDS.forEach((f) => (snapshot[f] = seoState[f]));
+  const json = JSON.stringify(snapshot);
+  if (json === seoLastSnapshot) return;
+  try {
+    localStorage.setItem(seoSnapshotKey(clientId), json);
+    seoLastSnapshot = json;
+  } catch {
+    /* storage full or blocked: the Planner just starts empty after a reload */
+  }
+}
+
+async function seoRestoreSnapshot() {
+  try {
+    await window.catJobs.refresh();
+    const clientId = window.catJobs.clientId();
+    seoBootClientId = clientId;
+    const raw = clientId && localStorage.getItem(seoSnapshotKey(clientId));
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    SEO_SNAPSHOT_FIELDS.forEach((f) => s[f] !== undefined && (seoState[f] = s[f]));
+    seoLastSnapshot = raw;
+    seoEls.topicInput.value = seoState.topic || "";
+    if (seoState.titles.length) {
+      seoEls.titlesCard.hidden = false;
+      renderSeoTitles();
+    }
+    if (seoState.selectedTitle || seoState.primaryKeyword) {
+      seoEls.keywordsCard.hidden = false;
+      seoEls.aeoCard.hidden = false;
+    }
+    if (seoState.primaryKeyword || seoState.keywordPool.length) {
+      seoEls.keywordsQuotaBanner.hidden = !seoState.keywordFallbackActive;
+      if (seoState.keywordFallbackActive) seoEls.keywordsQuotaBanner.textContent = SEO_FALLBACK_BANNER_TEXT;
+      renderSeoKeywords();
+    }
+    if (seoState.aeoPrompts.length || seoState.aeoDegraded) renderSeoAeoPrompts();
+    if (seoState.competitors) {
+      seoEls.competitorsCard.hidden = false;
+      renderSeoCompetitors();
+    }
+    if (seoState.primaryKeyword) seoEls.briefBtn.hidden = false;
+    if (seoState.briefId) {
+      const { brief } = await seoFetchJson("/api/producer/briefs/" + seoState.briefId);
+      renderSeoBrief(brief.markdown, "", brief.id);
+    }
+  } catch (err) {
+    console.warn("[planner] could not restore after reload:", err.message);
+  }
+}
+
+setInterval(seoSaveSnapshot, 2000);
+seoRestoreSnapshot();

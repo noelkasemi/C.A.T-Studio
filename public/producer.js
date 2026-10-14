@@ -15,7 +15,7 @@
   const BADC = "#e0705a";
   const colorOf = (v) => (v >= 0.7 ? GOOD : v >= 0.4 ? WARN : BADC);
   const JOB_KEY = "producer-job";
-  const INSTRUCTION_MAX = 300;
+  const INSTRUCTION_MAX = 500;
 
   const P = {
     state: null,
@@ -158,7 +158,6 @@
   function startPolling(job, title, openTab) {
     P.job = { id: job.id, kind: job.kind, title, stages: job.stages, openTab };
     P.jobError = "";
-    sessionStorage.setItem(JOB_KEY, JSON.stringify(P.job));
     render();
     stopPolling();
     const tick = async () => {
@@ -168,6 +167,7 @@
         const el = document.getElementById("pr-loader");
         if (P.job) P.job.stage = j.stage;
         if (el) seoLoader.setStage(el, j.stage);
+        if (j.status === "done" || j.status === "error") window.catJobs.openScope("seo", "producer"); // the result is on screen: no green or red paw for it
         if (j.status === "done") {
           stopPolling();
           sessionStorage.removeItem(JOB_KEY);
@@ -194,11 +194,10 @@
     tick();
   }
 
+  // A reload stops the jobs the page started, so there is nothing to resume; this only clears a key an older version left behind.
   function resumeJob() {
-    if (P.job || P.pollTimer) return;
     try {
-      const saved = JSON.parse(sessionStorage.getItem(JOB_KEY) || "null");
-      if (saved && saved.id) startPolling({ id: saved.id, kind: saved.kind, stages: saved.stages }, saved.title, saved.openTab);
+      sessionStorage.removeItem(JOB_KEY);
     } catch {
       /* ignore */
     }
@@ -394,9 +393,10 @@
         return `<div class="pr-brief${P.focusBriefId === b.id ? " is-focus" : ""}" data-brief="${esc(b.id)}">
           <div class="pr-brief-main">
             <div class="pr-brief-title">${esc(b.title)}</div>
-            <div class="pr-brief-meta"><span class="pr-pill">${esc(b.primaryKeyword)}</span><span>Brief from ${esc(dateLong(b.createdAt))}</span>${arts.length ? `<span>${arts.length} article${arts.length === 1 ? "" : "s"} written</span>` : ""}</div>
+            <div class="pr-brief-meta"><span class="pr-pill">${esc(b.primaryKeyword)}</span><span>Brief from ${esc(dateLong(b.createdAt))}</span>${b.editedAt ? `<span>Edited ${esc(dateLong(b.editedAt))}</span>` : ""}${arts.length ? `<span>${arts.length} article${arts.length === 1 ? "" : "s"} written</span>` : ""}</div>
           </div>
           <div class="pr-brief-actions">
+            <button type="button" class="geo-btn is-small is-ghost" data-edit-brief="${esc(b.id)}">Edit brief</button>
             <button type="button" class="geo-btn is-primary" data-write="${esc(b.id)}">${arts.length ? "Write again" : "Write the article"}</button>
             <button type="button" class="pr-icon-btn" data-del-brief="${esc(b.id)}" aria-label="Delete this brief" title="Delete this brief and its articles">&times;</button>
           </div>
@@ -476,6 +476,24 @@
   function wireHome() {
     root.querySelectorAll("[data-write]").forEach((b) => b.addEventListener("click", () => startWrite(b.dataset.write)));
     root.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => openArticle(b.dataset.open)));
+    root.querySelectorAll("[data-edit-brief]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const card = btn.closest(".pr-brief");
+        if (card.querySelector(".pr-brief-editor")) return;
+        btn.disabled = true;
+        const host = document.createElement("div");
+        host.className = "pr-brief-editor";
+        card.appendChild(host);
+        seoBriefEditor(host, {
+          briefId: btn.dataset.editBrief,
+          onDone: (result) => {
+            host.remove();
+            btn.disabled = false;
+            if (result) loadState(true);
+          },
+        });
+      }),
+    );
     root.querySelectorAll("[data-del-brief]").forEach((b) =>
       b.addEventListener("click", async () => {
         if (!window.confirm("Delete this brief and every article written from it?")) return;

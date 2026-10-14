@@ -1,3 +1,5 @@
+import { detachFromSignal } from "../jobs/jobs.js";
+
 type Entry<T> = { value: T; expiresAt: number };
 
 const store = new Map<string, Entry<unknown>>();
@@ -17,7 +19,8 @@ export async function cached<T>(key: string, ttlMs: number, fetcher: () => Promi
   const pending = inFlight.get(key);
   if (pending) return pending as Promise<T>;
 
-  const promise = fetcher()
+  // Shared by everyone who asks while it runs, so it must not be tied to the first caller's request or job (their reload would kill it for the rest).
+  const promise = detachFromSignal(fetcher)
     .then((value) => {
       store.set(key, { value, expiresAt: Date.now() + ttlMs });
       return value;

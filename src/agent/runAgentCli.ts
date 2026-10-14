@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { resolveClaudeCliPath } from "./claudeCliPath.js";
+import { ClaudeLimitError, classifyClaudeFailure } from "./claudeLimit.js";
+import { currentSignal, jobs, killOnAbort } from "../jobs/jobs.js";
 
 export type CliMcpServerConfig = {
   type: "http";
@@ -57,6 +59,7 @@ export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): P
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
+    killOnAbort(child); // cancelling the job (for example by reloading the app) stops this process
     // Ends stdin right after the prompt so the CLI starts immediately instead of waiting on more input.
     child.stdin.on("error", () => {}); // a CLI that dies early would otherwise crash on EPIPE; the close handler reports the real failure
     child.stdin.end(prompt);
@@ -85,7 +88,9 @@ export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): P
           const out = JSON.parse(stdout);
           if (typeof out?.result === "string" && out.result) reason = out.result;
         } catch {}
-        reject(new Error(`claude CLI exited with code ${code}${reason ? `: ${reason}` : ""}`));
+        const limit = currentSignal()?.aborted ? null : classifyClaudeFailure(reason);
+        if (limit) jobs.noteClaudeLimit(limit.kind, limit.resetAt);
+        reject(limit ? new ClaudeLimitError(limit.kind, limit.resetAt) : new Error(`claude CLI exited with code ${code}${reason ? `: ${reason}` : ""}`));
         return;
       }
 
@@ -99,10 +104,13 @@ export function runAgentCli(prompt: string, options: RunAgentCliOptions = {}): P
 
       if (parsed.subtype !== "success" || parsed.is_error) {
         const detail = Array.isArray(parsed.errors) && parsed.errors.length ? parsed.errors.join("; ") : parsed.result;
-        reject(new Error(`Agent run failed (${parsed.subtype ?? "unknown"}): ${detail ?? "unknown error"}`));
+        const limit = classifyClaudeFailure(String(detail ?? ""));
+        if (limit) jobs.noteClaudeLimit(limit.kind, limit.resetAt);
+        reject(limit ? new ClaudeLimitError(limit.kind, limit.resetAt) : new Error(`Agent run failed (${parsed.subtype ?? "unknown"}): ${detail ?? "unknown error"}`));
         return;
       }
 
+      jobs.noteClaudeOk();
       resolve({
         resultText: parsed.result,
         structuredOutput: parsed.structured_output,

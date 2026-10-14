@@ -26,7 +26,7 @@
 .pr-muted { margin: 8px 0; font-size: 12.5px; line-height: 1.5; color: var(--dash-text-faint); }
 .pr-pill { padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--dash-positive); background: var(--dash-positive-bg); border: 1px solid var(--dash-positive-border); }
 
-.pr-brief { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 16px; margin-bottom: 10px; border-radius: 14px; background: var(--dash-neutral-bg); border: 1px solid var(--pr-line); transition: border-color .2s, box-shadow .2s; }
+.pr-brief { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 16px; margin-bottom: 10px; border-radius: 14px; background: var(--dash-neutral-bg); border: 1px solid var(--pr-line); transition: border-color .2s, box-shadow .2s; }
 .pr-brief:last-child { margin-bottom: 0; }
 .pr-brief.is-focus { border-color: var(--pr-violet); box-shadow: 0 0 0 3px rgba(181, 140, 255, .14); animation: pr-pulse 1.6s ease-out 1; }
 @keyframes pr-pulse { 0% { box-shadow: 0 0 0 0 rgba(181, 140, 255, .5); } 100% { box-shadow: 0 0 0 10px rgba(181, 140, 255, 0); } }
@@ -361,3 +361,16 @@
   .pr-comp-rows { grid-template-columns: 1fr; }
   .pr-blocked-card { padding: 26px 20px; }
 }
+
+/* Brief editor (shared by the Planner card and the Producer's brief list) */
+.pr-brief-editor { flex: 1 1 100%; }
+.pl-brief-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pl-edit { margin-top: 12px; }
+.pl-edit-hint { margin: 0 0 10px; font-size: 12.5px; color: var(--dash-text-faint); }
+.pl-edit-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.pl-edit-bar button { padding: 6px 11px; border-radius: 8px; border: 1px solid var(--pr-line); background: var(--dash-neutral-bg); color: var(--dash-text-primary); font-size: 12.5px; cursor: pointer; }
+.pl-edit-bar button:hover:not(:disabled) { border-color: var(--pr-violet); }
+.pl-edit-bar button:disabled { opacity: .4; cursor: default; }
+.pl-edit-area { min-height: 420px; max-height: 640px; overflow: auto; padding: 16px 18px; border-radius: 10px; border: 1px solid var(--pr-line); outline: none; }
+.pl-edit-area:focus { border-color: var(--pr-violet); box-shadow: 0 0 0 3px rgba(181, 140, 255, .14); }
+.pl-edit-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

@@ -25,6 +25,11 @@ function switchView(view) {
   viewReports.hidden = view !== "reports";
   viewClients.hidden = view !== "clients";
   viewProfile.hidden = view !== "profile";
+  if (window.catJobs) {
+    // opening a tool brings back results that finished while the page was away, and clears its paw
+    const seoTab = document.querySelector(".seo-tab.is-active");
+    window.catJobs.openScope(view, view === "seo" && seoTab ? seoTab.dataset.seoTab : undefined);
+  }
   if (view === "dashboard" && !dashboardLoadedOnce) {
     dashboardLoadedOnce = true;
     initDashboard();

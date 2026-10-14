@@ -68,6 +68,16 @@ as such and sit beside (not replace) the Ubersuggest, Citation Lab and Page Scor
 - [ ] Optional: run the brief step at low effort to save usage (currently medium).
 - [ ] Longer Kit send history for reports on old periods (Kit's API has no date filter, so reports reach back only about a year).
 
+## Background jobs and the paw
+
+- [ ] A Stop button on a single running job (the cancel endpoint `POST /api/jobs/:id/cancel` exists; today a reload is the way to stop work).
+- [ ] The Site Audit crawl runs at Ubersuggest and is only watched by the page's own poll loop; reloading stops the watching, not the crawl.
+  Its paw follows the page, not the server.
+- [ ] `/api/suggest`, `/api/analyze`, publish and the dashboard reads are not in the server job list (they keep their own response contracts);
+  they do not repaint after a reload. Move them onto jobs if that becomes a problem.
+- [ ] A real Claude usage-limit message has not been seen yet: the recognizer (`src/agent/claudeLimit.ts`) matches the likely wording. When the
+  limit is next hit, check the banner text and add the exact CLI wording to `test/claudeLimit.test.ts`.
+
 ## Hosting and sharing (parked)
 
 - [ ] Put it on an always-on host (Railway Hobby is about $5 to $7 a month; needs about 1 GB RAM). Needs: a password in front of

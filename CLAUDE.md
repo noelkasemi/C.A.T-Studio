@@ -44,6 +44,17 @@ Code layout: `src/<area>/` holds each integration or feature's logic,
 `prompts/` the AI prompt templates. Design specs and plans live in
 `docs/superpowers/`.
 
+## Background jobs and the cat paw
+Long work runs as server jobs (`src/jobs/jobs.ts`, routes in `src/routes/jobs.ts`): a route wrapped with `legacyJobRoute` answers
+`{ ok, jobId }` and the page's `catJobs.run` (`public/jobs.js`) polls, so work keeps going across SEO sub-tabs, tools and browser tabs.
+A cat paw (`public/paw.js`) shows gray pulsing = working, green = done, red = problem, beside each tool, on the SEO sub-tabs and in the
+browser tab. **Reloading the app cancels the jobs that page started** (each page sends `X-Cat-Page`; cancelling kills the real `claude`
+process via `killOnAbort`); other tabs' jobs are untouched, and finished results persist in `data/jobs.json`. Routes with their own response
+contracts (suggest/analyze with the usage gate, publish, dashboard) stay plain requests: `requestAbort` kills their process when the browser
+disconnects and `jobs.js` shows them on the paw by URL. A Claude usage limit is recognized once, in `runAgentCli`/`mcpCli`
+(`src/agent/claudeLimit.ts`), and shows as "Claude usage reached · resets at HH:MM" (red paw and a pill on every tool). New long routes should
+use `legacyJobRoute` (or `jobRoute`). Spec and plan: `docs/superpowers/specs/2026-10-14-background-jobs-and-activity-indicator-design.md`.
+
 ## Per-client facts live in each client's guidelines record
 Cadence, brand colors, email template id, blog source, required article
 anatomy, CTA language, and anything else client-specific is **not** a

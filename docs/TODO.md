@@ -75,8 +75,7 @@ as such and sit beside (not replace) the Ubersuggest, Citation Lab and Page Scor
   Its paw follows the page, not the server.
 - [ ] `/api/suggest`, `/api/analyze`, publish and the dashboard reads are not in the server job list (they keep their own response contracts);
   they do not repaint after a reload. Move them onto jobs if that becomes a problem.
-- [ ] A real Claude usage-limit message has not been seen yet: the recognizer (`src/agent/claudeLimit.ts`) matches the likely wording. When the
-  limit is next hit, check the banner text and add the exact CLI wording to `test/claudeLimit.test.ts`.
+- [x] Claude usage-limit message: seen for real (2026-10-14 onwards) and the reset time showed correctly. If its wording ever changes and the time stops showing, update `src/agent/claudeLimit.ts` and its tests.
 
 ## Hosting and sharing (parked)
 

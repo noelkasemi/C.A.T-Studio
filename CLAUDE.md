@@ -55,6 +55,9 @@ disconnects and `jobs.js` shows them on the paw by URL. A Claude usage limit is 
 (`src/agent/claudeLimit.ts`), and shows as "Claude usage reached · resets at HH:MM" (red paw and a pill on every tool). New long routes should
 use `legacyJobRoute` (or `jobRoute`). Spec and plan: `docs/superpowers/specs/2026-10-14-background-jobs-and-activity-indicator-design.md`.
 
+## Saved audits and screens that survive a reload
+Every finished Site Audit is saved per client (`src/seo/auditHistory.ts`, `data/audit-history.json`, newest 30, the oldest dropped for a 31st). Site Audit shows the latest saved audit on load (no new crawl), a Past audits picker, and what grew or fell since the audit before (health, errors, warnings, per-issue pages, issues fixed). The Planner and the GEO Citation Lab are saved in the browser per client and restored on load.
+
 ## Per-client facts live in each client's guidelines record
 Cadence, brand colors, email template id, blog source, required article
 anatomy, CTA language, and anything else client-specific is **not** a

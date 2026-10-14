@@ -881,9 +881,11 @@ async function seoAuditPollStatus() {
   );
 }
 
-function seoAuditRenderResults(payload) {
+// The part of an audit the saved copy holds: when it was done, the headline numbers (with what grew or fell since the audit before) and the
+// issues. The sections below it (speed, Search Console, competitors) are live data and load only for a fresh run.
+function seoAuditRenderSummary(payload) {
   auditEls.statusLine.hidden = true;
-  auditEls.lastRun.textContent = `Last run: ${seoAuditFormatTimestamp(payload.lastRunAt)}`;
+  auditEls.lastRun.textContent = `Audited ${seoAuditFormatTimestamp(payload.auditedAt || payload.lastRunAt)}`;
 
   auditEls.overview.hidden = false;
   if (payload.healthScore != null) {
@@ -904,8 +906,10 @@ function seoAuditRenderResults(payload) {
   auditEls.kpiTraffic.textContent = payload.trafficValue != null ? `$${Number(payload.trafficValue).toLocaleString()}` : "—";
   auditEls.kpiErrors.textContent = payload.errors ?? "—";
   auditEls.kpiErrors.classList.toggle("is-error", payload.errors > 0);
+  seoAuditShowDeltas(payload);
 
   auditState.issues = payload.issues || [];
+  auditState.comparison = payload.comparison || null;
   auditState.healthScore = payload.healthScore ?? null;
   auditState.issueExplanations = {};
   auditState.expandedIssues = new Set();
@@ -913,6 +917,12 @@ function seoAuditRenderResults(payload) {
   auditState.striking = null;
   auditEls.technicalCard.hidden = false;
   renderSeoAuditIssues();
+}
+
+function seoAuditRenderResults(payload) {
+  seoAuditRenderSummary(payload);
+  if (payload.unchanged) seoAuditShowStatusMessage(`No changes since your last audit (${seoAuditFormatTimestamp(payload.auditedAt)}).`);
+  seoAuditLoadHistory(payload.auditId);
 
   auditEls.pagespeedCard.hidden = false;
   loadSeoAuditVitals();
@@ -1062,6 +1072,101 @@ function seoAuditEffortForIssue(issue) {
   return "hard";
 }
 
+// --- What grew or fell since the audit before. Every chip carries an arrow and words, so it never relies on color alone. ---
+
+/** goodWhenUp: a rising number is good (health) or bad (errors, warnings, pages with an issue). */
+function seoAuditDelta(delta, { goodWhenUp, unit, noun }) {
+  if (delta == null) return "";
+  if (delta === 0) return `<span class="sa-delta is-flat">No change in ${noun}</span>`;
+  const up = delta > 0;
+  return `<span class="sa-delta ${up === goodWhenUp ? "is-good" : "is-bad"}">${up ? "▲ +" : "▼ −"}${Math.abs(delta)} ${unit}</span>`;
+}
+
+function seoAuditShowDeltas(payload) {
+  const c = payload.comparison;
+  const since = c ? `<span class="sa-delta-since">since ${seoAuditFormatTimestamp(c.since)}</span>` : "";
+  const place = (valueEl, html) => {
+    let slot = valueEl.nextElementSibling;
+    if (!slot || !slot.classList.contains("sa-delta-slot")) {
+      slot = document.createElement("div");
+      slot.className = "sa-delta-slot";
+      valueEl.after(slot);
+    }
+    slot.innerHTML = html;
+  };
+  place(auditEls.kpiHealth, c ? seoAuditDelta(c.healthDelta, { goodWhenUp: true, unit: "pts", noun: "health" }) + since : "");
+  place(
+    auditEls.kpiErrors,
+    c ? seoAuditDelta(c.errorsDelta, { goodWhenUp: false, unit: "errors", noun: "errors" }) + seoAuditDelta(c.warningsDelta, { goodWhenUp: false, unit: "warnings", noun: "warnings" }) + since : "",
+  );
+}
+
+function seoAuditIssueBadge(issueId) {
+  const change = auditState.comparison && auditState.comparison.issues[issueId];
+  if (!change || change.change === "same") return "";
+  if (change.change === "new") return '<span class="sa-delta is-bad">New</span>';
+  return seoAuditDelta(change.delta, { goodWhenUp: false, unit: "pages", noun: "pages" });
+}
+
+function seoAuditResolvedHtml() {
+  const c = auditState.comparison;
+  if (!c || !c.resolved.length) return "";
+  const names = c.resolved.map((r) => `${seoEscapeHtml(r.issue)} (${r.was} page${r.was === 1 ? "" : "s"})`).join(", ");
+  return `<div class="sa-resolved"><span class="sa-delta is-good">✓ Fixed since ${seoEscapeHtml(seoAuditFormatTimestamp(c.since))}</span> ${names}</div>`;
+}
+
+// --- Saved audits: a picker for past ones, and the newest comes back on its own after a reload (no new crawl) ---
+
+async function seoAuditLoadHistory(selectedId) {
+  let audits = [];
+  try {
+    audits = (await seoFetchJson("/api/seo/site-audit/history")).audits || [];
+  } catch {
+    return;
+  }
+  let select = document.getElementById("seo-audit-history");
+  if (audits.length < 2) {
+    if (select) select.hidden = true;
+    return;
+  }
+  if (!select) {
+    select = document.createElement("select");
+    select.id = "seo-audit-history";
+    select.className = "sa-history";
+    select.setAttribute("aria-label", "Past audits");
+    auditEls.lastRun.after(select);
+    select.addEventListener("change", seoAuditOpenSaved);
+  }
+  select.hidden = false;
+  select.innerHTML = audits.map((a, i) => `<option value="${a.id}"${a.id === selectedId ? " selected" : ""}>${seoAuditFormatTimestamp(a.at)} · health ${a.healthScore ?? "—"}${i === 0 ? " (latest)" : ""}</option>`).join("");
+  select.dataset.latest = audits[0].id;
+}
+
+async function seoAuditOpenSaved(event) {
+  const select = event.target;
+  try {
+    const { audit } = await seoFetchJson(`/api/seo/site-audit/history/${select.value}`);
+    seoAuditRenderSummary(audit);
+    if (select.value !== select.dataset.latest) {
+      seoAuditShowStatusMessage(`Viewing the audit from ${seoAuditFormatTimestamp(audit.auditedAt)}. The sections below show current data.`);
+    }
+  } catch (err) {
+    seoAuditShowStatusMessage(err.message);
+  }
+}
+
+async function seoAuditRestoreSaved() {
+  try {
+    const { audit } = await seoFetchJson("/api/seo/site-audit/latest");
+    if (!audit || !auditEls.overview.hidden) return; // nothing saved, or a run has already drawn the screen
+    seoAuditRenderSummary(audit);
+    seoAuditShowStatusMessage("Showing your last saved audit. Run Site Audit to check again and load the sections below.");
+    seoAuditLoadHistory(audit.auditId);
+  } catch {
+    /* nothing to restore: the screen stays as it is until an audit runs */
+  }
+}
+
 function renderSeoAuditIssues() {
   const counts = { all: auditState.issues.length, errors: auditState.issues.filter((i) => i.severity === "error").length, warnings: auditState.issues.filter((i) => i.severity === "warning").length };
   auditEls.issueFilterBtns.forEach((btn) => {
@@ -1071,7 +1176,7 @@ function renderSeoAuditIssues() {
   const sorted = sortedAuditIssues();
   auditEls.issuesEmpty.hidden = sorted.length > 0;
   const { shown, moreBtnHtml } = seoTruncated(sorted, "audit-issues", 5);
-  auditEls.issuesList.innerHTML = shown
+  auditEls.issuesList.innerHTML = seoAuditResolvedHtml() + shown
     .map((issue) => {
       const isExpanded = auditState.expandedIssues.has(issue.id);
       const explanation = auditState.issueExplanations[issue.id];
@@ -1080,6 +1185,7 @@ function renderSeoAuditIssues() {
           <span class="sa-dot severity-${issue.severity}"></span>
           <span class="seo-audit-issue-name">${seoEscapeHtml(issue.issue)}</span>
           <span class="seo-audit-issue-count">${issue.pageCount} page${issue.pageCount === 1 ? "" : "s"}</span>
+          ${seoAuditIssueBadge(issue.id)}
           <span class="seo-audit-severity-tag severity-${issue.severity}">${seoEscapeHtml(issue.severity)}</span>
           <span class="seo-audit-effort-tag">${seoAuditEffortForIssue(issue)}</span>
           <span class="seo-audit-issue-chevron">⌄</span>
@@ -1745,3 +1851,5 @@ async function seoRestoreSnapshot() {
 
 setInterval(seoSaveSnapshot, 2000);
 seoRestoreSnapshot();
+
+seoAuditRestoreSaved();

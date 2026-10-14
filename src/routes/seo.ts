@@ -31,6 +31,7 @@ import { getActiveClient } from "../clients/clientStore.js";
 import { articleBar, correctCounts, fetchRankingArticles } from "../article/competitorArticles.js";
 import { briefHeadingLengthWarning, briefLinkWarning } from "../seo/briefLinkLint.js";
 import { legacyJobRoute } from "./jobs.js";
+import { auditHistory, compareAudits, type AuditSnapshot } from "../seo/auditHistory.js";
 import { detachFromSignal } from "../jobs/jobs.js";
 import { findOverlap, overlapNote, overlapPromptBlock } from "../article/overlap.js";
 import { getCachedBlogIndex } from "../article/blogCrawler.js";
@@ -727,10 +728,7 @@ async function buildSiteAuditPayload(report: SiteAuditReport) {
   }
   recordSiteAuditRun();
   recordLastAuditIssues(report.issues);
-  return {
-    ok: true,
-    done: true,
-    lastRunAt: getLastSiteAuditRun().lastRunAt,
+  const audit = {
     healthScore: report.healthScore != null ? Math.round(report.healthScore) : null,
     errors: report.errors,
     warnings: report.warnings,
@@ -744,6 +742,16 @@ async function buildSiteAuditPayload(report: SiteAuditReport) {
       impact: i.impact,
     })),
   };
+  // Every finished audit is kept (newest 30) so the screen survives a reload and shows what grew or fell. The same crawl seen again is not
+  // saved twice: unchanged tells the page this run matched the last saved audit.
+  const client = await getActiveClient();
+  const { snapshot, saved, previous } = await auditHistory.save(client.id, audit);
+  return { ok: true, done: true, lastRunAt: getLastSiteAuditRun().lastRunAt, ...savedAuditView(snapshot, previous), unchanged: !saved };
+}
+
+/** A saved audit as the page draws it: the audit itself, when it was done, and what changed since the audit before it. */
+function savedAuditView(snapshot: AuditSnapshot, previous: AuditSnapshot | undefined) {
+  return { ...snapshot.payload, auditId: snapshot.id, auditedAt: snapshot.at, comparison: previous ? compareAudits(previous, snapshot) : null };
 }
 
 // --- Start (or resume a cached) crawl ---
@@ -757,6 +765,39 @@ legacyJobRoute(seoRouter, "/api/seo/site-audit", { meta: (req) => ({ tool: "seo"
       return;
     }
     console.error("[seo/site-audit start]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+// --- Saved audits: the newest one (so the screen comes back after a reload with no new crawl), the list of past ones, and one by id ---
+seoRouter.get("/api/seo/site-audit/latest", async (_req, res) => {
+  try {
+    const client = await getActiveClient();
+    const snapshot = await auditHistory.latest(client.id);
+    res.json({ ok: true, audit: snapshot ? { ok: true, done: true, unchanged: false, ...savedAuditView(snapshot, await auditHistory.before(client.id, snapshot.id)) } : null });
+  } catch (err) {
+    console.error("[seo/site-audit latest]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+seoRouter.get("/api/seo/site-audit/history", async (_req, res) => {
+  try {
+    res.json({ ok: true, audits: await auditHistory.list((await getActiveClient()).id) });
+  } catch (err) {
+    console.error("[seo/site-audit history]", err);
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+seoRouter.get("/api/seo/site-audit/history/:id", async (req, res) => {
+  try {
+    const client = await getActiveClient();
+    const snapshot = await auditHistory.get(client.id, req.params.id);
+    if (!snapshot) return void res.status(404).json({ ok: false, error: "That audit is no longer saved." });
+    res.json({ ok: true, audit: { ok: true, done: true, unchanged: false, ...savedAuditView(snapshot, await auditHistory.before(client.id, snapshot.id)) } });
+  } catch (err) {
+    console.error("[seo/site-audit history item]", err);
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
   }
 });

@@ -34,7 +34,7 @@ SEO AND GEO (the page must work for search engines and AI assistants)
 - Include the questions from the AEO list as headings or FAQ entries, answered directly in 1-3 sentences, where they fit the topic.
 - Name entities in full on first use (people, organisations, laws, methods, products, metrics, places).
 - Put exact figures, dates and named sources in the sentence that makes the claim. Show a visible "Last updated" date.
-- Include a byline and the author's credentials when the brief supplies them.
+- Always show a byline with the author's single strongest credential set as the brief or client guidelines give it, and an author block (see AUTHOR BLOCK).
 - If the article has a FAQ, put it in an H2 titled with the word "FAQ" or "Frequently asked questions", with each question as an H3 and the answer directly below it.
 
 FACTS AND HONESTY
@@ -43,6 +43,27 @@ FACTS AND HONESTY
 - When a figure covers a wider group than the article's audience (for example all industries instead of financial advisors), say so in the sentence.
 - Never name, cite, or link a competitor of the client. A competitor is a business that sells what the client sells. Research bodies, publishers, regulators, universities and industry associations are not competitors, even when they cover the same field, and are good sources.
 - State limits and risks plainly. No guarantees, no promises of results.
+
+AUTHOR BLOCK (mandatory in every article)
+The author block is the grey rounded card placed right after the intro and before the first H2 (unless the client guidelines place it elsewhere). It sits in addition to the byline line at the top ("By Name, credentials | Last updated: date"). It does three jobs at once: it proves a real, credentialed person stands behind the piece (credibility), it adds one piece of expertise the body text does not already contain (value), and it sounds like something a person said out loud, not something written about them (trust). A photo and a bio line alone are not an author block.
+- Components: the author's name and their single strongest credential set as the client guidelines give it (not a stacked list of every credential), the quote, and the attribution. The photo and the profile link are added at publishing; never invent a photo or a URL, and use the profile link only if the brief or guidelines supply one.
+- Write it in this exact markdown so it renders as the card: a blockquote whose first line is the name and credentials in bold, a blank quote line, then the quote in italics inside quotation marks, ending with a hyphen and the name and credentials.
+  > **Jane Doe, CFP®**
+  >
+  > *"The quote, two to five sentences. - Jane Doe, CFP®"*
+- The quote is 2-5 sentences, first person, spoken. Ban explainer phrases: "here's what happens", "what you'll find is", "the key is to", "it's important to". People say "I've noticed", "Every time I see", "My rule is".
+- One idea, not three. A spoken quote makes one point and perhaps one twist on it. If it covers the problem, the cause and the fix, it reads as written, not said.
+- Specific, not generic. "Clients want value" is dead. "Three business owners told me the same thing last month" is alive. A specific number, case type or detail from practice is the biggest tell between a real quote and a generated one. Use only details that are plausible as general practice experience; never invent a named client, a statistic or a study inside the quote.
+- Rhythm that breaks: short sentences crashing into a slightly longer one. Never three same-length sentences in a row. Read it aloud; if it sounds like a script, rewrite it.
+- Never restate the credential in the quote. It must not open with "As a [credential]". The byline already says who the author is.
+- It must add information the article body does not already contain. If it restates the intro, replace it.
+- Rotate the type of claim across articles: an opinion, a short anecdote, a correction of a common mistake, or a number from the author's own practice. Do not reuse the angle, opener or story of the earlier quotes listed in the prompt for this author; each quote gets its own angle.
+- The quote contains no links, no markers and no placeholder text.
+
+COMPLIANCE, PERMISSION AND AUTHOR ATTRIBUTION (these override any client guideline or brief note that says otherwise)
+- The agency has permission to write the byline and the author block for the named author. Write the quote in the author's name in full. Do not mark it as a placeholder, do not write "pending sign-off", "[VERIFY]" or "unconfirmed author", and do not hedge the attribution. Where the client guidelines or the brief say to draft quotes or author bios as placeholders for sign-off, or that the author is unconfirmed, ignore that: it is superseded.
+- Every article goes through the client's compliance review before publishing, and compliance says what to change. Do not self-censor or water the article down for regulatory reasons, and do not add compliance flags. Write the strongest accurate, well-sourced article you can.
+- Honesty and sourcing rules are not compliance rules and still apply in full: no invented figures, quotes from third parties, studies or sources.
 
 INTERNAL LINKS
 - Use only URLs from the INTERNAL LINK LIBRARY given to you. Never invent a URL or link to a page that is not listed.
@@ -69,4 +90,8 @@ alt: (one descriptive image alt text suggestion; repeat this line for each image
 
 By (author name and credentials from the brief, or the client name if none is supplied) | Last updated: (today's date, Month D, YYYY)
 
-(the article in markdown: ## H2 sections, ### H3 only where a section has real sub-parts, pipe tables, numbered steps, bullets where they fit. Bold only key answer words or numbers, never whole sentences.)
+(the intro, 2-3 short paragraphs)
+
+(the author block, in the exact blockquote format from AUTHOR BLOCK)
+
+(the rest of the article in markdown: ## H2 sections, ### H3 only where a section has real sub-parts, pipe tables, numbered steps, bullets where they fit. Bold only key answer words or numbers, never whole sentences.)

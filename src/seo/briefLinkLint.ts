@@ -53,3 +53,23 @@ export function briefLinkWarning(markdown: string): string {
     `Rewrite these before writing the article:\n${lines}\n\n`
   );
 }
+
+const HEADING_RANGE: Record<string, [number, number]> = { H1: [50, 60], H2: [40, 65], H3: [30, 60] };
+
+/**
+ * The outline gives every heading as "### H2 | text | character count", and the model's count is often wrong. This measures the real
+ * text. The H1 must sit inside its 50-60 range; H2 and H3 only warrant a note when they break the hard 25-70 limit.
+ */
+export function briefHeadingLengthWarning(markdown: string): string {
+  const bad: string[] = [];
+  for (const line of markdown.split(/\r?\n/)) {
+    const m = line.match(/^###\s+(H[123])\s*\|\s*(.+?)\s*\|\s*\d+\s*$/);
+    if (!m) continue;
+    const [level, text] = [m[1], m[2].replace(/\*+/g, "").trim()];
+    const [min, max] = HEADING_RANGE[level];
+    const n = text.length;
+    const outside = level === "H1" ? n < min || n > max : n < 25 || n > 70;
+    if (outside) bad.push(`- ${level} "${text}" is ${n} characters (target ${min}-${max})`);
+  }
+  return bad.length ? `**Heading length check:** ${bad.length} heading${bad.length === 1 ? "" : "s"} outside the length targets. Adjust ${bad.length === 1 ? "it" : "them"} before writing the article:\n${bad.join("\n")}\n\n` : "";
+}

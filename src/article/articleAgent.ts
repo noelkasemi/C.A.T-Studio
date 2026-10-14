@@ -11,6 +11,7 @@ import type { SavedBrief } from "./articleStore.js";
 import type { BlogPage } from "./blogCrawler.js";
 import type { RankingArticle } from "./competitorArticles.js";
 import { formatDraft, parseDraft, countWords, markdownToText, type ParsedDraft } from "./markdown.js";
+import { unsupportedBlock } from "./briefClaims.js";
 import { editorialScore, collectGaps, type ArticleScore, type Editorial, type SchemaFix } from "./scoring.js";
 
 export const WRITER_MODEL = "claude-sonnet-5-5";
@@ -35,6 +36,10 @@ export type AgentContext = {
   competitors: RankingArticle[];
   /** Verified extra facts and the needs with no public source (see gapResearch.extraFactsBlock). */
   extraFacts: string;
+  /** Figures and sources the brief names that the research dossier does not hold (see briefClaims). */
+  unsupportedClaims?: string[];
+  /** Author-block quotes already used in this client's other articles, so a new one takes a different angle. */
+  previousQuotes?: string[];
   today: string;
 };
 
@@ -69,9 +74,19 @@ export function competitorsBlock(articles: RankingArticle[], excerptChars = 2200
     .join("\n\n");
 }
 
+/** The dossier as JSON for a prompt. Facts and dates come first, so a cap cuts the least useful parts (competitor notes, gaps), never the sources. */
+export function dossierText(dossier: unknown, cap = DOSSIER_CAP): string {
+  if (!dossier || typeof dossier !== "object") return "";
+  const d = dossier as Record<string, unknown>;
+  const order = ["facts", "recentChanges", "internalLinks", "entities", "searchIntent", "gaps", "competitors"];
+  const ordered: Record<string, unknown> = {};
+  for (const k of [...order, ...Object.keys(d)]) if (k in d && !(k in ordered)) ordered[k] = d[k];
+  return JSON.stringify(ordered).slice(0, cap);
+}
+
 async function sharedValues(ctx: AgentContext): Promise<Record<string, string>> {
   const [articleRules, contentRules, banned] = await Promise.all([read("_shared/article-writing-rules.md"), read("_shared/seo-content-rules.md"), read("_shared/banned-language.md")]);
-  const dossier = ctx.brief.dossier && typeof ctx.brief.dossier === "object" ? JSON.stringify(ctx.brief.dossier).slice(0, DOSSIER_CAP) : "";
+  const dossier = dossierText(ctx.brief.dossier);
   return {
     client_name: ctx.clientName,
     client_domain: ctx.clientDomain,
@@ -87,6 +102,8 @@ async function sharedValues(ctx: AgentContext): Promise<Record<string, string>> 
     extra_facts: ctx.extraFacts,
     competitor_articles: competitorsBlock(ctx.competitors),
     primary_keyword: ctx.brief.primaryKeyword,
+    unsupported_claims: unsupportedBlock(ctx.unsupportedClaims ?? []),
+    previous_author_quotes: ctx.previousQuotes?.length ? ctx.previousQuotes.map((q) => `- "${q.slice(0, 320)}"`).join("\n") : "None yet. This is the first article with an author block.",
   };
 }
 
@@ -113,10 +130,12 @@ export async function reviseArticle(ctx: AgentContext, current: ParsedDraft, sco
     .join("\n");
   // Problems an earlier round tried to fix and the editor says are still there: say so, so this round doesn't repeat the same shallow attempt.
   const open = (score.editorial?.fixCheck ?? []).filter((f) => f.status !== "resolved");
+  const passing = score.rules.filter((r) => r.value >= 0.8 && r.key !== "markers").map((r) => r.label);
+  const keep = passing.length ? `\nCHECKS THAT PASS NOW (your revision must not make any of them fail): ${passing.join("; ")}.` : "";
   const stillOpen = open.length ? `\nSTILL OPEN FROM THE PREVIOUS ROUND (the last attempt did not fix these; fix them properly this time):\n${open.map((f) => `- ${f.issue} (${f.status}: ${f.note})`).join("\n")}` : "";
   const prompt = fillTemplate(template, {
     ...(await sharedValues(ctx)),
-    gaps: (gaps || "No automatic problems were found. Improve the weakest dimensions of voice and depth without changing what works.") + stillOpen,
+    gaps: (gaps || "No automatic problems were found. Improve the weakest dimensions of voice and depth without changing what works.") + stillOpen + keep,
     instruction: instruction.trim() || "None.",
     article: formatDraft(current.meta, current.body),
   });

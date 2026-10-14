@@ -80,7 +80,8 @@ export function markdownToHtml(markdown: string): string {
     table = null;
   };
   const closeQuote = () => {
-    if (quote.length) html += `<blockquote><p>${inline(quote.join(" "))}</p></blockquote>`;
+    // Blank `>` lines split a quote into paragraphs (the author block's name line and its quote).
+    if (quote.length) html += `<blockquote>${quote.join("\n").split(/\n\s*\n/).filter((p) => p.trim()).map((p) => `<p>${inline(p.split("\n").join(" "))}</p>`).join("")}</blockquote>`;
     quote = [];
   };
   const closeAll = () => {
@@ -233,4 +234,10 @@ export function buildJsonLd(opts: { headline: string; description: string; autho
 export function findByline(body: string): string {
   const m = body.match(/(?:^|\n)\s*(?:\*\*|_|\*)?By\s+\[?([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){1,3})/);
   return m ? m[1] : "";
+}
+
+/** The italic quote inside an article's author block (`> *"quote - Name"*`), or "". */
+export function extractAuthorQuote(body: string): string {
+  const m = body.match(/^>\s*\*["“](.+)\*\s*$/m);
+  return m ? m[1].trim() : "";
 }

@@ -48,6 +48,17 @@ export function articleBar(results: RankingArticle[]): ArticleBar {
   };
 }
 
+/**
+ * The model writing the briefing restates counts ("only 2 of 5 have a FAQ") from memory and can get them wrong. The real counts are
+ * computed in code, so any "N of M" in a sentence about FAQs (or about tables) is set to them. A sentence naming both is left alone.
+ */
+export function correctCounts(text: string, bar: ArticleBar): string {
+  const faq = /\bfaqs?\b/i.test(text);
+  const table = /\btables?\b/i.test(text);
+  if (faq === table) return text;
+  return text.replace(/\b\d+ of (?:the )?\d+\b/g, `${faq ? bar.withFaq : bar.withTable} of ${bar.articles}`);
+}
+
 export function classify(fetched: boolean, words: number, outlineLength: number, pathname: string): RankingArticle["kind"] {
   if (!fetched || words < 150) return "unreadable";
   if (words >= 500 && outlineLength >= 2 && pathname.replace(/\//g, "") !== "") return "article";

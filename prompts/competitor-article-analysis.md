@@ -15,6 +15,8 @@ Write a short briefing:
 - "gaps": 2-4 things most of them skip or do badly that a stronger article could cover.
 - "recommended_words": a target length as a whole number, based on the median of the real articles (round to the nearest 100, never below 1200 unless the articles are clearly shorter).
 
+Do not quote counts of how many articles have a FAQ or table: the TYPICAL ARTICLE line holds the real numbers and the briefing is checked against them. Describe it as "most", "few" or "none" instead.
+
 If fewer than two results are real articles, say so in the verdict and give your best guidance from what is there.
 
 Return only JSON: {"verdict":"","common_topics":[""],"gaps":[""],"recommended_words":0}

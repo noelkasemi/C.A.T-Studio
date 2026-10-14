@@ -14,6 +14,9 @@ export type SavedBrief = {
   title: string;
   primaryKeyword: string;
   markdown: string;
+  /** Set once a person edits the brief: the text the Planner wrote, kept so the edit can be undone. */
+  originalMarkdown?: string;
+  editedAt?: string;
   /** The research dossier the brief was built from (sourced facts, entities, internal link targets). */
   dossier: unknown;
   competitorVerdict: string;
@@ -107,6 +110,24 @@ export function createArticleStore(filePath: string = DEFAULT_PATH) {
         const unavailable = [...(brief.unavailable ?? []), ...result.unavailable].filter((u, i, all) => !foundNeeds.has(key(u.need)) && all.findIndex((x) => key(x.need) === key(u.need)) === i);
         brief.gapFacts = facts;
         brief.unavailable = unavailable;
+        return brief;
+      });
+    },
+    /** A person's edit of the brief text. The first edit keeps the Planner's original so it can be restored. */
+    updateBriefText(clientId: string, id: string, change: { markdown: string } | { revert: true }): Promise<SavedBrief | undefined> {
+      return mutate((db) => {
+        const brief = bucket(db, clientId).briefs.find((b) => b.id === id);
+        if (!brief) return undefined;
+        if ("revert" in change) {
+          if (brief.originalMarkdown === undefined) return brief;
+          brief.markdown = brief.originalMarkdown;
+          delete brief.originalMarkdown;
+          delete brief.editedAt;
+          return brief;
+        }
+        brief.originalMarkdown ??= brief.markdown;
+        brief.markdown = change.markdown;
+        brief.editedAt = new Date().toISOString();
         return brief;
       });
     },

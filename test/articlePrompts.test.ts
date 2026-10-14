@@ -6,7 +6,7 @@ import { fillTemplate } from "../src/prompts/loader.js";
 import { competitorsBlock, internalLinksBlock, parseJudge } from "../src/article/articleAgent.js";
 
 const P = (f: string) => readFile(path.join(import.meta.dirname, "..", "prompts", f), "utf8");
-const SHARED = ["client_name", "client_domain", "today", "client_guidelines", "article_guidelines", "article_rules", "content_rules", "banned_language", "brief", "research_dossier", "internal_links", "competitor_articles", "primary_keyword", "extra_facts"];
+const SHARED = ["client_name", "client_domain", "today", "client_guidelines", "article_guidelines", "article_rules", "content_rules", "banned_language", "brief", "research_dossier", "internal_links", "competitor_articles", "primary_keyword", "extra_facts", "unsupported_claims", "previous_author_quotes"];
 const fill = (extra: string[]) => Object.fromEntries([...SHARED, ...extra].map((k) => [k, `<<${k}>>`]));
 
 test("write, revise and judge prompts fill with exactly the values the agent supplies", async () => {
@@ -24,7 +24,7 @@ test("competitor article analysis prompt fills", async () => {
 
 test("universal rules carry the mandatory output format", async () => {
   const rules = await P("_shared/article-writing-rules.md");
-  for (const needle of ["title_tag:", "meta_description:", "slug:", "alt:", "INTERNAL LINK LIBRARY", "NEEDS DATA"]) assert.ok(rules.includes(needle), needle);
+  for (const needle of ["title_tag:", "meta_description:", "slug:", "alt:", "INTERNAL LINK LIBRARY", "NEEDS DATA", "AUTHOR BLOCK"]) assert.ok(rules.includes(needle), needle);
 });
 
 test("internal link and competitor blocks", () => {

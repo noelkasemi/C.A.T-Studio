@@ -197,14 +197,20 @@ async function loadVisibility(domain: string) {
   if (!project) return { hasBrand: false as const };
   const id = String(project.id);
   // Sequential on purpose: concurrent headless CLI calls on one login have been unreliable.
-  const config = await ubersuggestRead("brand_config", `pass project_id "${id}".`);
+  // brand_config only adds the refresh cadence, "prompts set" date and slot limit, which the page defaults when
+  // missing. The connector's declared output schema has drifted from what it returns ("data must NOT have
+  // additional properties"), so the CLI rejects the result — don't let that take the whole page down.
+  const config = await ubersuggestRead("brand_config", `pass project_id "${id}".`).catch((err) => {
+    console.warn("[geo/visibility] brand_config unavailable, continuing without it:", err instanceof Error ? err.message.slice(0, 160) : err);
+    return null;
+  });
   const overview = await ubersuggestRead("brand_visibility_overview", `pass project_id "${id}".`);
   const prompts = await ubersuggestRead("brand_prompts", `pass project_id "${id}".`);
 
   const o = overview?.overview ?? {};
   return {
     hasBrand: true as const,
-    brandName: config?.name ?? project.title ?? domain,
+    brandName: config?.name ?? project.brand?.name ?? project.title ?? domain,
     frequency: config?.update_frequency ?? null,
     promptsUpdatedAt: config?.prompts_updated_at ?? null,
     limits: config?.limits ?? null,

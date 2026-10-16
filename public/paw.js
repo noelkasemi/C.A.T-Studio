@@ -20,6 +20,14 @@
     slot.dataset.pawScope = `tool:${b.dataset.view}`;
     b.appendChild(slot);
   });
+  // The sidebar group's parent row rolls up its children's paws, but only while it is collapsed (render below).
+  const groupToggle = document.querySelector(".sidebar-group-toggle[data-paw-group]");
+  const groupSlot = document.createElement("span");
+  groupSlot.className = "cat-paw-slot";
+  if (groupToggle) groupToggle.insertBefore(groupSlot, groupToggle.querySelector(".sidebar-group-chevron"));
+  let lastJobs = null;
+  let lastLimit = null;
+
   document.querySelectorAll(".seo-tab[data-seo-tab]").forEach((b) => {
     const slot = document.createElement("span");
     slot.className = "cat-paw-slot";
@@ -61,7 +69,29 @@
     return j ? `${j.label} · finished` : "Finished";
   }
 
+  function renderGroup(jobs, limit) {
+    if (!groupToggle) return;
+    const tools = groupToggle.dataset.pawGroup.split(" ");
+    const open = groupToggle.getAttribute("aria-expanded") === "true";
+    const states = tools.map((t) => window.catIndicatorState(jobs, { tool: t }));
+    const state = open ? "idle" : window.catStrongestState(states);
+    if (groupSlot.dataset.state !== state) {
+      groupSlot.dataset.state = state;
+      groupSlot.innerHTML = state === "idle" ? "" : pawSvg(state);
+    }
+    if (state === "idle") {
+      groupSlot.title = "";
+      return;
+    }
+    const child = tools[states.indexOf(state)];
+    const label = document.querySelector(`.sidebar-item[data-view="${child}"] .sidebar-item-label`);
+    groupSlot.title = `${label ? label.textContent : child} · ${tooltip(jobs, { tool: child }, state, limit)}`;
+  }
+
   function render(jobs, limit) {
+    lastJobs = jobs;
+    lastLimit = limit;
+    renderGroup(jobs, limit);
     document.querySelectorAll("[data-paw-scope]").forEach((slot) => {
       const scope = scopeOf(slot.dataset.pawScope);
       const state = window.catIndicatorState(jobs, scope);
@@ -103,6 +133,9 @@
       banner.hidden = true;
     }
   }
+
+  // opening or closing the group changes what its parent row shows, without any job changing
+  document.addEventListener("cat-nav-toggle", () => lastJobs && renderGroup(lastJobs, lastLimit));
 
   window.catPaw = { html: pawSvg };
   window.catJobs.subscribe(render);

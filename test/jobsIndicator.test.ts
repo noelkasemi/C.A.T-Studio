@@ -40,6 +40,21 @@ test("a tool without tabs counts jobs that have none", () => {
   assert.equal(catIndicatorState([job({ tool: "geo", tab: undefined, status: "done" })], { tool: "geo" }), "done");
 });
 
+type PawState = "idle" | "working" | "done" | "problem";
+const catStrongestState = sandbox.module.exports.catStrongestState as (states: PawState[]) => PawState;
+
+test("strongest state: working beats problem beats done beats idle", () => {
+  assert.equal(catStrongestState(["done", "problem"]), "problem");
+  assert.equal(catStrongestState(["problem", "working"]), "working");
+  assert.equal(catStrongestState(["idle", "done"]), "done");
+  assert.equal(catStrongestState(["idle", "done", "working"]), "working");
+});
+
+test("strongest state of nothing is idle", () => {
+  assert.equal(catStrongestState([]), "idle");
+  assert.equal(catStrongestState(["idle", "idle"]), "idle");
+});
+
 const catLimitMessage = sandbox.module.exports.catLimitMessage as (kind: string, resetAt?: number | null, now?: number) => string;
 
 test("catLimitMessage shows the reset time in the viewer's own timezone", () => {

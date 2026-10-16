@@ -12,6 +12,11 @@
     return "idle";
   }
 
+  /** The most urgent of several paw states (for a sidebar group): working, then problem, then done, else idle. */
+  function catStrongestState(states) {
+    return ["working", "problem", "done"].find((s) => states.includes(s)) || "idle";
+  }
+
   /**
    * The usage-limit text, with the reset time in the VIEWER's timezone (the server only knows its own clock, and the people using one running
    * app can be in different timezones). Mirrors limitMessage in src/agent/claudeLimit.ts: keep the two texts the same.
@@ -25,7 +30,7 @@
     return "Claude usage reached · resets " + (sameDay ? "at " : d.toLocaleDateString("en-GB", { weekday: "short" }) + " ") + time;
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { catIndicatorState, catLimitMessage };
+  if (typeof module !== "undefined" && module.exports) module.exports = { catIndicatorState, catLimitMessage, catStrongestState };
   if (typeof window === "undefined") return;
 
   // ---- which page started a job (so a reload stops only this tab's work) ----
@@ -227,6 +232,7 @@
   }
 
   window.catIndicatorState = catIndicatorState;
+  window.catStrongestState = catStrongestState;
   window.catLimitMessage = catLimitMessage;
   window.catJobs = {
     pageId,

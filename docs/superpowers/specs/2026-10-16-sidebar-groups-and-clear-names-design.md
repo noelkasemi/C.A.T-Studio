@@ -34,8 +34,8 @@ traffic, and four pages show "C.A.T Studio" as their big title. This change is *
 C.A.T Studio
 ▾ Newsletters                  ← parent row: mail icon, chevron, paw roll-up
      Draft Newsletter          ← data-view="compose"
-     Email Performance         ← data-view="dashboard"
-     Email Diagnosis           ← data-view="analyze"
+     Newsletter Performance    ← data-view="dashboard"
+     Newsletter Diagnosis      ← data-view="analyze"
   SEO
   GEO
   Website Traffic              ← data-view="analytics"
@@ -50,7 +50,9 @@ C.A.T Studio
 - **Auto-open:** whenever `switchView` activates a child, the group opens, whatever the saved choice, so the active item is never hidden (this
   covers code-driven jumps and the post-client-switch restore). It does not rewrite the saved choice.
 - **Collapsed + a child is active:** the parent row shows the active look (amber border, light background) so the user still sees where they are.
-- **Animation:** height/opacity transition ~150ms; none under `prefers-reduced-motion`.
+- **Animation:** opening fades/slides in over ~150ms and closing is instant; none under `prefers-reduced-motion`.
+- **Width:** the sidebar grows from 208px to 260px so the longest child names ("Newsletter Performance", "Newsletter Diagnosis") fit on one line
+  beside a paw. All three children use the word "Newsletter" so the group reads consistently (a parent of "Emails" was rejected: it suggests an inbox).
 - **Tooltips:** every sidebar item gets a `title` with its one-line purpose (copy in the table), so the sidebar explains itself on hover.
 - **Keyboard:** the parent is a normal button (Enter/Space toggles); children stay normal buttons in tab order, skipped while collapsed (`hidden`).
 
@@ -61,8 +63,8 @@ Final copy. Sidebar label = header title for the renamed tools.
 |---|---|---|---|---|
 | (group) | **Newsletters** | — | — | Write, track and diagnose your email newsletters |
 | `compose` | **Draft Newsletter** | NEWSLETTERS · WRITE | Write the subject, preview and articles, then push it to your email platform as a draft. | Write a newsletter and send it to your email platform as a draft |
-| `dashboard` | **Email Performance** | NEWSLETTERS · PERFORMANCE | How your sent newsletters performed: opens, clicks and subscriber growth. | See how each newsletter performed |
-| `analyze` | **Email Diagnosis** | NEWSLETTERS · DIAGNOSIS | Pick one email to see why it did well or badly. Read-only: nothing here edits copy. | Find out why one email did well or badly |
+| `dashboard` | **Newsletter Performance** | NEWSLETTERS · PERFORMANCE | How your sent newsletters performed: opens, clicks and subscriber growth. | See how each newsletter performed |
+| `analyze` | **Newsletter Diagnosis** | NEWSLETTERS · DIAGNOSIS | Pick one email to see why it did well or badly. Read-only: nothing here edits copy. | Find out why one email did well or badly |
 | `seo` | **SEO** (unchanged) | SEO · SEARCH ENGINE OPTIMIZATION | Plan and write articles that rank, and keep the site technically healthy. | Plan and write articles that rank, and audit the site |
 | `geo` | **GEO** (unchanged) | (already has one) | (already has one) | See whether AI assistants mention and cite the client |
 | `analytics` | **Website Traffic** | WEBSITE · GOOGLE ANALYTICS 4 | Where visitors come from and what they do after clicking a newsletter. | Website visitors and what readers did after each send |
@@ -84,7 +86,7 @@ Copy may be tightened while building, but the **meaning and the parent/child nam
 
 ### Cat paw on the group
 - The parent row gets a paw slot. While **collapsed**, it shows the strongest state of its three children (working, then problem, then done,
-  otherwise idle) and its tooltip names the child ("Email Performance · …"). While **open**, the slot is empty because each child shows its own.
+  otherwise idle) and its tooltip names the child ("Newsletter Performance · …"). While **open**, the slot is empty because each child shows its own.
 - Done in `paw.js`: the parent slot carries `data-paw-group="compose dashboard analyze"`; `render` reads each id with `catIndicatorState` and
   takes the strongest. Opening a child still clears its paw through `openScope`, unchanged.
 

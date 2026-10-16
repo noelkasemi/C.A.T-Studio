@@ -23,7 +23,7 @@ The three newsletter tools sit in an expandable **Newsletters** group (the paren
 `.sidebar-item`). When it is collapsed its row shows the strongest paw state of its children.
 - **Newsletters › Draft Newsletter** (`compose`) — draft a newsletter broadcast (subject, preview, featured
   article, filler articles) and push it to the client's platform as a draft.
-- **Newsletters › Email Performance** (`dashboard`) and **Email Diagnosis** (`analyze`) — send history and per-newsletter
+- **Newsletters › Newsletter Performance** (`dashboard`) and **Newsletter Diagnosis** (`analyze`) — send history and per-newsletter
   performance from the platform (Kit or Mailchimp), plus pattern analysis of what wins/loses.
 - **SEO** — three tabs. **Article Planner** (topic, titles, keywords, AEO
   questions, the top-10 ranking articles measured, research, brief; briefs are

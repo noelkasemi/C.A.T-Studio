@@ -41,7 +41,7 @@
 /* --- sidebar --- */
 .app-sidebar {
   flex-shrink: 0;
-  width: 208px;
+  width: 260px;
   background: #15181E;
   border-right: 1px solid #262D38;
   display: flex;

@@ -17,10 +17,14 @@ at that scale and used regularly. Skip tools that only pay off on huge sites
 (e.g. a Googlebot log/crawl-budget tracker was considered and dropped).
 
 ## Screens (sidebar views, `public/index.html`)
-- **Compose** — draft a newsletter broadcast (subject, preview, featured
+Names are what the person sees; the internal `data-view` ids keep the old names (`compose`, `dashboard`, `analyze`, `analytics`,
+`reports`) because the view switcher, cat paw and saved jobs use them. Every page header has an eyebrow, a title and a one-line purpose.
+The three newsletter tools sit in an expandable **Newsletters** group (the parent row only opens/closes; it is not a view and not a
+`.sidebar-item`). When it is collapsed its row shows the strongest paw state of its children.
+- **Newsletters › Draft Newsletter** (`compose`) — draft a newsletter broadcast (subject, preview, featured
   article, filler articles) and push it to the client's platform as a draft.
-- **Dashboard / Analyze** — send history and per-newsletter performance from
-  the platform (Kit or Mailchimp), plus pattern analysis of what wins/loses.
+- **Newsletters › Send Results** (`dashboard`) and **Email Diagnosis** (`analyze`) — send history and per-newsletter
+  performance from the platform (Kit or Mailchimp), plus pattern analysis of what wins/loses.
 - **SEO** — three tabs. **Article Planner** (topic, titles, keywords, AEO
   questions, the top-10 ranking articles measured, research, brief; briefs are
   saved per client). **Article Producer** (writes the full article from a saved
@@ -31,10 +35,10 @@ at that scale and used regularly. Skip tools that only pay off on huge sites
   `src/article/pageExtract.ts`, `schemaCheck.ts`). **Site Audit** (crawl + Google Search
   Console data). Code: `src/article/`, `src/routes/producer.ts`, `public/producer.js`.
 - **GEO** — AI visibility: citation probing, page scorecards, AI-search prompts.
-- **Analytics** — post-click results from GA4 beside the platform's opens/clicks.
+- **Website Traffic** (`analytics`) — website visitors and post-click results from GA4 beside the platform's opens/clicks.
 - **LinkedIn** — drag-and-drop export import (no LinkedIn API), per-person and
   company-page dashboards with history.
-- **Reports** — monthly client report built from the data above, editable,
+- **Client Reports** (`reports`) — monthly client report built from the data above, editable,
   exported to PDF via the browser.
 - **Clients** — per-client settings, guidelines, and connections (Kit,
   Mailchimp, GSC, GA4).

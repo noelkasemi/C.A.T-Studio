@@ -13,8 +13,36 @@ const viewProfile = document.getElementById("view-profile");
 
 let dashboardLoadedOnce = false;
 
+// --- Newsletters group: the parent row only opens/closes the list; its children are ordinary views ---
+const newsletterToggle = document.getElementById("nav-newsletters-toggle");
+const newsletterGroup = document.getElementById("nav-newsletters");
+const NEWSLETTER_GROUP_KEY = "cat-nav-newsletters";
+
+/** Opens or closes the group; `persist` remembers the person's own choice (auto-opening for an active child does not). */
+function setNewsletterGroup(open, persist) {
+  newsletterGroup.hidden = !open;
+  newsletterToggle.setAttribute("aria-expanded", String(open));
+  if (persist) {
+    try {
+      localStorage.setItem(NEWSLETTER_GROUP_KEY, open ? "open" : "closed");
+    } catch {}
+  }
+  document.dispatchEvent(new CustomEvent("cat-nav-toggle")); // the paw on the parent row depends on open/closed
+}
+
+newsletterToggle.addEventListener("click", () => setNewsletterGroup(newsletterGroup.hidden, true));
+let newsletterGroupOpen = true;
+try {
+  newsletterGroupOpen = localStorage.getItem(NEWSLETTER_GROUP_KEY) !== "closed";
+} catch {}
+setNewsletterGroup(newsletterGroupOpen, false);
+newsletterToggle.classList.toggle("has-active-child", Boolean(newsletterGroup.querySelector(".sidebar-item.is-active")));
+
 function switchView(view) {
   sidebarItems.forEach((b) => b.classList.toggle("is-active", b.dataset.view === view));
+  const inNewsletters = Boolean(newsletterGroup.querySelector(`[data-view="${view}"]`));
+  newsletterToggle.classList.toggle("has-active-child", inNewsletters);
+  if (inNewsletters && newsletterGroup.hidden) setNewsletterGroup(true, false);
   viewCompose.hidden = view !== "compose";
   viewDashboard.hidden = view !== "dashboard";
   viewAnalyze.hidden = view !== "analyze";

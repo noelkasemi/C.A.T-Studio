@@ -25,63 +25,75 @@
   <div class="app-shell">
     <nav id="app-sidebar" class="app-sidebar">
       <div class="sidebar-wordmark">C.A.T Studio</div>
-      <button type="button" class="sidebar-item is-active" data-view="compose">
+      <button type="button" id="nav-newsletters-toggle" class="sidebar-group-toggle" data-paw-group="compose dashboard analyze" aria-expanded="true" aria-controls="nav-newsletters" title="Write, track and diagnose your email newsletters">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
-          <path d="M13 7 L17 11" stroke-width="1.8"/>
+          <rect x="3" y="5" width="18" height="14" rx="2.5" stroke-width="1.8"/>
+          <path d="M4 7.5 L12 13 L20 7.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="sidebar-item-label">Compose</span>
-      </button>
-      <button type="button" class="sidebar-item" data-view="dashboard">
-        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-          <rect x="3" y="12" width="4" height="9"/>
-          <rect x="10" y="7" width="4" height="14"/>
-          <rect x="17" y="3" width="4" height="18"/>
+        <span class="sidebar-item-label">Newsletters</span>
+        <svg class="sidebar-group-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+          <path d="M6 9 L12 15 L18 9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="sidebar-item-label">Dashboard</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="analyze">
-        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <circle cx="10" cy="10" r="6" fill="none" stroke-width="1.8"/>
-          <line x1="15" y1="15" x2="20" y2="20" stroke-width="1.8" stroke-linecap="round"/>
-        </svg>
-        <span class="sidebar-item-label">Analyze</span>
-      </button>
-      <button type="button" class="sidebar-item" data-view="seo">
+      <div id="nav-newsletters" class="sidebar-group-children">
+        <button type="button" class="sidebar-item sidebar-child is-active" data-view="compose" title="Write a newsletter and send it to your email platform as a draft">
+          <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M13 7 L17 11" stroke-width="1.8"/>
+          </svg>
+          <span class="sidebar-item-label">Draft Newsletter</span>
+        </button>
+        <button type="button" class="sidebar-item sidebar-child" data-view="dashboard" title="See how each newsletter performed">
+          <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <rect x="3" y="12" width="4" height="9"/>
+            <rect x="10" y="7" width="4" height="14"/>
+            <rect x="17" y="3" width="4" height="18"/>
+          </svg>
+          <span class="sidebar-item-label">Send Results</span>
+        </button>
+        <button type="button" class="sidebar-item sidebar-child" data-view="analyze" title="Find out why one email did well or badly">
+          <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <circle cx="10" cy="10" r="6" fill="none" stroke-width="1.8"/>
+            <line x1="15" y1="15" x2="20" y2="20" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <span class="sidebar-item-label">Email Diagnosis</span>
+        </button>
+      </div>
+      <button type="button" class="sidebar-item" data-view="seo" title="Plan and write articles that rank, and audit the site">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M4 19 L9 11 L13 15 L20 5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M15 5 L20 5 L20 10" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="sidebar-item-label">SEO</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="geo">
+      <button type="button" class="sidebar-item" data-view="geo" title="See whether AI assistants mention and cite the client">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M12 3 L13.8 9.2 L20 11 L13.8 12.8 L12 19 L10.2 12.8 L4 11 L10.2 9.2 Z" stroke-width="1.8" stroke-linejoin="round"/>
           <path d="M19 3.5 V6.5 M17.5 5 H20.5 M5 17.5 V20 M3.8 18.7 H6.2" stroke-width="1.6" stroke-linecap="round"/>
         </svg>
         <span class="sidebar-item-label">GEO</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="analytics">
+      <button type="button" class="sidebar-item" data-view="analytics" title="Website visitors and what readers did after each send">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M4 20 V10 M10 20 V4 M16 20 V13 M22 20 H2" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
-        <span class="sidebar-item-label">Analytics</span>
+        <span class="sidebar-item-label">Website Traffic</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="linkedin">
+      <button type="button" class="sidebar-item" data-view="linkedin" title="Track LinkedIn profile and company-page performance">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke-width="1.8"/>
           <path d="M8 10.5V16M8 7.8v.01M12 16v-3.2c0-1.4.9-2.3 2-2.3s2 .9 2 2.3V16M12 10.5V16" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
         <span class="sidebar-item-label">LinkedIn</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="reports">
+      <button type="button" class="sidebar-item" data-view="reports" title="Build and export the monthly client report">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M6 3h9l4 4v14H6z" stroke-width="1.8" stroke-linejoin="round"/>
           <path d="M14 3v5h5M9 13h7M9 17h7M9 9h3" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
-        <span class="sidebar-item-label">Reports</span>
+        <span class="sidebar-item-label">Client Reports</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="clients">
+      <button type="button" class="sidebar-item" data-view="clients" title="Client settings, guidelines and connections">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <circle cx="8" cy="8" r="3.2" stroke-width="1.8"/>
           <path d="M3 20 C3 15.5 5.2 13 8 13 C10.8 13 13 15.5 13 20" stroke-width="1.8" stroke-linecap="round"/>

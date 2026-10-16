@@ -141,13 +141,14 @@
   color: #EDEEF0;
 }
 
-.sidebar-group-toggle.has-active-child {
+/* only while collapsed: open, the highlighted child already shows where you are */
+.sidebar-group-toggle[aria-expanded="false"].has-active-child {
   background: #1A1F27;
   border-left-color: #E0A458;
   color: #EDEEF0;
 }
 
-.sidebar-group-toggle.has-active-child .sidebar-item-icon {
+.sidebar-group-toggle[aria-expanded="false"].has-active-child .sidebar-item-icon {
   color: #E0A458;
 }
 
@@ -279,6 +280,31 @@
   font-weight: 600;
   font-size: 30px;
   margin: 0 0 6px;
+}
+
+/* Small label above a page title saying which tool this is (same look as GEO's eyebrow, without the ping). */
+.dash-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dash-text-faint);
+}
+
+.dash-eyebrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dash-accent);
+}
+
+.site-nav-brand .dash-eyebrow {
+  margin-bottom: 4px;
 }
 
 .dash-subtitle {

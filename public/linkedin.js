@@ -3,6 +3,7 @@
   const root = document.getElementById("linkedin-root");
   const { combo, line, hbars, sparkline, esc, fmt, day } = window.lkCharts;
 
+  const PURPOSE = "Import LinkedIn exports and track profile and company-page performance over time.";
   const RANGES = [["7d", "7 days"], ["28d", "28 days"], ["90d", "90 days"], ["all", "All time"]];
   const state = {
     range: "28d", tab: "profile", personId: null, summary: null,
@@ -44,8 +45,9 @@
         <div class="lk-title-wrap">
           <span id="lk-avatar" class="lk-avatar"></span>
           <div>
+            <div class="dash-eyebrow">LinkedIn · Social</div>
             <h1 class="dash-title">LinkedIn</h1>
-            <p id="lk-subtitle" class="dash-subtitle">Semi-automatic tracker</p>
+            <p id="lk-subtitle" class="dash-subtitle">${PURPOSE}</p>
           </div>
         </div>
         <div class="lk-header-actions">
@@ -122,7 +124,7 @@
     const av = root.querySelector("#lk-avatar");
     const url = window.clientAvatarUrl && window.clientAvatarUrl(s.website);
     av.innerHTML = url ? `<img src="${esc(url)}" alt="" />` : esc(initials(s.clientName));
-    root.querySelector("#lk-subtitle").textContent = `${s.clientName} · semi-automatic tracker`;
+    root.querySelector("#lk-subtitle").textContent = `${s.clientName} · ${PURPOSE}`;
     const last = s.imports[0];
     const chip = root.querySelector("#lk-lastimport");
     chip.textContent = last ? `Last import ${new Date(last.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${last.fileName.length > 34 ? last.fileName.slice(0, 32) + "…" : last.fileName}` : "No imports yet";

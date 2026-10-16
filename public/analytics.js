@@ -1,6 +1,7 @@
 // --- Analytics view: GA4 traffic, channels, newsletter post-click results, landing pages ---
 (function () {
   const root = document.getElementById("analytics-root");
+  const PURPOSE = "Where visitors come from and what they do after clicking a newsletter.";
   const RANGES = [
     { key: "7d", label: "7 days" },
     { key: "28d", label: "28 days" },
@@ -45,8 +46,9 @@
     root.innerHTML = `
       <header class="dash-header">
         <div>
-          <h1 class="dash-title">Analytics</h1>
-          <p id="an-subtitle" class="dash-subtitle">Google Analytics 4</p>
+          <div class="dash-eyebrow">Website · Google Analytics 4</div>
+          <h1 class="dash-title">Website Traffic</h1>
+          <p id="an-subtitle" class="dash-subtitle">${PURPOSE}</p>
         </div>
         <div class="dash-window-toggle" id="an-range" role="tablist">
           ${RANGES.map((r) => `<button type="button" class="dash-toggle-btn ${r.key === range ? "is-active" : ""}" data-range="${r.key}">${r.label}</button>`).join("")}
@@ -134,7 +136,7 @@
     ]);
     if (token !== seq) return;
     if (!overview.ok) return showState(overview);
-    root.querySelector("#an-subtitle").textContent = `Google Analytics 4${overview.propertyName ? ` · ${overview.propertyName}` : ""}`;
+    root.querySelector("#an-subtitle").textContent = `${PURPOSE} · Google Analytics 4${overview.propertyName ? ` · ${overview.propertyName}` : ""}`;
     renderKpis(overview);
     renderTrend(overview.trend);
     renderChannels(overview.channels);

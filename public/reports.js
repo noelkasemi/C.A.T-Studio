@@ -3,6 +3,7 @@
   const root = document.getElementById("reports-root");
   const { combo, line, hbars, esc, fmt } = window.lkCharts;
 
+  const PURPOSE = "Build the client report from newsletter, website, search and LinkedIn data, edit it, then export to PDF.";
   const SECTION_ORDER = ["traffic", "search", "newsletter", "linkedin"];
   // `month` holds the period key (a month, quarter, "last90" or "custom:START_END"); the name is historical.
   const state = { month: null, periods: null, data: null, draft: null };
@@ -69,7 +70,7 @@
     built = true;
     root.innerHTML = `
       <header class="dash-header rp-toolbar">
-        <div><h1 class="dash-title">Reports</h1><p class="dash-subtitle" id="rp-sub">Client report</p></div>
+        <div><div class="dash-eyebrow">Reports · Monthly</div><h1 class="dash-title">Client Reports</h1><p class="dash-subtitle" id="rp-sub">${PURPOSE}</p></div>
         <div class="rp-controls">
           <label class="rp-month"><span>Period</span><select id="rp-month"></select></label>
           <div class="rp-custom" id="rp-custom" hidden>
@@ -196,7 +197,7 @@
     }
     state.data = res;
     state.draft = { hidden: res.draft.hidden || [], callouts: res.draft.callouts || {}, notes: res.draft.notes || {} };
-    root.querySelector("#rp-sub").textContent = `${res.report.client.name} · ${res.report.monthLabel}`;
+    root.querySelector("#rp-sub").textContent = `${res.report.client.name} · ${res.report.monthLabel} · ${PURPOSE}`;
     render();
   }
 

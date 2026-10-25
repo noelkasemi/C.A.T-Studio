@@ -11,6 +11,26 @@ function indexer(header: string[]) {
 const n = (s: string) => (s === "" || Number.isNaN(Number(s)) ? 0 : Number(s));
 const nn = (s: string): number | null => (s === "" || Number.isNaN(Number(s)) ? null : Number(s));
 
+/**
+ * The company page's followers export (…_followers_….xls): daily new followers, plus demographic sheets that each list the current
+ * followers. The export carries no date for those, so the follower total is dated at the last day of the daily sheet (the same way a
+ * profile export is read), which lets the days before it be walked back from that total.
+ * The total is the Seniority sheet's sum (a short, complete list); Location is the fallback.
+ */
+export function parsePageFollowerSheets(sheets: Record<string, string[][]>): Extract<ParsedUpload, { kind: "pageFollowers" }> | null {
+  const added = sheets["New followers"];
+  if (!added || !String(added[0]?.[4] ?? "").toLowerCase().includes("total followers")) return null;
+  const newFollowers: Record<Day, number> = {};
+  for (const r of added.slice(1)) {
+    const d = parseLinkedinDate(String(r[0] ?? "").trim());
+    if (d) newFollowers[d] = n(String(r[4] ?? "").trim());
+  }
+  if (Object.keys(newFollowers).length === 0) return null;
+  const listed = sheets["Seniority"] ?? sheets["Location"];
+  const total = listed ? listed.slice(1).reduce((a, r) => a + n(String(r[1] ?? "").trim()), 0) : 0;
+  return { kind: "pageFollowers", newFollowers, followerTotal: total > 0 ? { date: Object.keys(newFollowers).sort().pop()!, total } : null };
+}
+
 export function parsePageSheets(sheets: Record<string, string[][]>): Extract<ParsedUpload, { kind: "page" }> | null {
   const metrics = sheets["Metrics"], posts = sheets["All posts"];
   if (!metrics || !posts) return null;

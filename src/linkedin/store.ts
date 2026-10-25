@@ -11,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const storePath = () => process.env.LINKEDIN_STORE_PATH || path.join(__dirname, "..", "..", "data", "linkedin.json");
 
 export const emptyPerson = (): PersonData => ({ daily: {}, newFollowers: {}, followerTotals: {}, discovery: [], posts: {}, demographics: [], outreachDaily: {}, outreachBatches: {} });
-export const emptyClient = (people: Person[]): ClientLinkedin => ({ people, persons: {}, page: { daily: {}, posts: {} }, imports: [] });
+export const emptyClient = (people: Person[]): ClientLinkedin => ({ people, persons: {}, page: { daily: {}, posts: {}, newFollowers: {}, followerTotals: {} }, imports: [] });
 
 /** A missing file is a fresh start; anything else (corrupt JSON, permissions) must surface — never silently reset the history. */
 export async function loadStore(): Promise<LinkedinStore> {
@@ -57,7 +57,7 @@ export function applyUpload(
   opts: { personId?: string; weekDates?: Record<string, string>; fileName: string; now?: Date },
 ): Counts {
   const c: Counts = { added: 0, updated: 0, unchanged: 0 };
-  const needsPerson = parsed.kind !== "page";
+  const needsPerson = parsed.kind !== "page" && parsed.kind !== "pageFollowers";
   if (needsPerson && (!opts.personId || !cd.people.some((p) => p.id === opts.personId))) throw new Error("Choose which person this file belongs to.");
 
   let weekStarts: string[] = [];
@@ -110,6 +110,10 @@ export function applyUpload(
   } else if (parsed.kind === "page") {
     for (const [d, v] of Object.entries(parsed.daily)) put(cd.page.daily, d, v, c);
     for (const p of parsed.posts) put(cd.page.posts, p.link, p, c);
+  } else if (parsed.kind === "pageFollowers") {
+    const nf = (cd.page.newFollowers ??= {});
+    for (const [d, v] of Object.entries(parsed.newFollowers)) put(nf, d, v, c);
+    if (parsed.followerTotal) put((cd.page.followerTotals ??= {}), parsed.followerTotal.date, parsed.followerTotal.total, c);
   } else {
     parsed.batches.forEach((b, i) => put(pd!.outreachBatches, weekStarts[i], { weekStart: weekStarts[i], sent: b.sent, accepted: b.accepted, accepters: b.accepters }, c));
   }

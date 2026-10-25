@@ -106,15 +106,17 @@
 
 /* ---------- print / PDF ---------- */
 @media print {
-  @page { size: A4; margin: 12mm; }
+  /* A zero page margin leaves the browser no room for its own header/footer (page title, URL, page number, date), so the PDF is clean.
+     The 12mm margin comes back as padding on the paper and on each section (a section that starts a new page keeps its top padding). */
+  @page { size: A4; margin: 0; }
   html, body, .app-shell { background: #fff !important; display: block !important; height: auto !important; overflow: visible !important; }
   #app-sidebar, .rp-toolbar, .rp-unavailable, .rp-reset { display: none !important; }
   /* Only the report prints: every other view stays hidden (the display rule below must not override [hidden]). */
   .app-view:not(#view-reports) { display: none !important; }
   #view-reports, #view-reports .dash-page, #reports-root { padding: 0 !important; margin: 0 !important; max-width: none !important; height: auto !important; overflow: visible !important; display: block !important; }
-  .rp-paper { box-shadow: none; border-radius: 0; max-width: none; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rp-paper { box-shadow: none; border-radius: 0; max-width: none; margin: 0; padding: 12mm; box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rp-cover { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .rp-section { break-inside: avoid-page; padding-left: 4mm; padding-right: 4mm; }
+  .rp-section { break-inside: avoid-page; padding: 10mm 4mm 10mm; }
   .rp-card, .rp-tile, .rp-callout { break-inside: avoid; }
   .rp-note:placeholder-shown { display: none; }
   .rp-note { border: 0; background: none; padding: 0; resize: none; overflow: visible; }
@@ -135,3 +137,14 @@
 /* metrics left out for lack of data: a quiet on-screen note, never printed */
 .rp-missing { margin: 10px 0 0; font-size: 11.5px; color: var(--dash-text-faint-2, #8a93a1); }
 @media print { .rp-missing { display: none !important; } }
+
+/* ---------- goals, rankings, definitions ---------- */
+.rp-defn { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: #6b7280; }
+.rp-area { margin-right: 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--rp-accent, #4fa3e3); }
+.rp-up { color: #15803d; font-weight: 600; }
+.rp-down { color: #b91c1c; font-weight: 600; }
+.rp-dim { color: #9ca3af; }
+.rp-delta { font-weight: 700; }
+.rp-delta.is-up { color: #15803d; }
+.rp-delta.is-down { color: #b91c1c; }
+@media print { .rp-delta { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

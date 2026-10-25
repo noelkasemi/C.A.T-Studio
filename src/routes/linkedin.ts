@@ -40,7 +40,7 @@ const previews = createPreviewCache();
  * the client's only person when there is exactly one.
  */
 export function choosePerson(people: Person[], parsed: ParsedUpload): Person | null {
-  if (parsed.kind === "page") return null;
+  if (parsed.kind === "page" || parsed.kind === "pageFollowers") return null;
   if (parsed.kind === "profile") return matchPerson(people, parsed.nameHint);
   return people.length === 1 ? people[0] : null;
 }
@@ -69,7 +69,7 @@ linkedinRouter.post("/api/linkedin/import/preview", express.raw({ type: "applica
     const store = await loadStore();
     const cd = getClientData(store, client.id, client.name);
     const person = choosePerson(cd.people, parsed);
-    const needsPerson = parsed.kind !== "page" && !person;
+    const needsPerson = parsed.kind !== "page" && parsed.kind !== "pageFollowers" && !person;
     let counts = { added: 0, updated: 0, unchanged: 0 };
     if (!needsPerson) {
       // Dry run on a copy so the preview shows real added/updated/unchanged counts without touching the store.

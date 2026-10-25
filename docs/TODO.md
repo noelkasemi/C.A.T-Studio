@@ -39,6 +39,11 @@ as such and sit beside (not replace) the Ubersuggest, Citation Lab and Page Scor
 
 ## Check before sending to a client
 
+- [ ] **Client report: the Thrive LinkedIn newsletter** (total and new subscribers). Client feedback asked for it. The company-page followers
+  export is now imported (`parsePageFollowerSheets`); the newsletter's analytics export still needs a real file to build against.
+- [ ] **Client report: count booked calls, not just Calendly clicks.** GA4 now has a `calendly_click` key event on Thrive (created 2026-10-24
+  from `click` + `link_domain` contains calendly.com; it counts from then on). That is still link clicks. For booked calls, send Calendly's
+  `calendly.event_scheduled` message through GTM. The contact-form submit is not a key event yet. Then add a key-events-by-name card.
 - [ ] **Thrive Q3 net subscriber growth is +164 against +2 in Q2** (188 sign-ups vs 9). Looks like a list import or campaign; confirm
   it's real before the report goes out, since the report will generate a huge percentage comparison for it.
 - [ ] **LinkedIn impressions** for Tony and Mike were near zero before Q3, which suggests the data only started being imported then.

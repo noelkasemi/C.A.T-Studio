@@ -6,6 +6,7 @@
     waalaxy: { label: "Waalaxy invitations", tone: "blue" },
     profile: { label: "Profile analytics", tone: "green" },
     page: { label: "Page export", tone: "amber" },
+    pageFollowers: { label: "Page followers", tone: "amber" },
     weekly: { label: "Weekly tracker", tone: "violet" },
   };
 
@@ -23,6 +24,13 @@
       from: "LinkedIn → company page → Analytics → Content → Export.",
       fills: "Page tab: impressions, clicks, reactions, comments, reposts, engagement rate, and every post.",
       cols: ["Sheets: Metrics (Date, Impressions, Clicks, Reactions …)", "All posts (Post title, Post link, Impressions, Views, Clicks, CTR …)"],
+    },
+    {
+      kind: "pageFollowers", title: "LinkedIn page followers export", file: "<page-name>_followers_<timestamp>.xls",
+      what: "The company page's followers export: new followers per day, and the current followers by location, job function, seniority, industry and company size.",
+      from: "LinkedIn → company page → Analytics → Followers → Export.",
+      fills: "Client report: company-page followers and new followers.",
+      cols: ["Sheets: New followers (Date, Organic followers, Total followers …)", "Location, Job function, Seniority, Industry, Company size"],
     },
     {
       kind: "waalaxy", title: "Waalaxy invitations CSV", file: "invitations.csv",
@@ -167,7 +175,7 @@
     }
   }
 
-  const needsPersonKind = (k) => k !== "page";
+  const needsPersonKind = (k) => k !== "page" && k !== "pageFollowers";
   function cardValid(f) {
     if (f.status !== "ready") return false;
     if (needsPersonKind(f.preview.kind) && !f.personId) return false;
@@ -310,7 +318,7 @@
   }
 
   function renderExpected() {
-    overlay.querySelector("#lk-expect").innerHTML = `<h3>What this tool expects</h3><p class="lk-lead">Four kinds of files. The tool recognizes each one by its structure, not its name, so you can drop them all together.</p>${EXPECTED.map((e) => `<details class="lk-exp"><summary><span class="lk-badge is-${KINDS[e.kind].tone}">${KINDS[e.kind].label}</span><strong>${esc(e.title)}</strong></summary><div class="lk-exp-body"><p>${esc(e.what)}</p><dl><dt>File</dt><dd><code>${esc(e.file)}</code></dd><dt>Where from</dt><dd>${esc(e.from)}</dd><dt>Fills in</dt><dd>${esc(e.fills)}</dd><dt>Columns</dt><dd>${e.cols.map((c) => `<code>${esc(c)}</code>`).join(" ")}</dd></dl></div></details>`).join("")}<div class="lk-tips"><strong>Good to know</strong><ul><li>Upload as often as you like — every import adds to the history and re-uploading the same file changes nothing.</li><li>Overlapping date ranges are fine; when a day appears twice, the newer number replaces the older one (LinkedIn revises the last ~2 days).</li><li>Waalaxy files don't contain a name, so you pick whose they are.</li><li>Export the weekly sheet as <b>.xlsx</b>; a CSV loses the week names.</li></ul></div>`;
+    overlay.querySelector("#lk-expect").innerHTML = `<h3>What this tool expects</h3><p class="lk-lead">Five kinds of files. The tool recognizes each one by its structure, not its name, so you can drop them all together.</p>${EXPECTED.map((e) => `<details class="lk-exp"><summary><span class="lk-badge is-${KINDS[e.kind].tone}">${KINDS[e.kind].label}</span><strong>${esc(e.title)}</strong></summary><div class="lk-exp-body"><p>${esc(e.what)}</p><dl><dt>File</dt><dd><code>${esc(e.file)}</code></dd><dt>Where from</dt><dd>${esc(e.from)}</dd><dt>Fills in</dt><dd>${esc(e.fills)}</dd><dt>Columns</dt><dd>${e.cols.map((c) => `<code>${esc(c)}</code>`).join(" ")}</dd></dl></div></details>`).join("")}<div class="lk-tips"><strong>Good to know</strong><ul><li>Upload as often as you like — every import adds to the history and re-uploading the same file changes nothing.</li><li>Overlapping date ranges are fine; when a day appears twice, the newer number replaces the older one (LinkedIn revises the last ~2 days).</li><li>Waalaxy files don't contain a name, so you pick whose they are.</li><li>Export the weekly sheet as <b>.xlsx</b>; a CSV loses the week names.</li></ul></div>`;
   }
 
   async function renderPeople() {
@@ -341,7 +349,7 @@
     const s = getSummary();
     const rows = s?.imports ?? [];
     const names = Object.fromEntries((s?.people ?? []).map((p) => [p.id, p.name]));
-    overlay.querySelector("#lk-history").innerHTML = `<h3>Import history</h3>${rows.length ? `<div class="lk-hist">${rows.map((r) => `<div class="lk-hist-row"><span class="lk-hist-file" title="${esc(r.fileName)}">${esc(r.fileName)}</span><span class="lk-badge is-${KINDS[r.kind]?.tone ?? "blue"}">${esc(KINDS[r.kind]?.label ?? r.kind)}</span><span class="lk-hist-who">${esc(names[r.personId] ?? (r.kind === "page" ? "Page" : "—"))}</span><span class="lk-hist-when">${new Date(r.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span><span class="lk-hist-n">+${fmt(r.added)} ~${fmt(r.updated)}</span></div>`).join("")}</div>` : `<p class="lk-empty-inline">Nothing imported yet.</p>`}`;
+    overlay.querySelector("#lk-history").innerHTML = `<h3>Import history</h3>${rows.length ? `<div class="lk-hist">${rows.map((r) => `<div class="lk-hist-row"><span class="lk-hist-file" title="${esc(r.fileName)}">${esc(r.fileName)}</span><span class="lk-badge is-${KINDS[r.kind]?.tone ?? "blue"}">${esc(KINDS[r.kind]?.label ?? r.kind)}</span><span class="lk-hist-who">${esc(names[r.personId] ?? (r.kind === "page" || r.kind === "pageFollowers" ? "Page" : "—"))}</span><span class="lk-hist-when">${new Date(r.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span><span class="lk-hist-n">+${fmt(r.added)} ~${fmt(r.updated)}</span></div>`).join("")}</div>` : `<p class="lk-empty-inline">Nothing imported yet.</p>`}`;
   }
 
   window.lkOpenImport = open;

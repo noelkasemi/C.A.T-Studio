@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="/reports.css" />
   <link rel="stylesheet" href="/brief.css" />
   <link rel="stylesheet" href="/loaders.css" />
+  <link rel="stylesheet" href="/producer.css" />
+  <link rel="stylesheet" href="/paw.css" />
   <link rel="stylesheet" href="/geo.css" />
   <link rel="stylesheet" href="/geo-scorecard.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,63 +25,75 @@
   <div class="app-shell">
     <nav id="app-sidebar" class="app-sidebar">
       <div class="sidebar-wordmark">C.A.T Studio</div>
-      <button type="button" class="sidebar-item is-active" data-view="compose">
+      <button type="button" id="nav-newsletters-toggle" class="sidebar-group-toggle" data-paw-group="compose dashboard analyze" aria-expanded="true" aria-controls="nav-newsletters" title="Write, track and diagnose your email newsletters">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
-          <path d="M13 7 L17 11" stroke-width="1.8"/>
+          <rect x="3" y="5" width="18" height="14" rx="2.5" stroke-width="1.8"/>
+          <path d="M4 7.5 L12 13 L20 7.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="sidebar-item-label">Compose</span>
-      </button>
-      <button type="button" class="sidebar-item" data-view="dashboard">
-        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-          <rect x="3" y="12" width="4" height="9"/>
-          <rect x="10" y="7" width="4" height="14"/>
-          <rect x="17" y="3" width="4" height="18"/>
+        <span class="sidebar-item-label">Newsletters</span>
+        <svg class="sidebar-group-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+          <path d="M6 9 L12 15 L18 9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="sidebar-item-label">Dashboard</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="analyze">
-        <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <circle cx="10" cy="10" r="6" fill="none" stroke-width="1.8"/>
-          <line x1="15" y1="15" x2="20" y2="20" stroke-width="1.8" stroke-linecap="round"/>
-        </svg>
-        <span class="sidebar-item-label">Analyze</span>
-      </button>
-      <button type="button" class="sidebar-item" data-view="seo">
+      <div id="nav-newsletters" class="sidebar-group-children">
+        <button type="button" class="sidebar-item sidebar-child is-active" data-view="compose" title="Write a newsletter and send it to your email platform as a draft">
+          <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path d="M3 21 L3 17 L14 6 L18 10 L7 21 Z" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M13 7 L17 11" stroke-width="1.8"/>
+          </svg>
+          <span class="sidebar-item-label">Draft Newsletter</span>
+        </button>
+        <button type="button" class="sidebar-item sidebar-child" data-view="dashboard" title="See how each newsletter performed">
+          <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <rect x="3" y="12" width="4" height="9"/>
+            <rect x="10" y="7" width="4" height="14"/>
+            <rect x="17" y="3" width="4" height="18"/>
+          </svg>
+          <span class="sidebar-item-label">Newsletter Performance</span>
+        </button>
+        <button type="button" class="sidebar-item sidebar-child" data-view="analyze" title="Find out why one email did well or badly">
+          <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <circle cx="10" cy="10" r="6" fill="none" stroke-width="1.8"/>
+            <line x1="15" y1="15" x2="20" y2="20" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <span class="sidebar-item-label">Newsletter Diagnosis</span>
+        </button>
+      </div>
+      <button type="button" class="sidebar-item" data-view="seo" title="Plan and write articles that rank, and audit the site">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M4 19 L9 11 L13 15 L20 5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M15 5 L20 5 L20 10" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="sidebar-item-label">SEO</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="geo">
+      <button type="button" class="sidebar-item" data-view="geo" title="See whether AI assistants mention and cite the client">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M12 3 L13.8 9.2 L20 11 L13.8 12.8 L12 19 L10.2 12.8 L4 11 L10.2 9.2 Z" stroke-width="1.8" stroke-linejoin="round"/>
           <path d="M19 3.5 V6.5 M17.5 5 H20.5 M5 17.5 V20 M3.8 18.7 H6.2" stroke-width="1.6" stroke-linecap="round"/>
         </svg>
         <span class="sidebar-item-label">GEO</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="analytics">
+      <button type="button" class="sidebar-item" data-view="analytics" title="Website visitors and what readers did after each send">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M4 20 V10 M10 20 V4 M16 20 V13 M22 20 H2" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
-        <span class="sidebar-item-label">Analytics</span>
+        <span class="sidebar-item-label">Website Traffic</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="linkedin">
+      <button type="button" class="sidebar-item" data-view="linkedin" title="Track LinkedIn profile and company-page performance">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke-width="1.8"/>
           <path d="M8 10.5V16M8 7.8v.01M12 16v-3.2c0-1.4.9-2.3 2-2.3s2 .9 2 2.3V16M12 10.5V16" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
         <span class="sidebar-item-label">LinkedIn</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="reports">
+      <button type="button" class="sidebar-item" data-view="reports" title="Build and export the monthly client report">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M6 3h9l4 4v14H6z" stroke-width="1.8" stroke-linejoin="round"/>
           <path d="M14 3v5h5M9 13h7M9 17h7M9 9h3" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
-        <span class="sidebar-item-label">Reports</span>
+        <span class="sidebar-item-label">Client Reports</span>
       </button>
-      <button type="button" class="sidebar-item" data-view="clients">
+      <button type="button" class="sidebar-item" data-view="clients" title="Client settings, guidelines and connections">
         <svg class="sidebar-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <circle cx="8" cy="8" r="3.2" stroke-width="1.8"/>
           <path d="M3 20 C3 15.5 5.2 13 8 13 C10.8 13 13 15.5 13 20" stroke-width="1.8" stroke-linecap="round"/>
@@ -100,8 +114,9 @@
   <header class="site-header">
     <nav class="site-nav">
       <div class="site-nav-brand">
-        <h1>C.A.T Studio</h1>
-        <p class="subtitle">Newsletter studio — live broadcast editor</p>
+        <div class="dash-eyebrow">Newsletters · Write</div>
+        <h1>Draft Newsletter</h1>
+        <p class="subtitle">Write the subject, preview and articles, then push it to your email platform as a draft.</p>
       </div>
       <div id="usage-widget" class="usage-widget" hidden title="Claude Code plan usage">
         <div class="usage-meter" data-window="5h">
@@ -165,6 +180,11 @@
       <div class="compose-card">
         <h2 class="compose-card-title">Details</h2>
 
+        <div class="field-row template-switcher-row legacy-only" hidden>
+          <label for="template-select">Template</label>
+          <select id="template-select"></select>
+        </div>
+
         <div class="field-row">
           <label for="subject-input">Subject line</label>
           <div class="field-with-suggest">
@@ -178,6 +198,15 @@
           <div class="field-with-suggest">
             <input id="preview-input" type="text" />
             <button id="preview-suggest-btn" type="button" class="suggest-btn" data-field="preview">Suggest</button>
+          </div>
+        </div>
+
+        <div class="field-row featured-article-row legacy-only" hidden>
+          <label for="featured-article-override-input">Featured article</label>
+          <span id="featured-article-badge" class="featured-article-badge"></span>
+          <div class="field-with-suggest">
+            <input id="featured-article-override-input" type="text" placeholder="Paste a different article URL to override…" />
+            <button id="featured-article-override-btn" type="button" class="suggest-btn">Use this article</button>
           </div>
         </div>
 
@@ -200,6 +229,15 @@
 
       <div class="filler-selection-row">
         <button id="filler-selection-btn" type="button" class="action-btn secondary" hidden>Suggest filler articles</button>
+        <div class="filler-manual-add legacy-only" hidden>
+          <input id="filler-manual-url-input" type="text" placeholder="Or paste an article URL to add manually…" />
+          <select id="filler-manual-slot-select">
+            <option value="0">Card 1</option>
+            <option value="1">Card 2</option>
+            <option value="2">Card 3</option>
+          </select>
+          <button id="filler-manual-add-btn" type="button" class="suggest-btn">Add</button>
+        </div>
       </div>
 
       <div id="variant-editor" class="compose-card" hidden>
@@ -269,8 +307,9 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">C.A.T Studio</h1>
-            <p class="dash-subtitle">Performance dashboard — newsletter studio</p>
+            <div class="dash-eyebrow">Newsletters · Performance</div>
+            <h1 class="dash-title">Newsletter Performance</h1>
+            <p class="dash-subtitle">How your sent newsletters performed: opens, clicks and subscriber growth.</p>
           </div>
           <div class="dash-header-meta">
             <span class="dash-header-meta-label">Data through</span>
@@ -392,8 +431,9 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
-            <h1 class="dash-title">C.A.T Studio</h1>
-            <p class="dash-subtitle">Analyze — why one email performed the way it did</p>
+            <div class="dash-eyebrow">Newsletters · Diagnosis</div>
+            <h1 class="dash-title">Newsletter Diagnosis</h1>
+            <p class="dash-subtitle">Pick one email to see why it did well or badly. Read-only: nothing here edits copy.</p>
           </div>
         </header>
 
@@ -459,13 +499,15 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
+            <div class="dash-eyebrow">SEO · Search engine optimization</div>
             <h1 id="seo-client-title" class="dash-title">C.A.T Studio</h1>
-            <p class="dash-subtitle">SEO — content research and technical health</p>
+            <p class="dash-subtitle">Plan and write articles that rank, and keep the site technically healthy.</p>
           </div>
         </header>
 
         <div class="seo-tabs" role="tablist">
-          <button type="button" class="seo-tab is-active" data-seo-tab="generator">Article Generator</button>
+          <button type="button" class="seo-tab is-active" data-seo-tab="generator">Article Planner</button>
+          <button type="button" class="seo-tab" data-seo-tab="producer">Article Producer</button>
           <button type="button" class="seo-tab" data-seo-tab="audit">Site Audit</button>
         </div>
 
@@ -523,8 +565,8 @@
           </div>
 
           <div id="seo-competitors-card" class="dash-card seo-card" hidden>
-            <h2 class="dash-card-title">Competitor snapshot <button type="button" class="dash-info-btn" data-seo-tooltip="competitor-snapshot" aria-label="What is this?">i</button></h2>
-            <p class="dash-card-subtitle">Real top-10 results for this exact phrase</p>
+            <h2 class="dash-card-title">Ranking articles <button type="button" class="dash-info-btn" data-seo-tooltip="competitor-snapshot" aria-label="What is this?">i</button></h2>
+            <p class="dash-card-subtitle">The top 10 pages ranking for this exact phrase, measured, so you know what an article has to beat</p>
             <div id="seo-competitors-loading" class="seo-loading" hidden>
             </div>
             <div id="seo-competitors-body" hidden></div>
@@ -533,6 +575,10 @@
           <button id="seo-brief-btn" type="button" class="seo-cta-btn seo-brief-btn" hidden>Create Article Brief</button>
 
           <div id="seo-brief-card" class="dash-card seo-card" hidden></div>
+        </div>
+
+        <div id="seo-tab-producer" class="seo-tab-panel" hidden>
+          <div id="producer-root"></div>
         </div>
 
         <div id="seo-tab-audit" class="seo-tab-panel" hidden>
@@ -734,8 +780,9 @@
       <div class="dash-page">
         <header class="dash-header">
           <div>
+            <div class="dash-eyebrow">Clients · Settings</div>
             <h1 class="dash-title">Clients</h1>
-            <p class="dash-subtitle">Guidelines and platform connection per client</p>
+            <p class="dash-subtitle">Guidelines and platform connections for each client.</p>
           </div>
           <button id="clients-add-btn" type="button" class="action-btn">Add client</button>
         </header>
@@ -833,6 +880,15 @@
         </div>
 
         <div class="profile-section-heading-row">
+          <h2 class="dash-title profile-section-title">Article guidelines</h2>
+          <button type="button" class="clients-active-badge profile-editable-pill" data-profile-tooltip="articleGuidelines">Optional</button>
+        </div>
+        <div class="dash-card profile-guidelines-card">
+          <textarea id="profile-article-guidelines-input" class="clients-guidelines-textarea profile-guidelines-textarea" rows="8" placeholder="Optional. How this client's long-form articles should be written: structure, length, point of view, required sections, CTA wording, words to use or avoid. Leave empty to use the built-in defaults."></textarea>
+          <div id="profile-article-guidelines-history" class="clients-guidelines-history"></div>
+        </div>
+
+        <div class="profile-section-heading-row">
           <h2 class="dash-title profile-section-title">Connected Tools</h2>
         </div>
         <p class="dash-subtitle profile-tools-subtitle">Kit, Mailchimp, and Google Search Console connect for real, per client. Ubersuggest and PageSpeed Insights already power the SEO page platform-wide.</p>
@@ -846,12 +902,29 @@
     </div>
   </div>
 
-  <script src="/app.js"></script>
+  <script src="/jobs.js"></script>
+  <script src="/paw.js"></script>
+  <script>
+    // Thrive keeps its original hand-built Compose (app-legacy.js); every other client uses the manifest-based one (app.js).
+    (function () {
+      var legacy = false;
+      try {
+        var x = new XMLHttpRequest();
+        x.open("GET", "/api/clients", false);
+        x.send();
+        var cs = JSON.parse(x.responseText).clients || [];
+        var active = cs.find(function (c) { return c.isActive; }) || cs[0];
+        legacy = !!(active && active.composeLegacy);
+      } catch (e) {}
+      document.write('<script src="' + (legacy ? "/app-legacy.js" : "/app.js") + '"><\/script>');
+    })();
+  </script>
   <script src="/dashboard.js"></script>
   <script src="/analyze.js"></script>
   <script src="/loaders.js"></script>
   <script src="/seo.js"></script>
   <script src="/seo-brief.js"></script>
+  <script src="/producer.js"></script>
   <script src="/geo-scorecard.js"></script>
   <script src="/geo.js"></script>
   <script src="/clients.js"></script>

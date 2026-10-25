@@ -17,17 +17,28 @@ at that scale and used regularly. Skip tools that only pay off on huge sites
 (e.g. a Googlebot log/crawl-budget tracker was considered and dropped).
 
 ## Screens (sidebar views, `public/index.html`)
-- **Compose** — draft a newsletter broadcast (subject, preview, featured
+Names are what the person sees; the internal `data-view` ids keep the old names (`compose`, `dashboard`, `analyze`, `analytics`,
+`reports`) because the view switcher, cat paw and saved jobs use them. Every page header has an eyebrow, a title and a one-line purpose.
+The three newsletter tools sit in an expandable **Newsletters** group (the parent row only opens/closes; it is not a view and not a
+`.sidebar-item`). When it is collapsed its row shows the strongest paw state of its children.
+- **Newsletters › Draft Newsletter** (`compose`) — draft a newsletter broadcast (subject, preview, featured
   article, filler articles) and push it to the client's platform as a draft.
-- **Dashboard / Analyze** — send history and per-newsletter performance from
-  the platform (Kit or Mailchimp), plus pattern analysis of what wins/loses.
-- **SEO** — Article Generator (keywords, competitors, research, brief) and
-  Site Audit (crawl + Google Search Console data).
+- **Newsletters › Newsletter Performance** (`dashboard`) and **Newsletter Diagnosis** (`analyze`) — send history and per-newsletter
+  performance from the platform (Kit or Mailchimp), plus pattern analysis of what wins/loses.
+- **SEO** — three tabs. **Article Planner** (topic, titles, keywords, AEO
+  questions, the top-10 ranking articles measured, research, brief; briefs are
+  saved per client). **Article Producer** (writes the full article from a saved
+  brief with Sonnet 5.5 at high effort, scores it, compares it with the top 3
+  ranking articles, revises it; per-client optional article guidelines, internal
+  links only from a crawled blog library; also audits a live article from its URL: same score plus a local JSON-LD
+  schema validator, revisable, and an error screen that stops before any spend when the page can't be read — see
+  `src/article/pageExtract.ts`, `schemaCheck.ts`). **Site Audit** (crawl + Google Search
+  Console data). Code: `src/article/`, `src/routes/producer.ts`, `public/producer.js`.
 - **GEO** — AI visibility: citation probing, page scorecards, AI-search prompts.
-- **Analytics** — post-click results from GA4 beside the platform's opens/clicks.
+- **Website Traffic** (`analytics`) — website visitors and post-click results from GA4 beside the platform's opens/clicks.
 - **LinkedIn** — drag-and-drop export import (no LinkedIn API), per-person and
   company-page dashboards with history.
-- **Reports** — monthly client report built from the data above, editable,
+- **Client Reports** (`reports`) — monthly client report built from the data above, editable,
   exported to PDF via the browser.
 - **Clients** — per-client settings, guidelines, and connections (Kit,
   Mailchimp, GSC, GA4).
@@ -36,6 +47,20 @@ Code layout: `src/<area>/` holds each integration or feature's logic,
 `src/routes/` the Express routers, `public/` the vanilla-JS front end,
 `prompts/` the AI prompt templates. Design specs and plans live in
 `docs/superpowers/`.
+
+## Background jobs and the cat paw
+Long work runs as server jobs (`src/jobs/jobs.ts`, routes in `src/routes/jobs.ts`): a route wrapped with `legacyJobRoute` answers
+`{ ok, jobId }` and the page's `catJobs.run` (`public/jobs.js`) polls, so work keeps going across SEO sub-tabs, tools and browser tabs.
+A cat paw (`public/paw.js`) shows gray pulsing = working, green = done, red = problem, beside each tool, on the SEO sub-tabs and in the
+browser tab. **Reloading the app cancels the jobs that page started** (each page sends `X-Cat-Page`; cancelling kills the real `claude`
+process via `killOnAbort`); other tabs' jobs are untouched, and finished results persist in `data/jobs.json`. Routes with their own response
+contracts (suggest/analyze with the usage gate, publish, dashboard) stay plain requests: `requestAbort` kills their process when the browser
+disconnects and `jobs.js` shows them on the paw by URL. A Claude usage limit is recognized once, in `runAgentCli`/`mcpCli`
+(`src/agent/claudeLimit.ts`), and shows as "Claude usage reached · resets at HH:MM" (red paw and a pill on every tool). New long routes should
+use `legacyJobRoute` (or `jobRoute`). Spec and plan: `docs/superpowers/specs/2026-10-14-background-jobs-and-activity-indicator-design.md`.
+
+## Saved audits and screens that survive a reload
+Every finished Site Audit is saved per client (`src/seo/auditHistory.ts`, `data/audit-history.json`, newest 30, the oldest dropped for a 31st). Site Audit shows the latest saved audit on load (no new crawl), a Past audits picker, and what grew or fell since the audit before (health, errors, warnings, per-issue pages, issues fixed). The Planner and the GEO Citation Lab are saved in the browser per client and restored on load.
 
 ## Per-client facts live in each client's guidelines record
 Cadence, brand colors, email template id, blog source, required article

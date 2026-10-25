@@ -9,6 +9,8 @@ export type ClientFormInput = {
   website: string;
   guidelinesContent: string;
   platform: string;
+  /** Undefined leaves the saved article guidelines untouched (callers like the platform switcher don't send it). */
+  articleGuidelinesContent?: string;
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -116,6 +118,30 @@ export async function saveExistingClient(id: string, input: ClientFormInput): Pr
     client.guidelines.push({ id: newId(), content: input.guidelinesContent, createdAt: new Date().toISOString() });
   }
 
+  if (input.articleGuidelinesContent !== undefined) applyArticleGuidelines(client, input.articleGuidelinesContent);
+
+  await writeAll(clients);
+  return client;
+}
+
+/** Appends a new article-guidelines version only when the text changed (same rule as brand guidelines). Clearing the text is saved too, so a client can go back to the default rules. */
+function applyArticleGuidelines(client: Client, content: string): void {
+  const history = (client.articleGuidelines ??= []);
+  const latest = history[history.length - 1];
+  if (content.trim() === (latest?.content ?? "").trim()) return;
+  history.push({ id: newId(), content: content.trim(), createdAt: new Date().toISOString() });
+}
+
+/** The client's current article guidelines text; empty string means "use the default rules". */
+export function latestArticleGuidelines(client: Pick<Client, "articleGuidelines">): string {
+  return client.articleGuidelines?.at(-1)?.content?.trim() ?? "";
+}
+
+export async function saveArticleGuidelines(id: string, content: string): Promise<Client> {
+  const clients = await listClients();
+  const client = clients.find((c) => c.id === id);
+  if (!client) throw new Error("Client not found");
+  applyArticleGuidelines(client, content);
   await writeAll(clients);
   return client;
 }
@@ -131,7 +157,7 @@ export async function saveKitConnection(clientId: string, tokens: KitTokens, acc
   const client = clients.find((c) => c.id === clientId);
   if (!client) throw new Error("Client not found");
   client.kitTokens = tokens;
-  client.platformConnection = { platform: "Kit", status: "connected", accountName };
+  client.platformConnection = { platform: "Kit", status: "connected", accountName, method: tokens.apiKey ? "api-key" : "oauth" };
   await writeAll(clients);
   return client;
 }

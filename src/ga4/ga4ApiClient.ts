@@ -104,7 +104,7 @@ export type Ga4ReportRequest = {
   metrics: string[];
   limit?: number;
   orderByMetric?: string;
-  dimensionFilter?: { field: string; value: string };
+  dimensionFilter?: { field: string; value: string; matchType?: "EXACT" | "CONTAINS" };
 };
 
 export async function runGa4Report(accessToken: string, propertyId: string, req: Ga4ReportRequest): Promise<Ga4Row[]> {
@@ -117,7 +117,7 @@ export async function runGa4Report(accessToken: string, propertyId: string, req:
   if (req.orderByMetric) body.orderBys = [{ metric: { metricName: req.orderByMetric }, desc: true }];
   if (req.dimensionFilter) {
     body.dimensionFilter = {
-      filter: { fieldName: req.dimensionFilter.field, stringFilter: { matchType: "EXACT", value: req.dimensionFilter.value } },
+      filter: { fieldName: req.dimensionFilter.field, stringFilter: { matchType: req.dimensionFilter.matchType ?? "EXACT", value: req.dimensionFilter.value } },
     };
   }
   const json = await ga4Fetch<unknown>(`${DATA}/properties/${propertyId}:runReport`, accessToken, {

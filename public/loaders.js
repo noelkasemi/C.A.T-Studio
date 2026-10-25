@@ -46,6 +46,22 @@ const SEO_LOADER_VIZ = {
     <div class="ld-lanes">${["Website traffic", "Search Console", "Newsletters", "LinkedIn"].map((n, i) => `<div class="ld-lane"><b>${n}</b><em><u style="animation-delay:${(i * 0.5).toFixed(1)}s"></u></em></div>`).join("")}</div>
     <div class="ld-doc"><i style="width:55%"></i><i style="width:80%"></i><svg viewBox="0 0 100 34"><polyline points="0,28 14,22 28,25 42,14 56,17 70,8 84,12 100,3" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100"/></svg><div class="ld-doc-tiles"><s></s><s></s><s></s></div></div>
   </div>`,
+  // A page fills with text line by line while the article is written.
+  write: `<div class="ld-viz ld-paper" aria-hidden="true">
+    <i class="is-h" style="--w:62%;animation-delay:0s"></i>
+    ${[92, 84, 96, 70, 88, 52, 94, 78].map((w, i) => `<i style="--w:${w}%;animation-delay:${(0.5 + i * 0.55).toFixed(2)}s"></i>`).join("")}
+    <b class="ld-pen"></b>
+  </div>`,
+  // Old lines get struck through and replaced by the revised line.
+  revise: `<div class="ld-viz ld-redline" aria-hidden="true">
+    ${[90, 76, 94, 66, 84].map((w, i) => `<div style="animation-delay:${(i * 0.7).toFixed(1)}s"><i class="old" style="width:${w}%"></i><i class="new" style="width:${Math.max(40, w - 8)}%"></i></div>`).join("")}
+  </div>`,
+  // A gauge needle swings while the draft is scored.
+  score: `<svg class="ld-viz ld-meter" viewBox="0 0 160 96" aria-hidden="true">
+    <path class="ld-meter-track" d="M20 84 A60 60 0 0 1 140 84" fill="none" stroke-width="10" stroke-linecap="round"/>
+    <path class="ld-meter-fill" d="M20 84 A60 60 0 0 1 140 84" fill="none" stroke-width="10" stroke-linecap="round" pathLength="100"/>
+    <g class="ld-needle"><line x1="80" y1="84" x2="80" y2="34" stroke-width="3" stroke-linecap="round"/><circle cx="80" cy="84" r="6"/></g>
+  </svg>`,
 };
 
 // [seconds in, label]. Times are approximate for each tool's real pipeline.
@@ -95,12 +111,33 @@ const SEO_LOADERS = {
     stages: [],
     note: "Pulling Google Analytics, Search Console, your newsletter platform and LinkedIn at the same time, plus the previous period and last year for comparison.",
   },
+  // The Article Producer's loaders get their stage list from the server's real job progress (see producer.js).
+  write: {
+    title: "Writing your article",
+    stages: [],
+    note: "Sonnet 5.5 writes the full article from your brief, the ranking articles and your guidelines. This usually takes several minutes, and it keeps running if you leave this page.",
+  },
+  revise: {
+    title: "Revising your article",
+    stages: [],
+    note: "Only what the checks flagged (and your instruction) gets rewritten. The result is scored again so you can see the change.",
+  },
+  score: {
+    title: "Scoring your article",
+    stages: [],
+    note: "Rule checks run first, then an editor reviews voice, brand fit and depth against the top-ranking articles.",
+  },
 };
 
 const seoLoader = {
-  show(el, kind) {
+  /** opts.stages (labels) switches to server-driven mode: call setStage(el, i) as the real work advances. */
+  show(el, kind, opts) {
     this.hide(el);
-    const cfg = SEO_LOADERS[kind];
+    const base = SEO_LOADERS[kind];
+    const manual = Boolean(opts && opts.stages);
+    const cfg = { ...base, ...(opts || {}), stages: manual ? opts.stages.map((label) => [0, label]) : base.stages };
+    el._ldManual = manual;
+    el._ldStage = 0;
     el.classList.add("ld-wrap");
     el.innerHTML = `<div class="ld-card" role="status" aria-live="polite" aria-label="${cfg.title}">
       <div class="ld-head"><span class="ld-title">${cfg.title}</span><span class="ld-time">0:00</span></div>
@@ -115,9 +152,12 @@ const seoLoader = {
       if (!timeEl.isConnected) return clearInterval(el._ldTimer); // the caller replaced the loader with results
       const secs = Math.floor((Date.now() - startedAt) / 1000);
       let current = 0;
-      cfg.stages.forEach(([from], i) => {
-        if (secs >= from) current = i;
-      });
+      if (el._ldManual) current = el._ldStage;
+      else {
+        cfg.stages.forEach(([from], i) => {
+          if (secs >= from) current = i;
+        });
+      }
       stageEls.forEach((s, i) => {
         s.classList.toggle("is-done", i < current);
         s.classList.toggle("is-active", i === current);
@@ -127,6 +167,9 @@ const seoLoader = {
     tick();
     el._ldTimer = setInterval(tick, 500);
     el.hidden = false;
+  },
+  setStage(el, index) {
+    el._ldStage = index;
   },
   hide(el) {
     clearInterval(el._ldTimer);

@@ -1,0 +1,37 @@
+/* The cat paw: what is happening, at a glance. Gray and pulsing = working, green = done, red = went wrong. */
+.cat-paw-slot { display: inline-flex; align-items: center; flex: none; }
+.cat-paw-slot:empty { display: none; }
+.sidebar-item .cat-paw-slot { margin-left: auto; }
+.seo-tab .cat-paw-slot { margin-left: 7px; vertical-align: middle; }
+
+.cat-paw { width: 16px; height: 16px; display: block; transform-origin: 50% 60%; }
+.cat-paw.is-working { color: #8a929c; animation: cat-paw-pulse 1.1s ease-in-out infinite; }
+.cat-paw.is-done { color: #2fb36d; animation: cat-paw-pulse 1.8s ease-in-out infinite; }
+.cat-paw.is-problem { color: #e5484d; animation: cat-paw-shake 0.5s ease-in-out 1, cat-paw-fade 2.4s ease-in-out 0.5s infinite; }
+
+/* working: the toes also lift in turn, like a cat padding along */
+.cat-paw.is-working .toe { animation: cat-paw-toe 1.1s ease-in-out infinite; }
+.cat-paw.is-working .toe:nth-of-type(2) { animation-delay: 0.14s; }
+.cat-paw.is-working .toe:nth-of-type(3) { animation-delay: 0.28s; }
+.cat-paw.is-working .toe:nth-of-type(4) { animation-delay: 0.42s; }
+
+@keyframes cat-paw-pulse { 0%, 100% { transform: scale(1); opacity: 0.7; } 50% { transform: scale(1.14); opacity: 1; } }
+@keyframes cat-paw-toe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.3px); } }
+@keyframes cat-paw-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 75% { transform: rotate(14deg); } }
+@keyframes cat-paw-fade { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+/* Reduced motion: nothing moves, but every state still breathes so it is never static. */
+@media (prefers-reduced-motion: reduce) {
+  .cat-paw, .cat-paw.is-working .toe { animation: none !important; transform: none !important; }
+  .cat-paw { animation: cat-paw-fade 2.2s ease-in-out infinite !important; }
+}
+
+/* Claude usage limit: one slim pill on every tool */
+.cat-limit-banner {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2000;
+  display: flex; align-items: center; gap: 9px; padding: 8px 16px; border-radius: 999px;
+  background: #2a1517; color: #ffb4b6; border: 1px solid #5a2327; font-size: 13px; font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+.cat-limit-banner[hidden] { display: none; }
+.cat-limit-banner .cat-paw { width: 18px; height: 18px; }

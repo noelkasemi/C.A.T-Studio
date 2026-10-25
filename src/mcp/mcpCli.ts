@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { resolveClaudeCliPath } from "../agent/claudeCliPath.js";
+import { ClaudeLimitError, classifyClaudeFailure, finalResultText } from "../agent/claudeLimit.js";
+import { currentSignal, jobs, killOnAbort } from "../jobs/jobs.js";
 
 /**
  * Runs one headless `claude -p` turn and returns the raw stream-json stdout.
@@ -35,6 +37,7 @@ function runClaudeStreamJson(prompt: string, opts: { allowedTools: string[]; tim
       stdio: ["ignore", "pipe", "pipe"],
     });
 
+    killOnAbort(child);
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -53,9 +56,13 @@ function runClaudeStreamJson(prompt: string, opts: { allowedTools: string[]; tim
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== 0) {
-        reject(new Error(`claude CLI exited with code ${code}${stderr ? `\n${stderr}` : ""}`));
+        // only the CLI's own words (stderr and the closing result event), never tool output; and not when we stopped it ourselves
+        const limit = currentSignal()?.aborted ? null : classifyClaudeFailure(`${stderr} ${finalResultText(stdout)}`);
+        if (limit) jobs.noteClaudeLimit(limit.kind, limit.resetAt);
+        reject(limit ? new ClaudeLimitError(limit.kind, limit.resetAt) : new Error(`claude CLI exited with code ${code}${stderr ? `\n${stderr}` : ""}`));
         return;
       }
+      jobs.noteClaudeOk();
       resolve(stdout);
     });
   });

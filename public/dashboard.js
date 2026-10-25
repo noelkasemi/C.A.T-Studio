@@ -13,8 +13,36 @@ const viewProfile = document.getElementById("view-profile");
 
 let dashboardLoadedOnce = false;
 
+// --- Newsletters group: the parent row only opens/closes the list; its children are ordinary views ---
+const newsletterToggle = document.getElementById("nav-newsletters-toggle");
+const newsletterGroup = document.getElementById("nav-newsletters");
+const NEWSLETTER_GROUP_KEY = "cat-nav-newsletters";
+
+/** Opens or closes the group; `persist` remembers the person's own choice (auto-opening for an active child does not). */
+function setNewsletterGroup(open, persist) {
+  newsletterGroup.hidden = !open;
+  newsletterToggle.setAttribute("aria-expanded", String(open));
+  if (persist) {
+    try {
+      localStorage.setItem(NEWSLETTER_GROUP_KEY, open ? "open" : "closed");
+    } catch {}
+  }
+  document.dispatchEvent(new CustomEvent("cat-nav-toggle")); // the paw on the parent row depends on open/closed
+}
+
+newsletterToggle.addEventListener("click", () => setNewsletterGroup(newsletterGroup.hidden, true));
+let newsletterGroupOpen = true;
+try {
+  newsletterGroupOpen = localStorage.getItem(NEWSLETTER_GROUP_KEY) !== "closed";
+} catch {}
+setNewsletterGroup(newsletterGroupOpen, false);
+newsletterToggle.classList.toggle("has-active-child", Boolean(newsletterGroup.querySelector(".sidebar-item.is-active")));
+
 function switchView(view) {
   sidebarItems.forEach((b) => b.classList.toggle("is-active", b.dataset.view === view));
+  const inNewsletters = Boolean(newsletterGroup.querySelector(`[data-view="${view}"]`));
+  newsletterToggle.classList.toggle("has-active-child", inNewsletters);
+  if (inNewsletters && newsletterGroup.hidden) setNewsletterGroup(true, false);
   viewCompose.hidden = view !== "compose";
   viewDashboard.hidden = view !== "dashboard";
   viewAnalyze.hidden = view !== "analyze";
@@ -25,6 +53,11 @@ function switchView(view) {
   viewReports.hidden = view !== "reports";
   viewClients.hidden = view !== "clients";
   viewProfile.hidden = view !== "profile";
+  if (window.catJobs) {
+    // opening a tool brings back results that finished while the page was away, and clears its paw
+    const seoTab = document.querySelector(".seo-tab.is-active");
+    window.catJobs.openScope(view, view === "seo" && seoTab ? seoTab.dataset.seoTab : undefined);
+  }
   if (view === "dashboard" && !dashboardLoadedOnce) {
     dashboardLoadedOnce = true;
     initDashboard();
@@ -110,6 +143,7 @@ window.refreshActiveClientBadge = async function refreshActiveClientBadge(client
     const seoTitle = document.getElementById("seo-client-title");
     if (seoTitle) seoTitle.textContent = active.name;
     if (window.refreshSeoTopicExample) window.refreshSeoTopicExample(); // example topic follows the active client
+    if (window.producerRefresh) window.producerRefresh(); // Article Producer follows the active client too
     window.renderClientAvatar(activeClientBadgeEls.avatar, activeClientBadgeEls.avatarFallback, active);
   } catch (err) {
     console.error("[active-client-badge] failed to load", err);
@@ -606,3 +640,12 @@ function escapeHtml(str) {
   div.textContent = str ?? "";
   return div.innerHTML;
 }
+
+// After a client switch the app reloads itself; land back on the view that triggered it.
+window.addEventListener("load", () => {
+  try {
+    const view = sessionStorage.getItem("cat-view");
+    sessionStorage.removeItem("cat-view");
+    if (view) switchView(view);
+  } catch {}
+});

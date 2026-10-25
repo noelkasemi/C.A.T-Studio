@@ -17,7 +17,9 @@ export function sendPlatformFor(client: Client): "Kit" | "Mailchimp" {
 }
 
 export function getAdapterForClient(client: Client): PlatformAdapter {
-  return sendPlatformFor(client) === "Mailchimp" ? new MailchimpAdapter(client) : new KitAdapter(client);
+  if (sendPlatformFor(client) === "Mailchimp") return new MailchimpAdapter(client);
+  if (!client.kitTokens && !client.kitViaMcp) throw new Error(`${client.name} has not connected Kit yet — connect it in Clients.`);
+  return new KitAdapter(client);
 }
 
 /** The adapter for whichever client is currently active — see Client.isActive. */

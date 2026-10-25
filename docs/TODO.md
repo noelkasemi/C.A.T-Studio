@@ -39,6 +39,11 @@ as such and sit beside (not replace) the Ubersuggest, Citation Lab and Page Scor
 
 ## Check before sending to a client
 
+- [ ] **Client report: the Thrive LinkedIn newsletter** (total and new subscribers). Client feedback asked for it. The company-page followers
+  export is now imported (`parsePageFollowerSheets`); the newsletter's analytics export still needs a real file to build against.
+- [ ] **Client report: count booked calls, not just Calendly clicks.** GA4 now has a `calendly_click` key event on Thrive (created 2026-10-24
+  from `click` + `link_domain` contains calendly.com; it counts from then on). That is still link clicks. For booked calls, send Calendly's
+  `calendly.event_scheduled` message through GTM. The contact-form submit is not a key event yet. Then add a key-events-by-name card.
 - [ ] **Thrive Q3 net subscriber growth is +164 against +2 in Q2** (188 sign-ups vs 9). Looks like a list import or campaign; confirm
   it's real before the report goes out, since the report will generate a huge percentage comparison for it.
 - [ ] **LinkedIn impressions** for Tony and Mike were near zero before Q3, which suggests the data only started being imported then.
@@ -54,16 +59,28 @@ as such and sit beside (not replace) the Ubersuggest, Citation Lab and Page Scor
 - [ ] Use Search Console queries that read like full AI prompts (e.g. "I own a small business in Ocala, FL and plan to retire...") as a
   Citation Lab prompt source.
 - [ ] Share of authority in Citation Lab: aggregate who gets cited across several prompts for a topic, not just one.
-- [ ] Draft writer (brief → draft in the client's voice) and draft scorer (check any draft against the SEO rules).
+- [x] Draft writer and scorer: built as the Article Producer tab (2026-10-06). See `docs/superpowers/specs/2026-10-06-article-producer-design.md`.
 - [ ] Content refresh finder (pages losing traffic, from Search Console + Analytics).
 
-## Article generator
+## Article Planner / Article Producer
+
+- [ ] Run the Producer on a real brief for each client and read the output; tune `prompts/_shared/article-writing-rules.md` and the score weights (`src/article/scoring.ts`) from what it gets wrong.
+- [ ] Producer scorer: the structure part reuses the GEO page analyzer, so its thresholds were calibrated for finished web pages. Check them against a few published articles.
 
 - [ ] Cache the research step per keyword so a repeat brief skips about 3.5 of its 8 minutes.
 - [ ] Verify the research facts: open each source URL and confirm the number appears there.
 - [ ] Search Console as a keyword source (queries and pages already ranking 8 to 20).
 - [ ] Optional: run the brief step at low effort to save usage (currently medium).
 - [ ] Longer Kit send history for reports on old periods (Kit's API has no date filter, so reports reach back only about a year).
+
+## Background jobs and the paw
+
+- [ ] A Stop button on a single running job (the cancel endpoint `POST /api/jobs/:id/cancel` exists; today a reload is the way to stop work).
+- [ ] The Site Audit crawl runs at Ubersuggest and is only watched by the page's own poll loop; reloading stops the watching, not the crawl.
+  Its paw follows the page, not the server.
+- [ ] `/api/suggest`, `/api/analyze`, publish and the dashboard reads are not in the server job list (they keep their own response contracts);
+  they do not repaint after a reload. Move them onto jobs if that becomes a problem.
+- [x] Claude usage-limit message: seen for real (2026-10-14 onwards) and the reset time showed correctly. If its wording ever changes and the time stops showing, update `src/agent/claudeLimit.ts` and its tests.
 
 ## Hosting and sharing (parked)
 

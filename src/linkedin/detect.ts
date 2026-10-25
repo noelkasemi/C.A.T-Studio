@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import { parseWaalaxy } from "./waalaxy.js";
 import { parseProfileSheets } from "./profileExport.js";
-import { parsePageSheets } from "./pageExport.js";
+import { parsePageFollowerSheets, parsePageSheets } from "./pageExport.js";
 import { parseWeeklyTables, type TableDef } from "./weeklyTracker.js";
 import { todayIso } from "./dates.js";
 import type { ParsedKind, ParsedUpload } from "./types.js";
@@ -10,6 +10,7 @@ export const EXPECTED_KINDS: Array<{ kind: ParsedKind; label: string }> = [
   { kind: "waalaxy", label: "Waalaxy invitations CSV (columns Date, Accepted, Sent)" },
   { kind: "profile", label: "LinkedIn profile analytics export (AggregateAnalytics_….xlsx)" },
   { kind: "page", label: "LinkedIn page content export (…_content_….xls)" },
+  { kind: "pageFollowers", label: "LinkedIn page followers export (…_followers_….xls)" },
   { kind: "weekly", label: "Weekly connections tracker (.xlsx export of the Google Sheet with one 'Week of …' table per week)" },
 ];
 
@@ -55,6 +56,9 @@ export function parseUpload(buf: Buffer, fileName: string, today = todayIso()): 
 
   const profile = parseProfileSheets(sheets, fileName);
   if (profile) return profile;
+
+  const pageFollowers = parsePageFollowerSheets(sheets);
+  if (pageFollowers) return pageFollowers;
 
   const page = parsePageSheets(sheets);
   if (page) return page;

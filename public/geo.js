@@ -18,7 +18,16 @@
     return `${Math.round(m / 1440)} d ago`;
   };
 
+  // The slow routes run as background jobs (they keep going while the person is elsewhere); the page scorecard list answers with
+  // structured errors the job layer would flatten, so it stays a plain request shown on the paw while it runs.
+  const JOB_ROUTES = ["/api/geo/visibility", "/api/geo/prompts", "/api/geo/run", "/api/geo/explain", "/api/geo/page/competitor", "/api/geo/page/analyze"];
   async function api(url, body) {
+    const path = url.split("?")[0];
+    if (JOB_ROUTES.includes(path)) return catJobs.run(url, body, { tool: "geo", method: body === undefined ? "GET" : "POST" });
+    const request = plainApi(url, body);
+    return path === "/api/geo/pages" ? catJobs.trackLocal(request, { tool: "geo", label: "Page scorecard" }) : request;
+  }
+  async function plainApi(url, body) {
     const res = await fetch(url, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const text = await res.text();
     let payload;
@@ -723,6 +732,43 @@
     }
   }
 
+  // ---------- the Citation Lab keeps its place across a reload ----------
+  // Visibility and the page scorecard come back from the server's caches; the lab (topic, prompts, finished runs and explanations) lived only on
+  // the page, so it is saved in this browser per client. Runs that were still going are dropped: a reload stops them.
+  const labKey = (clientId) => "cat.geolab." + clientId;
+  let labSaved = "";
+
+  function saveLab() {
+    const L = state.lab;
+    if (!state.clientId || !L.prompts.length) return;
+    const done = (map) => Object.fromEntries(Object.entries(map).filter(([, v]) => v && v.status === "done"));
+    const json = JSON.stringify({ topic: L.topic, prompts: L.prompts, selected: L.selected, view: L.view, filter: L.filter, runs: done(L.runs), explains: done(L.explains) });
+    if (json === labSaved) return;
+    try {
+      localStorage.setItem(labKey(state.clientId), json);
+      labSaved = json;
+    } catch {
+      /* storage full or blocked: the lab just starts empty after a reload */
+    }
+  }
+
+  function restoreLab() {
+    if (state.lab.prompts.length || state.lab.status !== "idle") return; // already has its own content
+    try {
+      const raw = localStorage.getItem(labKey(state.clientId));
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!Array.isArray(saved.prompts) || !saved.prompts.length) return;
+      state.lab = { topic: saved.topic || "", status: "ready", prompts: saved.prompts, error: null, selected: Number.isInteger(saved.selected) ? saved.selected : -1, runs: saved.runs || {}, explains: saved.explains || {}, view: saved.view || "citations", filter: saved.filter || "all" };
+      labSaved = raw;
+      document.getElementById("geo-topic").value = state.lab.topic;
+      renderLabBody();
+    } catch (err) {
+      console.warn("[geo] could not restore the Citation Lab:", err.message);
+    }
+  }
+  setInterval(saveLab, 2000);
+
   // ---------- entry ----------
   window.initGeoPage = async function initGeoPage() {
     if (!built) build();
@@ -738,6 +784,7 @@
       }
       state.clientId = ctx.clientId;
       state.ctx = ctx;
+      restoreLab();
       renderClientChip();
       renderRecent();
     } catch (err) {

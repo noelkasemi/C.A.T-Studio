@@ -8,12 +8,16 @@ import { fileURLToPath } from "node:url";
 import { broadcastTemplateRouter } from "./routes/broadcastTemplate.js";
 import { suggestRouter } from "./routes/suggest.js";
 import { publishRouter } from "./routes/publish.js";
+import { legacyBroadcastTemplateRouter } from "./routes/legacyBroadcastTemplate.js";
+import { legacySuggestRouter } from "./routes/legacySuggest.js";
+import { legacyPublishRouter } from "./routes/legacyPublish.js";
 import { featuredArticleRouter } from "./routes/featuredArticle.js";
 import { usageRouter } from "./routes/usage.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { analyzeRouter } from "./routes/analyze.js";
 import { seoRouter } from "./routes/seo.js";
 import { geoRouter } from "./routes/geo.js";
+import { producerRouter } from "./routes/producer.js";
 import { geoPagesRouter } from "./routes/geoPages.js";
 import { gscSiteAuditRouter } from "./routes/gscSiteAudit.js";
 import { clientsRouter } from "./routes/clients.js";
@@ -24,12 +28,14 @@ import { ga4OAuthRouter } from "./routes/ga4OAuth.js";
 import { ga4DataRouter } from "./routes/ga4Data.js";
 import { linkedinRouter } from "./routes/linkedin.js";
 import { reportsRouter } from "./routes/reports.js";
+import { jobsRouter } from "./routes/jobs.js";
+import { jobs, requestAbort } from "./jobs/jobs.js";
 import { templateManifestRouter } from "./routes/templateManifest.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 app.use(
   express.static(path.join(__dirname, "..", "public"), {
     // This app's JS/CSS changes constantly during development, and a stale
@@ -43,15 +49,23 @@ app.use(
   }),
 );
 
+// A dropped request (a reload) stops the work behind it, except publishing: killing a publish halfway could leave a broadcast half-sent.
+app.use("/api", (req, res, next) => (/publish/.test(req.path) ? next() : requestAbort(req, res, next)));
+app.use(jobsRouter);
 app.use(broadcastTemplateRouter);
 app.use(suggestRouter);
 app.use(publishRouter);
+// Thrive's original wireframe Compose (client.composeLegacy), kept beside the manifest-based Compose.
+app.use(legacyBroadcastTemplateRouter);
+app.use(legacySuggestRouter);
+app.use(legacyPublishRouter);
 app.use(featuredArticleRouter);
 app.use(usageRouter);
 app.use(dashboardRouter);
 app.use(analyzeRouter);
 app.use(seoRouter);
 app.use(geoRouter);
+app.use(producerRouter);
 app.use(geoPagesRouter);
 app.use(gscSiteAuditRouter);
 app.use(clientsRouter);
@@ -73,6 +87,9 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   if (res.headersSent) return;
   res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Unknown error" });
 });
+
+// Saved jobs come back (a job that was running when the server stopped shows as interrupted) before anything is served.
+await jobs.init();
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 

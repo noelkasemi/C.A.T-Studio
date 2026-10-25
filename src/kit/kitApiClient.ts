@@ -9,11 +9,17 @@ import type { KitBroadcast } from "./kitCli.js";
 
 const KIT_API_BASE = "https://api.kit.com/v4";
 
+/** getValidKitAccessToken tags pasted API keys with this prefix so every call here sends the right header. */
+export const API_KEY_PREFIX = "apikey:";
+
 async function kitFetch<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
+  const auth: Record<string, string> = accessToken.startsWith(API_KEY_PREFIX)
+    ? { "X-Kit-Api-Key": accessToken.slice(API_KEY_PREFIX.length) }
+    : { Authorization: `Bearer ${accessToken}` };
   const res = await fetch(`${KIT_API_BASE}${path}`, {
     ...init,
     headers: {
-      Authorization: `Bearer ${accessToken}`,
+      ...auth,
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
     },

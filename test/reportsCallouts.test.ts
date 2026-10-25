@@ -23,10 +23,10 @@ test("fmtMetric: each format, null renders a dash", () => {
 });
 
 test("metricCallout: threshold, wording and YoY suffix", () => {
-  assert.equal(metricCallout("search", m({ key: "clicks", label: "Search clicks", value: 511, prior: 395 }))?.text, "Search clicks rose 29.4% to 511 (from 395).");
+  assert.equal(metricCallout("search", m({ key: "clicks", label: "Search clicks", value: 511, prior: 395 }))?.text, "Search clicks rose from 395 to 511 (up 29.4%).");
   assert.equal(metricCallout("search", m({ key: "clicks", label: "Search clicks", value: 102, prior: 100 })), null); // under 5%
   const y = metricCallout("search", m({ key: "impr", label: "Impressions", value: 200, prior: 100, yoy: 100 }))!;
-  assert.match(y.text, /rose 100% to 200 \(from 100\), up 100% year over year\.$/);
+  assert.equal(y.text, "Impressions rose from 100 to 200 (up 100%). Versus a year ago: 100 (up 100%).");
   assert.equal(y.tone, "up");
   assert.equal(metricCallout("search", m({ key: "clicks", label: "Clicks", value: 70, prior: 100 }))!.tone, "down");
 });
@@ -74,7 +74,7 @@ test("risingQueries: biggest impression gains vs the prior month, new queries co
   assert.deepEqual(r.map((x) => [x.query, x.gain, x.priorImpressions]), [["b", 300, 0], ["a", 10, 90]]);
 });
 
-test("metricCallout: when the year-over-year direction differs, the clause says 'though'", () => {
+test("metricCallout: when the year-over-year direction differs, the year-ago change is bracketed the other way", () => {
   const c = metricCallout("traffic", m({ key: "e", label: "Engaged sessions", value: 530, prior: 328, yoy: 799 }))!;
-  assert.match(c.text, /rose 61\.6% to 530 \(from 328\), though down 33\.7% year over year\.$/);
+  assert.equal(c.text, "Engaged sessions rose from 328 to 530 (up 61.6%). Versus a year ago: 799 (down 33.7%).");
 });

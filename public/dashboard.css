@@ -41,7 +41,7 @@
 /* --- sidebar --- */
 .app-sidebar {
   flex-shrink: 0;
-  width: 208px;
+  width: 260px;
   background: #15181E;
   border-right: 1px solid #262D38;
   display: flex;
@@ -109,6 +109,88 @@
 
 .sidebar-item.is-active .sidebar-item-icon {
   color: #E0A458;
+}
+
+/* Newsletters group: the parent row only opens and closes the list, it is not a view, so it is deliberately
+   not a .sidebar-item (switchView, the paw and jobs.js all select by that class). */
+.sidebar-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  color: #7A8290;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.sidebar-group-toggle .sidebar-item-label {
+  flex: 1;
+}
+
+.sidebar-group-toggle:hover,
+.sidebar-group-toggle:hover .sidebar-item-icon {
+  color: #EDEEF0;
+}
+
+/* only while collapsed: open, the highlighted child already shows where you are */
+.sidebar-group-toggle[aria-expanded="false"].has-active-child {
+  background: #1A1F27;
+  border-left-color: #E0A458;
+  color: #EDEEF0;
+}
+
+.sidebar-group-toggle[aria-expanded="false"].has-active-child .sidebar-item-icon {
+  color: #E0A458;
+}
+
+.sidebar-group-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.sidebar-group-toggle[aria-expanded="true"] .sidebar-group-chevron {
+  transform: rotate(180deg);
+}
+
+.sidebar-group-children {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 12px;
+  animation: sidebar-group-open 0.15s ease-out;
+}
+
+.sidebar-group-children[hidden] {
+  display: none;
+}
+
+.sidebar-child {
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.sidebar-child .sidebar-item-icon {
+  width: 15px;
+  height: 15px;
+}
+
+@keyframes sidebar-group-open {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-group-children { animation: none; }
+  .sidebar-group-chevron { transition: none; }
 }
 
 /* Always-visible indicator of which client every page currently reads/writes
@@ -198,6 +280,31 @@
   font-weight: 600;
   font-size: 30px;
   margin: 0 0 6px;
+}
+
+/* Small label above a page title saying which tool this is (same look as GEO's eyebrow, without the ping). */
+.dash-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dash-text-faint);
+}
+
+.dash-eyebrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dash-accent);
+}
+
+.site-nav-brand .dash-eyebrow {
+  margin-bottom: 4px;
 }
 
 .dash-subtitle {
@@ -2870,3 +2977,57 @@
 .seo-audit-issue-row.severity-error, .seo-audit-issue-row.severity-warning { border-left-color: var(--dash-card-border); }
 .seo-audit-issue-chevron { display: inline-flex; align-items: center; line-height: 1; transform: translateY(-2px); }
 .seo-audit-issue-row.is-expanded .seo-audit-issue-chevron { transform: translateY(2px) rotate(180deg); }
+
+/* Kit connection chooser (public/profile.js, promptKitApiKey) */
+.kit-connect-card {
+  background: var(--dash-card);
+  border: 1px solid var(--dash-card-border);
+  border-radius: 16px;
+  padding: 28px;
+  width: min(480px, calc(100vw - 32px));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.kit-connect-card h2 { margin: 0 0 4px; font-family: var(--font-serif); font-size: 20px; color: var(--dash-text-primary); }
+.kit-connect-sub { margin: 0 0 18px; font-size: 13px; color: var(--dash-text-secondary); }
+.kit-connect-opt {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  margin-bottom: 10px;
+  border: 1px solid var(--dash-card-border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.kit-connect-opt:has(input:checked) { border-color: var(--dash-accent); background: var(--dash-neutral-bg); }
+.kit-connect-opt input { margin-top: 3px; accent-color: var(--dash-accent); }
+.kit-connect-opt-body { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45; color: var(--dash-text-secondary); }
+.kit-connect-opt-body strong { font-size: 14px; color: var(--dash-text-primary); }
+.kit-connect-opt-body em { font-style: normal; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dash-accent); margin-left: 6px; }
+.kit-connect-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 10px 12px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--dash-text-primary);
+  background: var(--dash-neutral-bg);
+  border: 1px solid var(--dash-card-border);
+  border-radius: 8px;
+}
+.kit-connect-input:focus { outline: none; border-color: var(--dash-accent); }
+.kit-connect-error { margin: 10px 0 0; font-size: 12.5px; color: #e5736b; }
+.kit-connect-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+
+/* Site Audit: what grew or fell since the audit before */
+.sa-delta-slot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+.sa-delta-slot:empty { display: none; }
+.sa-delta { display: inline-flex; align-items: center; white-space: nowrap; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.5; border: 1px solid transparent; }
+.sa-delta.is-good { color: #7fc49a; background: rgba(127, 196, 154, 0.12); border-color: rgba(127, 196, 154, 0.3); }
+.sa-delta.is-bad { color: #f08a75; background: rgba(224, 112, 90, 0.12); border-color: rgba(224, 112, 90, 0.3); }
+.sa-delta.is-flat { color: var(--dash-text-faint, #8b93a1); background: rgba(139, 147, 161, 0.1); border-color: rgba(139, 147, 161, 0.25); }
+.sa-delta-since { font-size: 11.5px; color: var(--dash-text-faint, #8b93a1); }
+.seo-audit-issue-summary .sa-delta { margin-left: 8px; flex: none; }
+.sa-resolved { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--dash-card-border); font-size: 13px; line-height: 1.7; color: var(--dash-text-secondary, #b6bcc7); }
+.sa-history { margin-left: 10px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--dash-card-border); background: var(--dash-neutral-bg); color: var(--dash-text-primary); font-size: 12.5px; }

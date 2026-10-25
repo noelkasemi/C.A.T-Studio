@@ -3,6 +3,7 @@
   const root = document.getElementById("reports-root");
   const { combo, line, hbars, esc, fmt } = window.lkCharts;
 
+  const PURPOSE = "Build the client report from newsletter, website, search and LinkedIn data, edit it, then export to PDF.";
   const SECTION_ORDER = ["traffic", "search", "newsletter", "linkedin"];
   // `month` holds the period key (a month, quarter, "last90" or "custom:START_END"); the name is historical.
   const state = { month: null, periods: null, data: null, draft: null };
@@ -32,7 +33,14 @@
   function chip(m, base, label, full) {
     if (m.value === null || m.value === undefined || base === null || base === undefined) return "";
     let arrow, text, good;
-    if (m.format === "position") {
+    if (/(^|:)followers$/.test(m.key)) {
+      // Follower counts move by a few people: the head-count says more than a percentage.
+      const d = m.value - base;
+      if (d === 0) return "";
+      arrow = d > 0 ? "▲" : "▼";
+      text = `${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString("en-US")}`;
+      good = d > 0;
+    } else if (m.format === "position") {
       const d = base - m.value;
       if (Math.abs(d) < 0.05) return "";
       arrow = d > 0 ? "▲" : "▼";
@@ -42,7 +50,7 @@
       const d = (m.value - base) * 100;
       if (Math.abs(d) < 0.05) return "";
       arrow = d > 0 ? "▲" : "▼";
-      text = `${Math.abs(d).toFixed(1)} pts`;
+      text = `${Math.abs(d).toFixed(1)}%`;
       good = d > 0;
     } else {
       if (base === 0) return "";
@@ -69,7 +77,7 @@
     built = true;
     root.innerHTML = `
       <header class="dash-header rp-toolbar">
-        <div><h1 class="dash-title">Reports</h1><p class="dash-subtitle" id="rp-sub">Client report</p></div>
+        <div><div class="dash-eyebrow">Reports · Monthly</div><h1 class="dash-title">Client Reports</h1><p class="dash-subtitle" id="rp-sub">${PURPOSE}</p></div>
         <div class="rp-controls">
           <label class="rp-month"><span>Period</span><select id="rp-month"></select></label>
           <div class="rp-custom" id="rp-custom" hidden>
@@ -196,7 +204,7 @@
     }
     state.data = res;
     state.draft = { hidden: res.draft.hidden || [], callouts: res.draft.callouts || {}, notes: res.draft.notes || {} };
-    root.querySelector("#rp-sub").textContent = `${res.report.client.name} · ${res.report.monthLabel}`;
+    root.querySelector("#rp-sub").textContent = `${res.report.client.name} · ${res.report.monthLabel} · ${PURPOSE}`;
     render();
   }
 
@@ -246,12 +254,18 @@
     return state.draft.callouts[c.id] ?? c.text;
   }
 
-  function calloutsHtml(list) {
+  /** Escapes a sentence and colours each bracketed change: "(up 38%)" green, "(down 5.8%)" red. Editing still works on the plain text. */
+  const decorate = (text) => esc(text).replace(/\((up|down) [^)]*\)/g, (m, dir) => `<b class="rp-delta is-${dir}">${m}</b>`);
+
+  const AREA = { traffic: "Website", search: "SEO", newsletter: "Email", linkedin: "LinkedIn" };
+
+  /** `withArea` puts the area name in front (the Highlights list mixes all areas; a section's own list does not need it). */
+  function calloutsHtml(list, withArea = false) {
     if (!list.length) return "";
     return `<ul class="rp-callouts">${list
       .map((c) => {
         const edited = c.id in state.draft.callouts;
-        return `<li class="rp-callout is-${c.tone}"><i>${c.tone === "down" ? "▼" : c.tone === "up" ? "▲" : "•"}</i><span contenteditable="true" spellcheck="true" data-cid="${esc(c.id)}">${esc(calloutText(c))}</span><button type="button" class="rp-reset" data-reset="${esc(c.id)}" ${edited ? "" : "hidden"} title="Restore the generated sentence">↺</button></li>`;
+        return `<li class="rp-callout is-${c.tone}"><i>${c.tone === "down" ? "▼" : c.tone === "up" ? "▲" : "•"}</i>${withArea ? `<b class="rp-area">${esc(AREA[c.section] || c.section)}:</b>` : ""}<span contenteditable="true" spellcheck="true" data-cid="${esc(c.id)}">${decorate(calloutText(c))}</span><button type="button" class="rp-reset" data-reset="${esc(c.id)}" ${edited ? "" : "hidden"} title="Restore the generated sentence">↺</button></li>`;
       })
       .join("")}</ul>`;
   }
@@ -259,7 +273,7 @@
   const noteHtml = (id, placeholder) => `<textarea class="rp-note" rows="2" data-note="${esc(id)}" placeholder="${esc(placeholder)}">${esc(state.draft.notes[id] ?? "")}</textarea>`;
 
   function summaryHtml(r, secs) {
-    const glance = [["traffic", "sessions"], ["search", "clicks"], ["newsletter", "openRate"], ["linkedin", null]]
+    const glance = [["traffic", "sessions"], ["traffic", "calendlyClicks"], ["traffic", "contactViews"], ["search", "clicks"], ["newsletter", "openRate"], ["linkedin", null]]
       .map(([sid, key]) => {
         const s = secs.find((x) => x.id === sid && x.available);
         if (!s) return "";
@@ -274,7 +288,7 @@
       .join("");
     const shown = r.highlights.filter((c) => secs.some((s) => s.id === c.section));
     return `<section class="rp-section rp-summary"><h2>At a glance</h2>${glance ? `<div class="rp-tiles">${glance}</div>` : ""}${
-      shown.length ? `<h3>Highlights</h3>${calloutsHtml(shown)}` : `<p class="rp-quiet">No metric moved enough versus the previous period to call out.</p>`
+      shown.length ? `<h3>Highlights</h3>${calloutsHtml(shown, true)}` : `<p class="rp-quiet">No metric moved enough versus the previous period to call out.</p>`
     }${noteHtml("summary", "Add your own summary for the client…")}</section>`;
   }
 
@@ -300,24 +314,50 @@
   };
 
   function trafficHtml(s, r) {
+    const cal = (s.calendlyByPage || []).length
+      ? `<div class="rp-card"><h3>Calendly link clicks <small>where on the site they happened</small></h3>${table(["Page", "Calendly link", "Clicks"], s.calendlyByPage.map((x) => [`<span class="rp-mono" title="${esc(x.page)}">${esc(x.page)}</span>`, `<span class="rp-mono" title="${esc(x.link)}">${esc(calendlyName(x.link))}</span>`, fmt(x.clicks)]), [2])}<p class="rp-defn">These count clicks on Calendly links from the site, not calls actually booked.</p></div>`
+      : "";
     return `${tiles(s, r)}
+      <p class="rp-defn">An engaged session is a visit that lasted at least 10 seconds, or included a conversion event, or viewed 2 or more pages (Google Analytics' definition).</p>
       <div class="rp-grid-2">
         <div class="rp-card"><h3>Sessions per day</h3><div id="rp-traffic-daily"></div></div>
         <div class="rp-card"><h3>Where visitors came from</h3><div id="rp-traffic-channels"></div></div>
       </div>
+      ${cal}
       <div class="rp-card"><h3>Top landing pages</h3>${table(["Page", "Sessions", "Engaged", "Key events"], s.pages.map((p) => [`<span class="rp-mono" title="${esc(p.path)}">${esc(p.path)}</span>`, fmt(p.sessions), pctText(p.engagementRate), fmt(p.keyEvents)]), [1, 2, 3])}</div>`;
+  }
+
+  /** A Calendly link's last path part, readable: .../thriveretire/30-minute-touchbase-with-tony -> 30 minute touchbase with tony. */
+  function calendlyName(url) {
+    const last = String(url).split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop() || "Calendly";
+    return last.replace(/-/g, " ");
   }
 
   function searchHtml(s, r) {
     const rising = s.risingQueries.length
       ? `<div class="rp-card"><h3>Rising queries <small>impressions gained vs ${esc(r.compare.priorLabel)}</small></h3><ul class="rp-rising">${s.risingQueries.map((q) => `<li><span>${esc(q.query)}</span><b>+${fmt(q.gain)}</b><em>${fmt(q.impressions)} impressions${q.priorImpressions ? ` (from ${fmt(q.priorImpressions)})` : " · new"}</em></li>`).join("")}</ul></div>`
       : "";
-    return `${tiles(s, r)}
+    return `${tiles(s, r)}${rankingsHtml(s.rankings)}
       <div class="rp-card"><h3>Clicks &amp; impressions per day</h3><div id="rp-search-daily"></div></div>
       <div class="rp-grid-2">
         <div class="rp-card"><h3>Top pages</h3>${table(["Page", "Clicks", "Impr."], s.topPages.map((p) => [`<span class="rp-mono" title="${esc(p.page)}">${esc(p.page.replace(/^https?:\/\/[^/]+/, "") || "/")}</span>`, fmt(p.clicks), fmt(p.impressions)]), [1, 2])}</div>
         <div class="rp-card"><h3>Top queries</h3>${table(["Query", "Clicks", "Impr.", "Pos."], s.topQueries.map((q) => [esc(q.query), fmt(q.clicks), fmt(q.impressions), q.position.toFixed(1)]), [1, 2, 3])}</div>
       </div>${rising}`;
+  }
+
+  /** The keywords the agency tracks for the client (Ubersuggest rank tracking): where each stood at the start of the period and where it stands now. */
+  function rankingsHtml(k) {
+    if (!k || !k.rows.length) return "";
+    const pos = (p) => (p === null ? '<span class="rp-dim">100+</span>' : `#${p}`);
+    const move = (x) => {
+      if (x.start === null && x.end === null) return '<span class="rp-dim">—</span>';
+      if (x.start === null) return '<span class="rp-up">▲ new</span>';
+      if (x.end === null) return '<span class="rp-down" title="Dropped out of the top 100">▼ out</span>';
+      const d = x.start - x.end;
+      return d === 0 ? '<span class="rp-dim">–</span>' : `<span class="${d > 0 ? "rp-up" : "rp-down"}">${d > 0 ? "▲" : "▼"} ${Math.abs(d)}</span>`;
+    };
+    const rows = k.rows.map((x) => [`<span title="${esc(x.url || "")}">${esc(x.keyword)}</span>`, x.volume === null ? "—" : fmt(x.volume), pos(x.start), pos(x.end), move(x)]);
+    return `<div class="rp-card"><h3>Tracked keyword rankings <small>${fmt(k.top10)} of ${fmt(k.tracked)} in the top 10 · ${fmt(k.improved)} improved · ${fmt(k.declined)} declined</small></h3>${table(["Keyword", "Searches / mo", "Start of period", "Now", "Change"], rows, [1, 2, 3, 4])}<p class="rp-defn">Google positions for the keywords we are working to rank for, from Ubersuggest rank tracking${k.asOf ? `, last checked ${esc(shortDate(k.asOf))}` : ""}. #1 is the top result; 100+ means not in the top 100.</p></div>`;
   }
 
   function newsletterHtml(s, r) {
@@ -339,7 +379,12 @@
       }</div>`)
       .join("");
     const pageOk = s.page.metrics.some((m) => m.value !== null);
-    const page = pageOk ? `<div class="rp-card"><h3>Company page</h3><div class="rp-tiles rp-tiles-sm">${s.page.metrics.filter((m) => m.value !== null).map((m) => tile(m, r.compare)).join("")}</div></div>` : "";
+    const pagePosts = s.page.topPosts || [];
+    const page = pageOk ? `<div class="rp-card"><h3>Company page</h3><div class="rp-tiles rp-tiles-sm">${s.page.metrics.filter((m) => m.value !== null).map((m) => tile(m, r.compare)).join("")}</div>${
+      pagePosts.length
+        ? `<h4>Top posts</h4><ul class="rp-posts">${pagePosts.map((x) => `<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener" title="${esc(x.title)}">${esc(x.title || "LinkedIn post")}</a><b>${fmt(x.impressions)} impressions</b></li>`).join("")}</ul>`
+        : `<p class="rp-missing">No company-page posts from this period are in the imported page export.</p>`
+    }</div>` : "";
     return `<div class="rp-grid-2">${page}${people}</div>`;
   }
 
@@ -404,7 +449,7 @@
       b.addEventListener("click", () => {
         const c = byId[b.dataset.reset];
         delete state.draft.callouts[c.id];
-        b.parentElement.querySelector("[data-cid]").textContent = c.text;
+        b.parentElement.querySelector("[data-cid]").innerHTML = decorate(c.text);
         b.hidden = true;
         scheduleSave();
       }),

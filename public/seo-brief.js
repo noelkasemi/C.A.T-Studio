@@ -116,8 +116,10 @@ async function runCreateSeoBrief(usedFallbackData) {
 
   const post = (url, body) =>
     seoFetchJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // the long steps run as background jobs (they keep going if the person changes tabs); saving a brief is a plain request
+  const job = (url, body) => catJobs.run(url, body, { tool: "seo", tab: "generator", kind: url });
   const competitorAnalysis =
-    seoState.competitors && seoState.competitors.analysis ? seoState.competitors.analysis.verdict || "" : "";
+    typeof seoCompetitorBriefing === "function" ? seoCompetitorBriefing() : "";
 
   try {
     // Step 1: live web research (facts with named sources, top competitors' techniques, entities, internal link targets).
@@ -125,7 +127,7 @@ async function runCreateSeoBrief(usedFallbackData) {
     let dossier = null;
     let researchNote = "";
     try {
-      const research = await post("/api/seo/brief/research", {
+      const research = await job("/api/seo/brief/research", {
         title,
         primaryKeyword: seoState.primaryKeyword,
         keywordPool: seoState.keywordPool,
@@ -139,7 +141,7 @@ async function runCreateSeoBrief(usedFallbackData) {
     }
 
     // Step 2: the brief itself, built only from the dossier, the keyword pool, and the client's guidelines.
-    const payload = await post("/api/seo/brief", {
+    const payload = await job("/api/seo/brief", {
       title,
       primaryKeyword: seoState.primaryKeyword,
       keywordPool: seoState.keywordPool,
@@ -149,7 +151,25 @@ async function runCreateSeoBrief(usedFallbackData) {
       dossier,
     });
     await progress.finish();
-    renderSeoBrief(payload.brief, researchNote);
+    // Save the brief so the Article Producer can write from it (and it survives a reload). A failed save never loses the brief on screen.
+    let briefId = null;
+    try {
+      const saved = await post("/api/producer/briefs", {
+        title,
+        primaryKeyword: seoState.primaryKeyword ? seoState.primaryKeyword.keyword : title,
+        markdown: payload.brief,
+        dossier,
+        competitorVerdict: competitorAnalysis,
+        keywordPool: [...seoState.keywordPool].filter((k) => !k.isFallback).sort((a, b) => (b.volume || 0) - (a.volume || 0)).slice(0, 30),
+        aeoPrompts: seoState.aeoPrompts.map((p) => p.prompt),
+      });
+      briefId = saved.briefId;
+      seoState.briefId = briefId; // remembered so the Planner can bring the brief back after a reload
+      if (window.producerRefresh) window.producerRefresh();
+    } catch (saveErr) {
+      researchNote = (researchNote ? researchNote + " " : "") + "The brief couldn't be saved for the Article Producer (" + saveErr.message + "). Copy it from here before leaving.";
+    }
+    renderSeoBrief(payload.brief, researchNote, briefId);
   } catch (err) {
     progress.stop();
     seoEls.briefCard.hidden = false;
@@ -170,6 +190,7 @@ function seoMarkdownToHtml(markdown) {
 
   const inline = (text) =>
     seoEscapeHtml(text)
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => (/^(https?:\/\/|\/)/.test(href) ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + "</a>" : m))
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>")
       .replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -241,11 +262,144 @@ function seoMarkdownToHtml(markdown) {
   return html;
 }
 
-function renderSeoBrief(brief, researchNote) {
+// Edit a saved brief on the page itself, like a document: click into the formatted brief and type, with a small toolbar for bold,
+// headings, lists and table rows. Nobody sees the underlying text format. Save sends the edited page to the server, which stores it as
+// the brief the Article Producer reads, so whatever is saved here is what the article gets written from. Used by the Planner and by
+// the Producer's brief list. onDone(result) gets { markdown, edited } after a save or revert, or null when cancelled.
+async function seoBriefEditor(host, { briefId, onDone }) {
+  host.innerHTML = `<p class="pl-brief-saved">Opening the brief…</p>`;
+  let brief;
+  try {
+    brief = (await seoFetchJson(`/api/producer/briefs/${briefId}`)).brief;
+  } catch (err) {
+    host.innerHTML = `<p class="seo-error-text">${seoEscapeHtml(err.message)}</p>`;
+    return;
+  }
+  host.innerHTML = `
+    <div class="pl-edit">
+      <p class="pl-edit-hint">Click anywhere in the brief to change it. Delete what you don't want and type what you want added. Select words to make them bold.</p>
+      <div class="pl-edit-bar" role="toolbar" aria-label="Formatting">
+        <button type="button" data-cmd="bold" title="Bold the selected words"><b>B</b></button>
+        <button type="button" data-cmd="h2" title="Make this line a heading">Heading</button>
+        <button type="button" data-cmd="h3" title="Make this line a smaller heading">Subheading</button>
+        <button type="button" data-cmd="p" title="Make this line normal text">Normal text</button>
+        <button type="button" data-cmd="ul" title="Bullet list">&bull; List</button>
+        <button type="button" data-cmd="ol" title="Numbered list">1. List</button>
+        <button type="button" data-cmd="row-add" title="Add a row under the one you are in" disabled>+ Table row</button>
+        <button type="button" data-cmd="row-del" title="Delete the row you are in" disabled>&minus; Table row</button>
+      </div>
+      <div class="pl-edit-area seo-brief-body" contenteditable="true" spellcheck="true"></div>
+      <p class="seo-error-text" data-edit-error hidden></p>
+      <div class="pl-edit-actions">
+        <button type="button" class="seo-cta-btn" data-edit-act="save">Save changes</button>
+        <button type="button" class="geo-btn is-small is-ghost" data-edit-act="cancel">Cancel</button>
+        ${brief.edited ? '<button type="button" class="geo-btn is-small is-ghost" data-edit-act="revert">Revert to original</button>' : ""}
+      </div>
+    </div>`;
+  const area = host.querySelector(".pl-edit-area");
+  const errorEl = host.querySelector("[data-edit-error]");
+  const actions = [...host.querySelectorAll("[data-edit-act]")];
+  area.innerHTML = brief.html;
+  // Same table look as the read-only brief.
+  area.querySelectorAll("table").forEach((t) => {
+    t.classList.add("seo-brief-table");
+    const wrap = document.createElement("div");
+    wrap.className = "seo-brief-table-wrap";
+    t.replaceWith(wrap);
+    wrap.appendChild(t);
+  });
+  document.execCommand("defaultParagraphSeparator", false, "p");
+
+  const rowOf = () => {
+    const sel = window.getSelection();
+    const node = sel && sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+    return node && area.contains(node) ? node.closest("tr") : null;
+  };
+  const bar = host.querySelector(".pl-edit-bar");
+  const syncBar = () => {
+    const inTable = Boolean(rowOf());
+    bar.querySelector('[data-cmd="row-add"]').disabled = !inTable;
+    bar.querySelector('[data-cmd="row-del"]').disabled = !inTable;
+  };
+  document.addEventListener("selectionchange", syncBar);
+  bar.addEventListener("mousedown", (e) => e.preventDefault()); // keep the selection while a toolbar button is pressed
+  bar.addEventListener("click", (e) => {
+    const cmd = e.target.closest("[data-cmd]")?.dataset.cmd;
+    if (!cmd) return;
+    area.focus();
+    if (cmd === "bold") document.execCommand("bold");
+    else if (cmd === "ul") document.execCommand("insertUnorderedList");
+    else if (cmd === "ol") document.execCommand("insertOrderedList");
+    else if (cmd === "h2" || cmd === "h3" || cmd === "p") document.execCommand("formatBlock", false, cmd);
+    else {
+      const tr = rowOf();
+      if (!tr) return;
+      if (cmd === "row-add") {
+        const copy = tr.cloneNode(true);
+        copy.querySelectorAll("th, td").forEach((c) => {
+          const td = document.createElement("td");
+          td.innerHTML = "<br>";
+          c.replaceWith(td);
+        });
+        tr.after(copy);
+      } else if (tr.parentElement.querySelectorAll("tr").length > 1 && window.confirm("Delete this table row?")) tr.remove();
+    }
+    syncBar();
+  });
+  // Pasting brings only the words, never another page's fonts and colours.
+  area.addEventListener("paste", (e) => {
+    e.preventDefault();
+    document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain"));
+  });
+
+  const finish = (result) => {
+    document.removeEventListener("selectionchange", syncBar);
+    onDone(result);
+  };
+  const put = async (body) => {
+    actions.forEach((b) => (b.disabled = true));
+    errorEl.hidden = true;
+    try {
+      const out = await seoFetchJson(`/api/producer/briefs/${briefId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      finish({ markdown: out.markdown, edited: out.edited });
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.hidden = false;
+      actions.forEach((b) => (b.disabled = false));
+    }
+  };
+  host.querySelector('[data-edit-act="save"]').addEventListener("click", () => put({ html: area.innerHTML }));
+  host.querySelector('[data-edit-act="cancel"]').addEventListener("click", () => finish(null));
+  const revert = host.querySelector('[data-edit-act="revert"]');
+  if (revert) revert.addEventListener("click", () => window.confirm("Throw away your edits and go back to the brief the Planner wrote?") && put({ revert: true }));
+}
+
+function renderSeoBrief(brief, researchNote, briefId) {
   if (!brief) return;
   seoEls.briefCard.hidden = false;
   seoEls.briefCard.innerHTML = `
-    <h2 class="dash-card-title">Article brief — ${seoEscapeHtml(seoState.selectedTitle || seoState.topic)}</h2>
+    <div class="pl-brief-head">
+      <h2 class="dash-card-title">Article brief — ${seoEscapeHtml(seoState.selectedTitle || seoState.topic)}</h2>
+      ${briefId ? '<div class="pl-brief-btns"><button type="button" class="geo-btn is-small is-ghost" id="seo-brief-edit">Edit brief</button><button type="button" class="seo-cta-btn pl-send-btn" id="seo-brief-to-producer">Write the article &rarr;</button></div>' : ""}
+    </div>
+    ${briefId ? '<p class="pl-brief-saved">Brief saved. The Article Producer writes the full article from it. You can edit it first.</p>' : ""}
     ${researchNote ? `<p class="seo-error-text">${seoEscapeHtml(researchNote)}</p>` : ""}
-    <div class="seo-brief-body">${seoMarkdownToHtml(brief)}</div>`;
+    <div id="seo-brief-host"><div class="seo-brief-body">${seoMarkdownToHtml(brief)}</div></div>`;
+  const editBtn = document.getElementById("seo-brief-edit");
+  if (editBtn) {
+    editBtn.addEventListener("click", () => {
+      editBtn.hidden = true;
+      seoBriefEditor(document.getElementById("seo-brief-host"), {
+        briefId,
+        onDone: (result) => renderSeoBrief(result ? result.markdown : brief, researchNote, briefId),
+      });
+    });
+  }
+  const toProducer = document.getElementById("seo-brief-to-producer");
+  if (toProducer) {
+    toProducer.addEventListener("click", () => {
+      window.openSeoTab("producer");
+      if (window.producerOpenBrief) window.producerOpenBrief(briefId);
+    });
+  }
 }

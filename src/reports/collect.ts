@@ -10,8 +10,9 @@ import { addDays } from "../linkedin/dates.js";
 import { geoCached } from "../geo/geoCache.js";
 import { loadStore, getClientData } from "../linkedin/store.js";
 import { buildLinkedinForWindow } from "../linkedin/summary.js";
+import { fetchTrackedRankings } from "../seo/trackedRankings.js";
 import { isPartial, type DateRange } from "./period.js";
-import { shapeLinkedin, shapeNewsletter, shapeSearch, shapeTraffic, toFraction } from "./shape.js";
+import { shapeLinkedin, shapeNewsletter, shapeSearch, shapeTraffic, toFraction, type GoalCounts } from "./shape.js";
 import type { Collector, Collectors } from "./build.js";
 
 // ---------- GA4 ----------
@@ -24,10 +25,11 @@ const isoFromGa = (d: string) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6,
 const traffic: Collector = async (client, w, today) => {
   const kpiReq = (r: DateRange) => report(client, { ...ga(r), dimensions: [], metrics: KPI_METRICS });
   const channelReq = (r: DateRange) => report(client, { ...ga(r), dimensions: ["sessionDefaultChannelGroup"], metrics: KPI_METRICS, orderByMetric: "sessions", limit: 20 });
-  const [cur, prior, yoy, chCur, chPrior, daily, pages] = await Promise.all([
+  const [cur, prior, yoy, chCur, chPrior, daily, pages, goalsCur, goalsPrior, goalsYoy] = await Promise.all([
     kpiReq(w.current), kpiReq(w.prior), kpiReq(w.yoy), channelReq(w.current), channelReq(w.prior),
     report(client, { ...ga(w.current), dimensions: ["date"], metrics: ["sessions", "engagedSessions"], limit: dailyLimit(w.days) }),
     report(client, { ...ga(w.current), dimensions: ["landingPage"], metrics: ["sessions", "engagedSessions", "keyEvents"], orderByMetric: "sessions", limit: 10 }),
+    goalsOrNull(client, w.current), goalsOrNull(client, w.prior), goalsOrNull(client, w.yoy),
   ]);
   const curKpis = kpisOrNull(cur);
   if (!curKpis) return { id: "traffic", title: "Website traffic", available: false, reason: "Google Analytics recorded no traffic for this period.", metrics: [] };
@@ -37,9 +39,28 @@ const traffic: Collector = async (client, w, today) => {
     channelsCur: ch(chCur), channelsPrior: ch(chPrior),
     daily: daily.map((r) => ({ date: isoFromGa(r.dims[0]), sessions: r.metrics[0], engagedSessions: r.metrics[1] })).sort((a, b) => a.date.localeCompare(b.date)),
     pages: pages.map((r) => ({ path: r.dims[0], sessions: r.metrics[0], engagedSessions: r.metrics[1], keyEvents: r.metrics[2] })),
+    goals: { cur: goalsCur, prior: goalsPrior, yoy: goalsYoy },
     partial: isPartial(w.current.end, today, 1),
   });
 };
+
+// Goal actions. Many sites have no key events set up, so these come from what GA4 records on its own: clicks on Calendly
+// links (outbound-click tracking, with the page each click happened on) and visits to the contact page.
+const CONTACT_PATH = /^\/(contact|contact-us)\/?$/i;
+async function goalsFor(client: Parameters<Collector>[0], r: DateRange): Promise<GoalCounts> {
+  const [calendly, contact] = await Promise.all([
+    report(client, { ...ga(r), dimensions: ["pagePath", "linkUrl"], metrics: ["eventCount"], dimensionFilter: { field: "linkDomain", value: "calendly.com" }, orderByMetric: "eventCount", limit: 100 }),
+    report(client, { ...ga(r), dimensions: ["pagePath"], metrics: ["screenPageViews"], dimensionFilter: { field: "pagePath", value: "contact", matchType: "CONTAINS" }, limit: 50 }),
+  ]);
+  const calendlyByPage = calendly.map((x) => ({ page: x.dims[0], link: x.dims[1], clicks: x.metrics[0] }));
+  return {
+    calendlyClicks: calendlyByPage.reduce((a, x) => a + x.clicks, 0),
+    contactViews: contact.filter((x) => CONTACT_PATH.test(x.dims[0])).reduce((a, x) => a + x.metrics[0], 0),
+    calendlyByPage,
+  };
+}
+/** The goal numbers are a bonus: if GA4 refuses them the rest of the traffic section still renders. */
+const goalsOrNull = (client: Parameters<Collector>[0], r: DateRange) => goalsFor(client, r).catch(() => null);
 
 // ---------- Search Console ----------
 const search: Collector = async (client, w, today) => {
@@ -53,7 +74,9 @@ const search: Collector = async (client, w, today) => {
   const [totalsCur, totalsPrior, totalsYoy, daily, pages, queriesCur, queriesPrior] = await Promise.all([
     q(w.current, []), q(w.prior, []), q(w.yoy, []), q(w.current, ["date"], dailyLimit(w.days)), q(w.current, ["page"], 10), q(w.current, ["query"], 250), q(w.prior, ["query"], 250),
   ]);
-  return shapeSearch({ totalsCur, totalsPrior, totalsYoy, daily, pages, queriesCur, queriesPrior, partial: isPartial(w.current.end, today, 3) });
+  // Tracked keyword rankings are a bonus on top of Search Console: a failed or missing Ubersuggest project must not take the section down.
+  const rankings = await fetchTrackedRankings(client, w.current, today).catch(() => null);
+  return shapeSearch({ rankings, totalsCur, totalsPrior, totalsYoy, daily, pages, queriesCur, queriesPrior, partial: isPartial(w.current.end, today, 3) });
 };
 
 // ---------- Newsletters ----------
@@ -122,9 +145,12 @@ const newsletter: Collector = async (client, w, today) => {
 };
 
 // ---------- LinkedIn ----------
-const linkedin: Collector = async (client, w) => {
+const linkedin: Collector = async (client, w, today) => {
   const cd = getClientData(await loadStore(), client.id, client.name);
-  return shapeLinkedin(buildLinkedinForWindow(cd, { from: w.current.start, to: w.current.end, priorFrom: w.prior.start, priorTo: w.prior.end, strict: true }));
+  // A period still running (month to date) is counted up to today; the strict coverage check would otherwise reject
+  // an export that, correctly, stops before the month's last day.
+  const to = w.current.end > today ? today : w.current.end;
+  return shapeLinkedin(buildLinkedinForWindow(cd, { from: w.current.start, to, priorFrom: w.prior.start, priorTo: w.prior.end, strict: true }));
 };
 
 export const collectors: Collectors = { traffic, search, newsletter, linkedin };

@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { legacyJobRoute } from "./jobs.js";
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -185,7 +186,7 @@ async function cachedPage(url: string): Promise<PageRow | null> {
 }
 
 // Step 1 of a deep analysis: find who AI actually cites for this page's top search, and score that page the same way.
-geoPagesRouter.post("/api/geo/page/competitor", async (req, res) => {
+legacyJobRoute(geoPagesRouter, "/api/geo/page/competitor", { meta: () => ({ tool: "geo", kind: "geo.page.competitor", label: "Finding a competing page" }) }, async (req, res) => {
   const url = typeof req.body?.url === "string" ? req.body.url : "";
   try {
     const page = await cachedPage(url);
@@ -232,7 +233,7 @@ geoPagesRouter.post("/api/geo/page/competitor", async (req, res) => {
 const checks = (cs: ScoreComponent[]) => cs.map((c) => `- ${c.label}: ${Math.round(c.value * 100)}% (${c.detail})`).join("\n");
 
 // Step 2: Claude reads both pages and explains the gap.
-geoPagesRouter.post("/api/geo/page/analyze", async (req, res) => {
+legacyJobRoute(geoPagesRouter, "/api/geo/page/analyze", { meta: () => ({ tool: "geo", kind: "geo.page.analyze", label: "Scoring a page against its competitor" }) }, async (req, res) => {
   const url = typeof req.body?.url === "string" ? req.body.url : "";
   const competitorUrl = typeof req.body?.competitorUrl === "string" ? req.body.competitorUrl : "";
   const query = typeof req.body?.query === "string" ? req.body.query : "";

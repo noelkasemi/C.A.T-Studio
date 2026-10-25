@@ -1,4 +1,4 @@
-// --- SEO page: Article Generator tab ---
+// --- SEO page: Article Planner tab (topic, keywords, AEO, ranking articles, brief). The Article Producer tab lives in producer.js. ---
 const seoEls = {
   topicInput: document.getElementById("seo-topic-input"),
   suggestTitlesBtn: document.getElementById("seo-suggest-titles-btn"),
@@ -68,7 +68,7 @@ const SEO_TOOLTIP_COPY = {
   "titles": "Suggested titles are grounded in real top-performing content for this exact topic, not generated from thin air — pick one to carry through keyword research, AEO, and the brief.",
   "keywords": "Real Ubersuggest volume for each keyword, minus zero-volume terms, plus free autocomplete phrases marked Est. (tier estimates, not data). Difficulty shown as ~N is a rough proxy; plain N is verified. Not pre-filtered by difficulty — sort to judge the tradeoff.",
   "aeo": "Real questions AI assistants (ChatGPT, Perplexity, etc.) get asked about this topic. Writing the article to directly answer these is what AEO (answer-engine optimization) means in practice.",
-  "competitor-snapshot": "The real top-10 Google results for this exact phrase right now — not an estimate. Used to gauge what you're actually competing against before writing.",
+  "competitor-snapshot": "The real top-10 Google results for this exact phrase right now, each page fetched and measured: length, headings, tables, FAQ. It shows what an article has to beat to rank, whoever publishes the competing pages.",
   "health-score": "Ubersuggest's overall technical health score for the last completed crawl, 0-100. Green ≥90, gold 70-89, terracotta below 70.",
   "traffic-value": "Ubersuggest's estimate of this site's organic traffic value. Shows — when Ubersuggest's plan doesn't return this figure, rather than guessing.",
   "indexed-pages": "How many of this site's known pages Google has actually indexed, from Search Console's URL Inspection API — a truer signal than a crawler simply finding a page.",
@@ -136,6 +136,7 @@ let seoState = {
   aeoLoadedForTopic: null,
   aeoDegraded: false,
   competitors: null,
+  briefId: null,
   briefConfirmPending: false,
 };
 
@@ -207,11 +208,7 @@ async function seoSuggestTitles() {
   seoEls.suggestTitlesBtn.disabled = true;
 
   try {
-    const payload = await seoFetchJson("/api/seo/titles", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic }),
-    });
+    const payload = await catJobs.run("/api/seo/titles", { topic }, { tool: "seo", tab: "generator", kind: "seo.titles" });
     seoState.titles = payload.titles || [];
     seoState.titlesExpanded = false;
     renderSeoTitles();
@@ -305,11 +302,7 @@ async function loadSeoKeywords() {
     // an earlier request already tripped it this session), the backend
     // falls back to Claude's own qualitative tier estimates instead of an
     // empty result — every such entry comes back flagged isFallback: true.
-    const payload = await seoFetchJson("/api/seo/keywords", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic: seoState.topic }),
-    });
+    const payload = await catJobs.run("/api/seo/keywords", { topic: seoState.topic }, { tool: "seo", tab: "generator", kind: "seo.keywords" });
     seoState.primaryKeyword = payload.primary;
     seoState.keywordPool = payload.pool || [];
     seoState.keywordFallbackActive = Boolean(payload.fallbackActive);
@@ -469,11 +462,7 @@ async function loadSeoAeoPrompts() {
   seoEls.aeoMoreBtn.hidden = true;
 
   try {
-    const payload = await seoFetchJson("/api/seo/prompts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic: seoState.topic }),
-    });
+    const payload = await catJobs.run("/api/seo/prompts", { topic: seoState.topic }, { tool: "seo", tab: "generator", kind: "seo.prompts" });
     seoState.aeoPrompts = payload.prompts || [];
     seoState.aeoDegraded = Boolean(payload.degraded);
     seoState.aeoLoadedForTopic = seoState.topic;
@@ -525,11 +514,7 @@ async function loadSeoCompetitors(keyword) {
   seoEls.competitorsBody.hidden = true;
 
   try {
-    const payload = await seoFetchJson("/api/seo/competitors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keyword }),
-    });
+    const payload = await catJobs.run("/api/seo/competitors", { keyword }, { tool: "seo", tab: "generator", kind: "seo.competitors" });
     seoState.competitors = payload;
     renderSeoCompetitors();
   } catch (err) {
@@ -544,41 +529,65 @@ function renderSeoCompetitors() {
   const data = seoState.competitors;
   if (!data) return;
   seoEls.competitorsBody.hidden = false;
+  const bar = data.bar || {};
+  const a = data.analysis || {};
+  const stat = (value, label) => `<div class="pl-stat"><b>${value}</b><span>${label}</span></div>`;
+  const stats = bar.articles
+    ? `<div class="pl-stats">
+        ${stat(Number(bar.medianWords).toLocaleString(), "median words")}
+        ${stat("~" + bar.avgOutline, "headings each")}
+        ${stat(`${bar.withTable} of ${bar.articles}`, "have a table")}
+        ${stat(`${bar.withFaq} of ${bar.articles}`, "have a FAQ")}
+        ${a.recommended_words ? stat(Number(a.recommended_words).toLocaleString(), "target words") : ""}
+      </div>`
+    : "";
 
-  const realisticPeer = data.analysis && data.analysis.realistic_peer;
-  let topBlock = "";
-  if (!realisticPeer) {
-    topBlock = `<div class="seo-warning-box">
-      <div class="seo-warning-title">No realistic peer competitor in the top 10</div>
-      <div class="seo-warning-body">${seoEscapeHtml((data.analysis && data.analysis.verdict) || "")}</div>
-    </div>`;
-  } else {
-    topBlock = `<div class="seo-gap-box">
-      <div class="seo-gap-title">Content gap vs. ${seoEscapeHtml((data.peer && data.peer.domain) || "top competitor")}</div>
-      <div>${seoEscapeHtml((data.analysis && data.analysis.gap) || (data.analysis && data.analysis.verdict) || "")}</div>
-    </div>`;
-  }
+  const verdict = a.verdict
+    ? `<div class="seo-gap-box"><div class="seo-gap-title">The bar to beat</div><div>${seoEscapeHtml(a.verdict)}</div></div>`
+    : "";
+  const chips = (a.common_topics || []).length
+    ? `<div class="pl-block"><div class="pl-block-title">Most ranking articles cover</div><div class="pl-chips">${a.common_topics.map((t) => `<span class="pl-chip">${seoEscapeHtml(t)}</span>`).join("")}</div></div>`
+    : "";
+  const gaps = (a.gaps || []).length
+    ? `<div class="pl-block"><div class="pl-block-title">What they skip (your opening)</div><ul class="pl-list">${a.gaps.map((g) => `<li>${seoEscapeHtml(g)}</li>`).join("")}</ul></div>`
+    : "";
 
+  const KIND = { article: ["Article", "is-article"], other: ["Not an article", "is-other"], unreadable: ["Couldn't read", "is-unread"] };
   const { shown, moreBtnHtml } = seoTruncated(data.top10 || [], "competitor-snapshot", 5);
   const tableRows = shown
-    .map(
-      (r) => `<div class="dash-table-row seo-competitor-table-row">
-        <div class="dash-table-subject">${seoEscapeHtml(r.domain || "")}</div>
+    .map((r) => {
+      const [kindLabel, kindClass] = KIND[r.kind] || KIND.other;
+      const title = r.title ? seoEscapeHtml(r.title.length > 70 ? r.title.slice(0, 70) + "…" : r.title) : seoEscapeHtml(r.url);
+      return `<div class="dash-table-row pl-rank-row">
         <span class="dash-table-num">${r.position ?? "—"}</span>
+        <div class="pl-rank-main"><a href="${seoEscapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">${title}</a><span>${seoEscapeHtml(r.domain)}</span></div>
+        <span class="pl-kind ${kindClass}">${kindLabel}</span>
+        <span class="dash-table-num">${r.words ? r.words.toLocaleString() : "—"}</span>
+        <span class="dash-table-num">${r.headings || "—"}</span>
         <span class="dash-table-num">${r.authority ?? "—"}</span>
-      </div>`,
-    )
+      </div>`;
+    })
     .join("");
 
-  seoEls.competitorsBody.innerHTML = `${topBlock}
-    <div class="dash-table">
-      <div class="dash-table-head seo-competitor-table-row">
-        <span>Domain</span><span>Pos</span><span>Authority</span>
-      </div>
+  seoEls.competitorsBody.innerHTML = `${stats}${verdict}${chips}${gaps}
+    <div class="dash-table pl-rank-table">
+      <div class="dash-table-head pl-rank-row"><span>Pos</span><span>Ranking page</span><span>Type</span><span>Words</span><span>Headings</span><span>Authority</span></div>
       ${tableRows}
     </div>
     ${moreBtnHtml}`;
   seoWireMoreButtons(seoEls.competitorsBody, renderSeoCompetitors);
+}
+
+/** What the brief builder is told about the ranking articles (replaces the old single "verdict" line). */
+function seoCompetitorBriefing() {
+  const d = seoState.competitors;
+  if (!d || !d.analysis) return "";
+  const a = d.analysis;
+  const parts = [a.verdict];
+  if (d.bar && d.bar.articles) parts.push(`Ranking articles: median ${d.bar.medianWords} words, about ${d.bar.avgOutline} headings each, ${d.bar.withFaq} of ${d.bar.articles} with a FAQ, ${d.bar.withTable} of ${d.bar.articles} with a table; target about ${a.recommended_words || d.bar.medianWords} words.`);
+  if ((a.common_topics || []).length) parts.push("Topics most of them cover: " + a.common_topics.join("; ") + ".");
+  if ((a.gaps || []).length) parts.push("What they skip: " + a.gaps.join("; ") + ".");
+  return parts.filter(Boolean).join("\n");
 }
 
 // --- Section 6: article brief (pure synthesis) ---
@@ -628,14 +637,17 @@ function renderBriefFallbackConfirm() {
 
 seoEls.briefBtn.addEventListener("click", onCreateSeoBriefClick);
 
-// --- Sub-tab switcher: Article Generator vs Site Audit, mirrors app.js's
+// --- Sub-tab switcher: Article Planner / Article Producer / Site Audit, mirrors app.js's
 // hidden-attribute view switching (see sidebarItems in dashboard.js). ---
+window.openSeoTab = function openSeoTab(name) {
+  document.querySelectorAll(".seo-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.seoTab === name));
+  document.querySelectorAll(".seo-tab-panel").forEach((p) => (p.hidden = p.id !== `seo-tab-${name}`));
+  document.querySelector("#view-seo .dash-page").classList.toggle("is-wide", name === "producer");
+  if (name === "producer" && window.producerOnOpen) window.producerOnOpen();
+  if (window.catJobs && !document.getElementById("view-seo").hidden) window.catJobs.openScope("seo", name);
+};
 document.querySelectorAll(".seo-tab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".seo-tab").forEach((b) => b.classList.toggle("is-active", b === btn));
-    document.getElementById("seo-tab-generator").hidden = btn.dataset.seoTab !== "generator";
-    document.getElementById("seo-tab-audit").hidden = btn.dataset.seoTab !== "audit";
-  });
+  btn.addEventListener("click", () => window.openSeoTab(btn.dataset.seoTab));
 });
 
 let seoInitialized = false;
@@ -806,7 +818,12 @@ function seoAuditShowStatusMessage(text) {
   auditEls.statusLine.textContent = text;
 }
 
-async function seoAuditRunClick() {
+// The crawl runs at Ubersuggest and this page polls it, so the paw follows the whole run (start and every poll) from here.
+function seoAuditRunClick() {
+  return catJobs.trackLocal(seoAuditRunClickInner(), { tool: "seo", tab: "audit", label: "Site audit" });
+}
+
+async function seoAuditRunClickInner() {
   auditEls.runBtn.disabled = true;
   auditEls.runBtn.textContent = "Starting…";
   seoAuditShowProgress();
@@ -814,7 +831,7 @@ async function seoAuditRunClick() {
   fetch("/api/seo/gsc/index-coverage/refresh", { method: "POST" }).catch(() => {}); // fire-and-forget
 
   try {
-    const start = await seoFetchJson("/api/seo/site-audit", { method: "POST" });
+    const start = await catJobs.run("/api/seo/site-audit", {}, { tool: "seo", tab: "audit", kind: "seo.audit.start" });
     if (start.quotaExhausted) {
       seoAuditShowStatusMessage("Ubersuggest's daily quota is exhausted, so a new crawl can't be started right now. Resets tomorrow.");
       return;
@@ -864,9 +881,11 @@ async function seoAuditPollStatus() {
   );
 }
 
-function seoAuditRenderResults(payload) {
+// The part of an audit the saved copy holds: when it was done, the headline numbers (with what grew or fell since the audit before) and the
+// issues. The sections below it (speed, Search Console, competitors) are live data and load only for a fresh run.
+function seoAuditRenderSummary(payload) {
   auditEls.statusLine.hidden = true;
-  auditEls.lastRun.textContent = `Last run: ${seoAuditFormatTimestamp(payload.lastRunAt)}`;
+  auditEls.lastRun.textContent = `Audited ${seoAuditFormatTimestamp(payload.auditedAt || payload.lastRunAt)}`;
 
   auditEls.overview.hidden = false;
   if (payload.healthScore != null) {
@@ -887,8 +906,10 @@ function seoAuditRenderResults(payload) {
   auditEls.kpiTraffic.textContent = payload.trafficValue != null ? `$${Number(payload.trafficValue).toLocaleString()}` : "—";
   auditEls.kpiErrors.textContent = payload.errors ?? "—";
   auditEls.kpiErrors.classList.toggle("is-error", payload.errors > 0);
+  seoAuditShowDeltas(payload);
 
   auditState.issues = payload.issues || [];
+  auditState.comparison = payload.comparison || null;
   auditState.healthScore = payload.healthScore ?? null;
   auditState.issueExplanations = {};
   auditState.expandedIssues = new Set();
@@ -896,6 +917,12 @@ function seoAuditRenderResults(payload) {
   auditState.striking = null;
   auditEls.technicalCard.hidden = false;
   renderSeoAuditIssues();
+}
+
+function seoAuditRenderResults(payload) {
+  seoAuditRenderSummary(payload);
+  if (payload.unchanged) seoAuditShowStatusMessage(`No changes since your last audit (${seoAuditFormatTimestamp(payload.auditedAt)}).`);
+  seoAuditLoadHistory(payload.auditId);
 
   auditEls.pagespeedCard.hidden = false;
   loadSeoAuditVitals();
@@ -1045,6 +1072,101 @@ function seoAuditEffortForIssue(issue) {
   return "hard";
 }
 
+// --- What grew or fell since the audit before. Every chip carries an arrow and words, so it never relies on color alone. ---
+
+/** goodWhenUp: a rising number is good (health) or bad (errors, warnings, pages with an issue). */
+function seoAuditDelta(delta, { goodWhenUp, unit, noun }) {
+  if (delta == null) return "";
+  if (delta === 0) return `<span class="sa-delta is-flat">No change in ${noun}</span>`;
+  const up = delta > 0;
+  return `<span class="sa-delta ${up === goodWhenUp ? "is-good" : "is-bad"}">${up ? "▲ +" : "▼ −"}${Math.abs(delta)} ${unit}</span>`;
+}
+
+function seoAuditShowDeltas(payload) {
+  const c = payload.comparison;
+  const since = c ? `<span class="sa-delta-since">since ${seoAuditFormatTimestamp(c.since)}</span>` : "";
+  const place = (valueEl, html) => {
+    let slot = valueEl.nextElementSibling;
+    if (!slot || !slot.classList.contains("sa-delta-slot")) {
+      slot = document.createElement("div");
+      slot.className = "sa-delta-slot";
+      valueEl.after(slot);
+    }
+    slot.innerHTML = html;
+  };
+  place(auditEls.kpiHealth, c ? seoAuditDelta(c.healthDelta, { goodWhenUp: true, unit: "pts", noun: "health" }) + since : "");
+  place(
+    auditEls.kpiErrors,
+    c ? seoAuditDelta(c.errorsDelta, { goodWhenUp: false, unit: "errors", noun: "errors" }) + seoAuditDelta(c.warningsDelta, { goodWhenUp: false, unit: "warnings", noun: "warnings" }) + since : "",
+  );
+}
+
+function seoAuditIssueBadge(issueId) {
+  const change = auditState.comparison && auditState.comparison.issues[issueId];
+  if (!change || change.change === "same") return "";
+  if (change.change === "new") return '<span class="sa-delta is-bad">New</span>';
+  return seoAuditDelta(change.delta, { goodWhenUp: false, unit: "pages", noun: "pages" });
+}
+
+function seoAuditResolvedHtml() {
+  const c = auditState.comparison;
+  if (!c || !c.resolved.length) return "";
+  const names = c.resolved.map((r) => `${seoEscapeHtml(r.issue)} (${r.was} page${r.was === 1 ? "" : "s"})`).join(", ");
+  return `<div class="sa-resolved"><span class="sa-delta is-good">✓ Fixed since ${seoEscapeHtml(seoAuditFormatTimestamp(c.since))}</span> ${names}</div>`;
+}
+
+// --- Saved audits: a picker for past ones, and the newest comes back on its own after a reload (no new crawl) ---
+
+async function seoAuditLoadHistory(selectedId) {
+  let audits = [];
+  try {
+    audits = (await seoFetchJson("/api/seo/site-audit/history")).audits || [];
+  } catch {
+    return;
+  }
+  let select = document.getElementById("seo-audit-history");
+  if (audits.length < 2) {
+    if (select) select.hidden = true;
+    return;
+  }
+  if (!select) {
+    select = document.createElement("select");
+    select.id = "seo-audit-history";
+    select.className = "sa-history";
+    select.setAttribute("aria-label", "Past audits");
+    auditEls.lastRun.after(select);
+    select.addEventListener("change", seoAuditOpenSaved);
+  }
+  select.hidden = false;
+  select.innerHTML = audits.map((a, i) => `<option value="${a.id}"${a.id === selectedId ? " selected" : ""}>${seoAuditFormatTimestamp(a.at)} · health ${a.healthScore ?? "—"}${i === 0 ? " (latest)" : ""}</option>`).join("");
+  select.dataset.latest = audits[0].id;
+}
+
+async function seoAuditOpenSaved(event) {
+  const select = event.target;
+  try {
+    const { audit } = await seoFetchJson(`/api/seo/site-audit/history/${select.value}`);
+    seoAuditRenderSummary(audit);
+    if (select.value !== select.dataset.latest) {
+      seoAuditShowStatusMessage(`Viewing the audit from ${seoAuditFormatTimestamp(audit.auditedAt)}. The sections below show current data.`);
+    }
+  } catch (err) {
+    seoAuditShowStatusMessage(err.message);
+  }
+}
+
+async function seoAuditRestoreSaved() {
+  try {
+    const { audit } = await seoFetchJson("/api/seo/site-audit/latest");
+    if (!audit || !auditEls.overview.hidden) return; // nothing saved, or a run has already drawn the screen
+    seoAuditRenderSummary(audit);
+    seoAuditShowStatusMessage("Showing your last saved audit. Run Site Audit to check again and load the sections below.");
+    seoAuditLoadHistory(audit.auditId);
+  } catch {
+    /* nothing to restore: the screen stays as it is until an audit runs */
+  }
+}
+
 function renderSeoAuditIssues() {
   const counts = { all: auditState.issues.length, errors: auditState.issues.filter((i) => i.severity === "error").length, warnings: auditState.issues.filter((i) => i.severity === "warning").length };
   auditEls.issueFilterBtns.forEach((btn) => {
@@ -1054,7 +1176,7 @@ function renderSeoAuditIssues() {
   const sorted = sortedAuditIssues();
   auditEls.issuesEmpty.hidden = sorted.length > 0;
   const { shown, moreBtnHtml } = seoTruncated(sorted, "audit-issues", 5);
-  auditEls.issuesList.innerHTML = shown
+  auditEls.issuesList.innerHTML = seoAuditResolvedHtml() + shown
     .map((issue) => {
       const isExpanded = auditState.expandedIssues.has(issue.id);
       const explanation = auditState.issueExplanations[issue.id];
@@ -1063,6 +1185,7 @@ function renderSeoAuditIssues() {
           <span class="sa-dot severity-${issue.severity}"></span>
           <span class="seo-audit-issue-name">${seoEscapeHtml(issue.issue)}</span>
           <span class="seo-audit-issue-count">${issue.pageCount} page${issue.pageCount === 1 ? "" : "s"}</span>
+          ${seoAuditIssueBadge(issue.id)}
           <span class="seo-audit-severity-tag severity-${issue.severity}">${seoEscapeHtml(issue.severity)}</span>
           <span class="seo-audit-effort-tag">${seoAuditEffortForIssue(issue)}</span>
           <span class="seo-audit-issue-chevron">⌄</span>
@@ -1102,11 +1225,7 @@ async function toggleSeoAuditIssue(issue) {
     // Pages aren't in the summary payload at all (the real API only returns
     // them via a per-issue drill-down) — the server fetches them itself from
     // issue.id, so the client just identifies which issue it wants explained.
-    const payload = await seoFetchJson("/api/seo/site-audit/issue-explain", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ issueId: issue.id, issue: issue.issue, severity: issue.severity }),
-    });
+    const payload = await catJobs.run("/api/seo/site-audit/issue-explain", { issueId: issue.id, issue: issue.issue, severity: issue.severity }, { tool: "seo", tab: "audit", kind: "seo.audit.explain" });
     auditState.issueExplanations[issue.id] = payload.explanation;
     renderSeoAuditIssues();
   } catch (err) {
@@ -1595,18 +1714,14 @@ async function loadSeoAuditGapAnalysis(domain, competitorStats) {
   auditState.gapResults[domain] = { loading: true };
   renderSeoAuditGaps();
   try {
-    const payload = await seoFetchJson("/api/seo/site-audit/competitor-analysis", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const payload = await catJobs.run("/api/seo/site-audit/competitor-analysis", {
         domain,
         competitorStats: competitorStats
           ? { domainAuthority: competitorStats.domainAuthority, organicTraffic: competitorStats.organicTraffic, commonKeywords: competitorStats.commonKeywords }
           : null,
         ourHealthScore: auditState.healthScore,
         ourIssues: auditState.issues,
-      }),
-    });
+      }, { tool: "seo", tab: "audit", kind: "seo.audit.competitor" });
     auditState.gapResults[domain] = { loading: false, analysis: payload.analysis };
   } catch (err) {
     auditState.gapResults[domain] = { loading: false, error: err.message };
@@ -1669,3 +1784,72 @@ function renderFixListFrom(renumbered) {
 document.querySelectorAll("[data-sa-target]").forEach((chip) => {
   chip.addEventListener("click", () => document.getElementById(chip.dataset.saTarget)?.scrollIntoView({ behavior: "smooth", block: "start" }));
 });
+
+
+// --- The Planner keeps its place across a reload ---
+// Switching tabs or tools never loses anything (the views are only hidden). A reload does, so the Planner's results are saved in this
+// browser per client and put back on load. A client switch reloads the app, so one client's results never show under another.
+const SEO_SNAPSHOT_FIELDS = ["topic", "titles", "selectedTitle", "primaryKeyword", "keywordPool", "keywordFallbackActive", "aeoPrompts", "aeoLoadedForTopic", "aeoDegraded", "competitors", "briefId"];
+const seoSnapshotKey = (clientId) => "cat.planner." + clientId;
+let seoLastSnapshot = "";
+let seoBootClientId = null; // the client this page was loaded for; it never saves under another one
+
+function seoSaveSnapshot() {
+  // if another tab switched the active client, this page is stale: saving now would put this client's Planner under the other one's key
+  const clientId = seoBootClientId;
+  if (!clientId || window.catJobs.clientId() !== clientId || !seoState.topic) return;
+  const snapshot = {};
+  SEO_SNAPSHOT_FIELDS.forEach((f) => (snapshot[f] = seoState[f]));
+  const json = JSON.stringify(snapshot);
+  if (json === seoLastSnapshot) return;
+  try {
+    localStorage.setItem(seoSnapshotKey(clientId), json);
+    seoLastSnapshot = json;
+  } catch {
+    /* storage full or blocked: the Planner just starts empty after a reload */
+  }
+}
+
+async function seoRestoreSnapshot() {
+  try {
+    await window.catJobs.refresh();
+    const clientId = window.catJobs.clientId();
+    seoBootClientId = clientId;
+    const raw = clientId && localStorage.getItem(seoSnapshotKey(clientId));
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    SEO_SNAPSHOT_FIELDS.forEach((f) => s[f] !== undefined && (seoState[f] = s[f]));
+    seoLastSnapshot = raw;
+    seoEls.topicInput.value = seoState.topic || "";
+    if (seoState.titles.length) {
+      seoEls.titlesCard.hidden = false;
+      renderSeoTitles();
+    }
+    if (seoState.selectedTitle || seoState.primaryKeyword) {
+      seoEls.keywordsCard.hidden = false;
+      seoEls.aeoCard.hidden = false;
+    }
+    if (seoState.primaryKeyword || seoState.keywordPool.length) {
+      seoEls.keywordsQuotaBanner.hidden = !seoState.keywordFallbackActive;
+      if (seoState.keywordFallbackActive) seoEls.keywordsQuotaBanner.textContent = SEO_FALLBACK_BANNER_TEXT;
+      renderSeoKeywords();
+    }
+    if (seoState.aeoPrompts.length || seoState.aeoDegraded) renderSeoAeoPrompts();
+    if (seoState.competitors) {
+      seoEls.competitorsCard.hidden = false;
+      renderSeoCompetitors();
+    }
+    if (seoState.primaryKeyword) seoEls.briefBtn.hidden = false;
+    if (seoState.briefId) {
+      const { brief } = await seoFetchJson("/api/producer/briefs/" + seoState.briefId);
+      renderSeoBrief(brief.markdown, "", brief.id);
+    }
+  } catch (err) {
+    console.warn("[planner] could not restore after reload:", err.message);
+  }
+}
+
+setInterval(seoSaveSnapshot, 2000);
+seoRestoreSnapshot();
+
+seoAuditRestoreSaved();

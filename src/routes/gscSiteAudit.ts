@@ -5,6 +5,8 @@ import { GoogleAuthExpiredError } from "../google/googleOAuth.js";
 import { getSearchPerformance, getStrikingDistance, getCruxFieldData, getIndexCoverage, startIndexCoverageRefresh, computeFixList } from "../gsc/gscSiteAudit.js";
 import { getSiteAuditAllPages, getSiteAuditIssuePages } from "../seo/siteAuditCli.js";
 import { getLastAuditIssues } from "../seo/siteAuditState.js";
+import { getIndexRunState } from "../gsc/gscIndexRunState.js";
+import { jobs } from "../jobs/jobs.js";
 
 export const gscSiteAuditRouter = Router();
 
@@ -71,12 +73,18 @@ gscSiteAuditRouter.get("/api/seo/gsc/index-coverage", async (_req, res) => {
   }
 });
 
-gscSiteAuditRouter.post("/api/seo/gsc/index-coverage/refresh", async (_req, res) => {
+gscSiteAuditRouter.post("/api/seo/gsc/index-coverage/refresh", async (req, res) => {
   try {
     const ctx = await requireGscClient();
     if (!ctx.ok) return res.json({ ok: false, reason: "not_connected" });
     const knownUrls = await getSiteAuditAllPages(normalizeDomain(ctx.client.website ?? ""));
     startIndexCoverageRefresh(ctx.client, ctx.accessToken, ctx.siteUrl, knownUrls);
+    // The refresh runs in the background on its own; this job only watches its in-memory progress (free) so the paw shows it.
+    const owner = (typeof req.headers["x-cat-page"] === "string" && req.headers["x-cat-page"]) || "anonymous";
+    jobs.start({ clientId: ctx.client.id, owner, tool: "seo", tab: "audit", kind: "seo.index", label: "Checking which pages Google has indexed" }, async ({ signal }) => {
+      while (getIndexRunState(ctx.client.id).running && !signal.aborted) await new Promise((r) => setTimeout(r, 3000));
+      return { ok: true };
+    });
     res.json({ ok: true, started: true });
   } catch (err) {
     sendGscError(res, err, "[gsc index-coverage refresh]");

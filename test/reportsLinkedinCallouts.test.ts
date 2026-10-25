@@ -8,10 +8,10 @@ const linkedin = (metrics: Metric[]): Section => ({ id: "linkedin", title: "Link
 
 test("a tenfold-plus rise is worded as a jump, not an absurd percentage", () => {
   const c = metricCallout("linkedin", m("tony:impressions", "Tony — impressions", 2571, 26))!;
-  assert.equal(c.text, "Tony — impressions jumped to 2,571 (from 26).");
+  assert.equal(c.text, "Tony — impressions jumped from 26 to 2,571.");
   assert.equal(c.tone, "up");
   // ordinary changes keep the percentage wording
-  assert.equal(metricCallout("search", m("clicks", "Search clicks", 150, 100))!.text, "Search clicks rose 50% to 150 (from 100).");
+  assert.equal(metricCallout("search", m("clicks", "Search clicks", 150, 100))!.text, "Search clicks rose from 100 to 150 (up 50%).");
 });
 
 test("LinkedIn: each person's and the page's best call-out is kept, so one huge mover can't crowd the others out", () => {

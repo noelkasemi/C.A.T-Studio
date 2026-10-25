@@ -27,7 +27,7 @@ export type PageSummary = {
   hasData: boolean;
   from: string | null;
   to: string | null;
-  kpis: { impressions: Kpi; uniqueImpressions: Kpi; clicks: Kpi; reactions: Kpi; comments: Kpi; reposts: Kpi; engagementRate: Kpi };
+  kpis: { followers: Kpi; newFollowers: Kpi; impressions: Kpi; uniqueImpressions: Kpi; clicks: Kpi; reactions: Kpi; comments: Kpi; reposts: Kpi; engagementRate: Kpi };
   series: Array<{ date: string; impressions: number; uniqueImpressions: number; clicks: number; reactions: number; comments: number; reposts: number }>;
   posts: PagePost[];
   best: PagePost | null;
@@ -214,9 +214,11 @@ export function buildPageSummary(page: ClientLinkedin["page"], range: Range, exp
   const best = posts.filter(inWin).find((x) => x.impressions !== null) ?? null;
   const nullKpi = kpi(null, null);
   if (!w) {
-    return { hasData: posts.length > 0, from: null, to: null, kpis: { impressions: nullKpi, uniqueImpressions: nullKpi, clicks: nullKpi, reactions: nullKpi, comments: nullKpi, reposts: nullKpi, engagementRate: nullKpi }, series: [], posts, best };
+    return { hasData: posts.length > 0, from: null, to: null, kpis: { followers: nullKpi, newFollowers: nullKpi, impressions: nullKpi, uniqueImpressions: nullKpi, clicks: nullKpi, reactions: nullKpi, comments: nullKpi, reposts: nullKpi, engagementRate: nullKpi }, series: [], posts, best };
   }
   const strict = !!w.strict;
+  const added = page.newFollowers ?? {};
+  const totalsAt = (day: Day | null): number | null => (day ? reconstructFollowers(page.followerTotals ?? {}, added, day, day)[0].total : null);
   const both = (pick: (v: PageDay) => number) => kpi(windowSum(page.daily, w.from, w.to, pick, strict), priorSum(page.daily, w.priorFrom, w.priorTo, pick));
   const weighted = (f: Day | null, t: Day | null): number | null => {
     const days = keysIn(page.daily, f, t).map((k) => page.daily[k]).filter((v) => v.engagementRate !== null);
@@ -226,6 +228,8 @@ export function buildPageSummary(page: ClientLinkedin["page"], range: Range, exp
   return {
     hasData: true, from: w.from, to: w.to,
     kpis: {
+      followers: kpi(totalsAt(w.to), totalsAt(w.priorTo)),
+      newFollowers: kpi(windowSum(added, w.from, w.to, (v) => v, strict), priorSum(added, w.priorFrom, w.priorTo, (v) => v)),
       impressions: both((v) => v.impressionsTotal), uniqueImpressions: both((v) => v.uniqueImpressions), clicks: both((v) => v.clicks),
       reactions: both((v) => v.reactions), comments: both((v) => v.comments), reposts: both((v) => v.reposts),
       engagementRate: kpi(strict && !covers(page.daily, w.from, w.to) ? null : weighted(w.from, w.to), w.priorFrom && w.priorTo && covers(page.daily, w.priorFrom, w.priorTo) ? weighted(w.priorFrom, w.priorTo) : null),

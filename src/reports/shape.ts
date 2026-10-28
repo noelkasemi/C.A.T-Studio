@@ -153,12 +153,12 @@ function pageTopPosts(pg: LinkedinSummary["page"]) {
 export function shapeLinkedin(s: LinkedinSummary): Section {
   const people = s.people.map((p) => ({ id: p.id, name: p.name, metrics: personMetrics(s.profile[p.id]), topPosts: s.profile[p.id].topPosts.byImpressions.slice(0, 3) }));
   const pg = s.page.kpis;
-  const page = { metrics: [k("followers", "Followers", pg.followers, "int"), k("newFollowers", "New followers", pg.newFollowers, "int"), k("impressions", "Impressions", pg.impressions, "int"), k("clicks", "Clicks", pg.clicks, "int"), k("reactions", "Reactions", pg.reactions, "int"), k("engagementRate", "Engagement rate", pg.engagementRate, "pct")], best: s.page.best, topPosts: pageTopPosts(s.page) };
+  const page = { metrics: [{ ...k("followers", "Total followers", pg.followers, "int"), gain: pg.newFollowers.value }, k("impressions", "Impressions", pg.impressions, "int"), k("clicks", "Clicks", pg.clicks, "int"), k("reactions", "Reactions", pg.reactions, "int"), k("engagementRate", "Engagement rate", pg.engagementRate, "pct")], best: s.page.best, topPosts: pageTopPosts(s.page) };
   const hasValue = (ms: Metric[]) => ms.some((m) => m.value !== null);
   const anyData = people.some((p) => hasValue(p.metrics)) || hasValue(page.metrics);
   const flat = [
     ...people.flatMap((p) => p.metrics.filter((m) => ["followers", "impressions", "engagements", "accepted"].includes(m.key)).map((m) => ({ ...m, key: `${p.id}:${m.key}`, label: `${p.name} — ${m.label.toLowerCase()}` }))),
-    ...page.metrics.filter((m) => m.key === "followers" || m.key === "impressions" || m.key === "clicks").map((m) => ({ ...m, key: `page:${m.key}`, label: `Company page ${m.label.toLowerCase()}` })),
+    ...page.metrics.filter((m) => m.key === "followers" || m.key === "impressions" || m.key === "clicks").map((m) => ({ ...m, key: `page:${m.key}`, label: m.key === "followers" ? "Company page followers" : `Company page ${m.label.toLowerCase()}` })),
   ];
   return anyData
     ? { id: "linkedin", title: "LinkedIn", available: true, metrics: flat, people, page }

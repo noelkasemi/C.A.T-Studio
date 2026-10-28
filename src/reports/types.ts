@@ -2,7 +2,11 @@ export type Format = "int" | "pct" | "position" | "seconds";
 export type SectionId = "summary" | "traffic" | "search" | "newsletter" | "linkedin";
 
 /** One headline number with its month-over-month (`prior`) and year-over-year (`yoy`) baselines. null = unknown, never zero-filled. */
-export type Metric = { key: string; label: string; value: number | null; prior: number | null; yoy: number | null; format: Format };
+export type Metric = {
+  key: string; label: string; value: number | null; prior: number | null; yoy: number | null; format: Format;
+  /** A count gained over the period (new followers), shown in the tile's small badge in place of the comparison chips. */
+  gain?: number | null;
+};
 
 export type Callout = { id: string; section: SectionId; tone: "up" | "down" | "flat"; text: string; score: number };
 

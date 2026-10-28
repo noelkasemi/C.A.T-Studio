@@ -63,8 +63,13 @@
     return `<span class="rp-chip ${good ? "is-up" : "is-down"}" title="Compared with ${esc(full || label)}">${arrow} ${text}<em>vs ${esc(label)}</em></span>`;
   }
 
+  /** A count gained over the period (the page's new followers) as the tile's one badge: green when there are some. */
+  function gainChip(n) {
+    return `<span class="rp-chip ${n > 0 ? "is-up" : ""}" title="New followers in this period">${n > 0 ? "▲ +" : ""}${fmt(n)} new</span>`;
+  }
+
   function tile(m, cmp) {
-    const chips = [chip(m, m.prior, cmp.priorLabel, cmp.priorRange), chip(m, m.yoy, cmp.yoyLabel, cmp.yoyRange)].filter(Boolean).join("");
+    const chips = typeof m.gain === "number" ? gainChip(m.gain) : [chip(m, m.prior, cmp.priorLabel, cmp.priorRange), chip(m, m.yoy, cmp.yoyLabel, cmp.yoyRange)].filter(Boolean).join("");
     return `<div class="rp-tile"><span class="rp-tile-label">${esc(m.label)}</span><strong>${esc(fmtMetric(m.value, m.format))}</strong><div class="rp-chips">${chips || `<span class="rp-nochip">${m.value === null ? "no data" : "no comparison"}</span>`}</div></div>`;
   }
 

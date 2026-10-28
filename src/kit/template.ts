@@ -223,8 +223,17 @@ function flattenColorSpan($: CheerioAPI, linkEl: Cheerio<AnyNode>): void {
   }
 }
 
+/**
+ * Thrive's mailing address, as it must read in every newsletter footer. The two wireframe broadcasts in Kit (kit/templates.ts) still
+ * carry the old one, and Kit's editor can't be used to change it from here, so it is swapped on the way through, in the preview and in
+ * the draft that is sent to Kit alike. The footer line is "street · city, ST ZIP · USA".
+ */
+export const MAILING_ADDRESS = "220 S. Main St., Suite 321 · Royal Oak, MI 48067 · USA";
+const FOOTER_ADDRESS = /[^<>·]+ · [^<>·]+, [A-Z]{2} \d{5} · USA/;
+export const withMailingAddress = (html: string): string => html.replace(FOOTER_ADDRESS, MAILING_ADDRESS);
+
 function locate(html: string, profile: TemplateProfile): Located {
-  const $ = cheerio.load(html, { xmlMode: false });
+  const $ = cheerio.load(withMailingAddress(html), { xmlMode: false });
 
   const bannerTd = $('td[style*="background-color:#00548b"]').first();
   if (bannerTd.length === 0) throw new Error("Could not locate blue banner section");
